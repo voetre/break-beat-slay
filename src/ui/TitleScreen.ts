@@ -150,33 +150,39 @@ export class TitleScreen {
         button('Local File', () => handlers.onPlay('local')),
       ),
       h('hr', { class: 'ps1-divider' }),
-      handlers.onSurpriseMe
-        ? button(['🎲 SURPRISE ME! ', kbd('S')], () => handlers.onSurpriseMe?.(), 'ps1-btn--surprise ps1-btn--block')
-        : null,
-      handlers.onBossRush
-        ? button(['💀 BOSS RUSH ', kbd('B')], () => handlers.onBossRush?.(), 'ps1-btn--bossrush ps1-btn--block')
-        : null,
-      handlers.onShop ? button(['💾 Beat Shop & Classes'], () => handlers.onShop?.(), 'ps1-btn--shop ps1-btn--block') : null,
-      handlers.onOpenCalibration
-        ? button(['🎯 Calibrate Beat'], () => handlers.onOpenCalibration?.(), 'ps1-btn--calibrate ps1-btn--block')
-        : null,
-      button('Bestiary Codex', () => handlers.onCodex(), 'ps1-btn--block'),
-      button('Settings', () => handlers.onSettings(), 'ps1-btn--block'),
-    );
-
-    const side = h(
-      'div',
-      { style: 'display:flex;flex-direction:column;align-items:center;gap:18px' },
-      h('div', { class: 'disc disc--vinyl', attrs: { 'aria-hidden': 'true' } }),
       h(
         'div',
-        { class: 'memcard', attrs: { title: 'High score' } },
-        h('div', { class: 'memcard-label' }, 'HI-SCORE'),
-        this.scoreEl,
-        h('div', { class: 'memcard-teeth' }),
+        { class: 'title-actions-grid' },
+        handlers.onSurpriseMe
+          ? button(['🎲 SURPRISE ME! ', kbd('S')], () => handlers.onSurpriseMe?.(), 'ps1-btn--surprise')
+          : null,
+        handlers.onBossRush
+          ? button(['💀 BOSS RUSH ', kbd('B')], () => handlers.onBossRush?.(), 'ps1-btn--bossrush')
+          : null,
+        handlers.onShop ? button(['💾 Beat Shop'], () => handlers.onShop?.(), 'ps1-btn--shop') : null,
+        handlers.onOpenCalibration
+          ? button(['🎯 Calibrate'], () => handlers.onOpenCalibration?.(), 'ps1-btn--calibrate')
+          : null,
+        button('Bestiary Codex', () => handlers.onCodex()),
+        button('Settings', () => handlers.onSettings()),
       ),
-      this.creditsEl,
-      runs > 0 ? h('div', { class: 'badge' }, `${runs} RUN${runs === 1 ? '' : 'S'}`) : null,
+    );
+
+    const statsBar = h(
+      'div',
+      { class: 'title-stats-bar ps1-inset' },
+      h(
+        'div',
+        { class: 'title-stat' },
+        h('div', { class: 'disc disc--vinyl disc--mini', attrs: { 'aria-hidden': 'true' } }),
+        h('div', { class: 'title-stat-copy' }, h('span', { class: 'title-stat-label' }, 'HI-SCORE'), this.scoreEl),
+      ),
+      h(
+        'div',
+        { class: 'title-stat-badges' },
+        this.creditsEl,
+        runs > 0 ? h('div', { class: 'badge' }, `${runs} RUN${runs === 1 ? '' : 'S'}`) : null,
+      ),
     );
 
     this.el = h(
@@ -186,9 +192,10 @@ export class TitleScreen {
       h(
         'div',
         { class: 'screen-inner' },
-        h('div', null, logo, h('div', { class: 'logo-tag' }, 'PS1 RHYTHM ROGUELITE')),
-        h('div', { class: 'title-row' }, menu, side),
-        h('div', { class: 'press-start' }, 'PRESS ENTER FOR QUICK JAM'),
+        logo,
+        statsBar,
+        menu,
+        h('div', { class: 'press-start' }, 'PRESS ENTER FOR CURATED JUKEBOX'),
         h(
           'div',
           { class: 'title-foot' },
@@ -485,7 +492,7 @@ export class TitleScreen {
       return true;
     }
     if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
-      this.handlers.onQuickJam();
+      this.handlers.onPlay('jukebox');
       return true;
     }
     return false;
