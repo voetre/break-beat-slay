@@ -98,7 +98,27 @@ export type ParentGenreId =
   | 'dancehall'
   | 'gamelan'
   | 'tuareg'
-  | 'choral';
+  | 'choral'
+  | 'cumbia'
+  | 'bachata'
+  | 'merengue'
+  | 'samba'
+  | 'fado'
+  | 'qawwali'
+  | 'rai'
+  | 'highlife'
+  | 'amapiano'
+  | 'kuduro'
+  | 'blackgaze'
+  | 'power_metal'
+  | 'thrash_metal'
+  | 'speed_garage'
+  | 'big_beat'
+  | 'acid_techno'
+  | 'minimal_techno'
+  | 'gabber'
+  | 'breakcore'
+  | 'hardbass';
 
 export type SubgenreId =
   | 'acid'

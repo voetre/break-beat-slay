@@ -26,8 +26,15 @@ export default defineConfig({
           ) {
             return 'bestiary-b';
           }
-          if (id.includes('/src/data/enemies/')) {
+          if (
+            id.includes('/src/data/enemies/batch7') ||
+            id.includes('/src/data/enemies/batch8') ||
+            id.includes('/src/data/enemies/batch9')
+          ) {
             return 'bestiary-c';
+          }
+          if (id.includes('/src/data/enemies/')) {
+            return 'bestiary-d';
           }
           if (id.includes('/src/data/')) {
             return 'game-data';
