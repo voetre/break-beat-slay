@@ -1,0 +1,638 @@
+import type { ParentGenreId } from '../types/game';
+
+// ------------------------------------------------------------------ Minimal YT IFrame API typings
+
+interface YTPlayerEvent {
+  target: YTPlayer;
+  data: number;
+}
+
+export interface YTPlayer {
+  playVideo(): void;
+  pauseVideo(): void;
+  stopVideo(): void;
+  seekTo(seconds: number, allowSeekAhead: boolean): void;
+  setVolume(volume: number): void;
+  getVolume(): number;
+  mute(): void;
+  unMute(): void;
+  getCurrentTime(): number;
+  getDuration(): number;
+  getPlayerState(): number;
+  loadVideoById(videoId: string, startSeconds?: number): void;
+  cueVideoById(videoId: string, startSeconds?: number): void;
+  destroy(): void;
+}
+
+interface YTPlayerOptions {
+  videoId?: string;
+  width?: number | string;
+  height?: number | string;
+  playerVars?: Record<string, string | number>;
+  events?: {
+    onReady?: (e: YTPlayerEvent) => void;
+    onStateChange?: (e: YTPlayerEvent) => void;
+    onError?: (e: YTPlayerEvent) => void;
+  };
+}
+
+interface YTNamespace {
+  Player: new (el: HTMLElement | string, opts: YTPlayerOptions) => YTPlayer;
+  PlayerState: {
+    UNSTARTED: number;
+    ENDED: number;
+    PLAYING: number;
+    PAUSED: number;
+    BUFFERING: number;
+    CUED: number;
+  };
+}
+
+interface YTWindow {
+  YT?: YTNamespace;
+  onYouTubeIframeAPIReady?: () => void;
+}
+
+export const YT_STATE = {
+  UNSTARTED: -1,
+  ENDED: 0,
+  PLAYING: 1,
+  PAUSED: 2,
+  BUFFERING: 3,
+  CUED: 5,
+} as const;
+
+const IFRAME_API_URL = 'https://www.youtube.com/iframe_api';
+const API_LOAD_TIMEOUT_MS = 15000;
+
+let apiPromise: Promise<YTNamespace> | null = null;
+
+function isBrowser(): boolean {
+  return typeof window !== 'undefined' && typeof document !== 'undefined';
+}
+
+/** Loads the YouTube IFrame API once. Rejects outside the browser or on timeout/network error. */
+export function loadYouTubeIframeApi(): Promise<YTNamespace> {
+  if (!isBrowser()) return Promise.reject(new Error('YouTube IFrame API requires a browser'));
+  const w = window as unknown as YTWindow;
+  if (w.YT && typeof w.YT.Player === 'function') return Promise.resolve(w.YT);
+  if (apiPromise) return apiPromise;
+
+  apiPromise = new Promise<YTNamespace>((resolve, reject) => {
+    let settled = false;
+    const finish = (err: Error | null): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err || !w.YT) {
+        apiPromise = null; // allow retry
+        reject(err ?? new Error('YouTube API failed to initialise'));
+      } else {
+        resolve(w.YT);
+      }
+    };
+    const timer = setTimeout(() => finish(new Error('YouTube API load timed out')), API_LOAD_TIMEOUT_MS);
+
+    const prev = w.onYouTubeIframeAPIReady;
+    w.onYouTubeIframeAPIReady = () => {
+      try {
+        prev?.();
+      } catch {
+        /* ignore foreign handler errors */
+      }
+      finish(null);
+    };
+
+    if (!document.querySelector(`script[src="${IFRAME_API_URL}"]`)) {
+      const script = document.createElement('script');
+      script.src = IFRAME_API_URL;
+      script.async = true;
+      script.onerror = () => finish(new Error('Failed to load YouTube IFrame API script'));
+      document.head.appendChild(script);
+    }
+  });
+  return apiPromise;
+}
+
+/** Human-readable descriptions for YT error codes. */
+export function describeYouTubeError(code: number): string {
+  switch (code) {
+    case 2:
+      return 'Invalid video ID.';
+    case 5:
+      return 'HTML5 player error.';
+    case 100:
+      return 'Video not found or private.';
+    case 101:
+    case 150:
+    case 153:
+      return 'The owner of this video does not allow embedding.';
+    default:
+      return `YouTube player error (${code}).`;
+  }
+}
+
+/** Extracts an 11-char video ID from a URL or bare ID. Returns null if none found. */
+export function parseYouTubeId(input: string): string | null {
+  const s = input.trim();
+  if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
+  const patterns = [
+    /(?:youtube\.com\/watch\?(?:.*&)?v=)([A-Za-z0-9_-]{11})/,
+    /(?:youtu\.be\/)([A-Za-z0-9_-]{11})/,
+    /(?:youtube\.com\/(?:embed|shorts|live|v)\/)([A-Za-z0-9_-]{11})/,
+    /(?:music\.youtube\.com\/watch\?(?:.*&)?v=)([A-Za-z0-9_-]{11})/,
+  ];
+  for (const p of patterns) {
+    const m = s.match(p);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+export interface YouTubeBridgeCallbacks {
+  onReady?: () => void;
+  onStateChange?: (state: number) => void;
+  onEnded?: () => void;
+  /** Called for embed/playback errors or API load failures. Use it to fall back to SynthEngine. */
+  onError?: (code: number, message: string) => void;
+}
+
+/** Wraps a YT.Player instance with a safe, promise-free lifecycle. */
+export class YouTubeBridge {
+  private player: YTPlayer | null = null;
+  private ready = false;
+  private destroyed = false;
+  private state: number = YT_STATE.UNSTARTED;
+  private pendingVideo: { id: string; start: number; autoplay: boolean } | null = null;
+  private volume = 80;
+  private mountToken = 0;
+
+  constructor(private callbacks: YouTubeBridgeCallbacks = {}) {}
+
+  setCallbacks(cb: YouTubeBridgeCallbacks): void {
+    this.callbacks = cb;
+  }
+
+  /**
+   * Mount a hidden/visible player into the container. Resolves true when ready, false on failure
+   * (onError is also invoked with code -1).
+   */
+  async mount(container: HTMLElement | string, videoId?: string, autoplay = false): Promise<boolean> {
+    this.destroyPlayer();
+    this.destroyed = false;
+    const token = ++this.mountToken;
+    if (videoId) this.pendingVideo = { id: videoId, start: 0, autoplay };
+
+    let YT: YTNamespace;
+    try {
+      YT = await loadYouTubeIframeApi();
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'YouTube API unavailable';
+      this.callbacks.onError?.(-1, msg);
+      return false;
+    }
+    if (token !== this.mountToken || this.destroyed) return false;
+
+    let host: HTMLElement | null;
+    if (typeof container === 'string') {
+      host = document.getElementById(container);
+    } else {
+      host = container;
+    }
+    if (!host) {
+      this.callbacks.onError?.(-1, 'YouTube container element not found');
+      return false;
+    }
+    // YT.Player replaces the target element, so mount into a fresh child.
+    const target = document.createElement('div');
+    host.innerHTML = '';
+    host.appendChild(target);
+
+    return new Promise<boolean>((resolve) => {
+      let resolved = false;
+      const done = (ok: boolean): void => {
+        if (!resolved) {
+          resolved = true;
+          resolve(ok);
+        }
+      };
+      try {
+        const initial = this.pendingVideo;
+        this.player = new YT.Player(target, {
+          width: '100%',
+          height: '100%',
+          videoId: initial?.id,
+          playerVars: {
+            autoplay: initial?.autoplay ? 1 : 0,
+            controls: 0,
+            disablekb: 1,
+            modestbranding: 1,
+            playsinline: 1,
+            rel: 0,
+            fs: 0,
+            iv_load_policy: 3,
+            origin: window.location.origin,
+          },
+          events: {
+            onReady: () => {
+              if (token !== this.mountToken) return;
+              this.ready = true;
+              this.safe(() => this.player?.setVolume(this.volume));
+              this.pendingVideo = null;
+              this.callbacks.onReady?.();
+              done(true);
+            },
+            onStateChange: (e) => {
+              if (token !== this.mountToken) return;
+              this.state = e.data;
+              this.callbacks.onStateChange?.(e.data);
+              if (e.data === YT_STATE.ENDED) this.callbacks.onEnded?.();
+            },
+            onError: (e) => {
+              if (token !== this.mountToken) return;
+              this.callbacks.onError?.(e.data, describeYouTubeError(e.data));
+              done(false);
+            },
+          },
+        });
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : 'Failed to create YouTube player';
+        this.callbacks.onError?.(-1, msg);
+        done(false);
+      }
+    });
+  }
+
+  private safe<T>(fn: () => T, fallback?: T): T | undefined {
+    try {
+      return fn();
+    } catch {
+      return fallback;
+    }
+  }
+
+  isReady(): boolean {
+    return this.ready && !!this.player;
+  }
+
+  isPlaying(): boolean {
+    return this.state === YT_STATE.PLAYING;
+  }
+
+  getState(): number {
+    return this.state;
+  }
+
+  loadVideo(videoId: string, startSec = 0, autoplay = true): void {
+    if (!this.isReady()) {
+      this.pendingVideo = { id: videoId, start: startSec, autoplay };
+      return;
+    }
+    this.safe(() => {
+      if (autoplay) this.player?.loadVideoById(videoId, startSec);
+      else this.player?.cueVideoById(videoId, startSec);
+    });
+  }
+
+  play(): void {
+    if (this.isReady()) this.safe(() => this.player?.playVideo());
+  }
+
+  pause(): void {
+    if (this.isReady()) this.safe(() => this.player?.pauseVideo());
+  }
+
+  seek(seconds: number): void {
+    if (this.isReady()) this.safe(() => this.player?.seekTo(Math.max(0, seconds), true));
+  }
+
+  /** volume: 0..1 */
+  setVolume(volume: number): void {
+    this.volume = Math.round(Math.min(1, Math.max(0, Number.isFinite(volume) ? volume : 0)) * 100);
+    if (this.isReady()) this.safe(() => this.player?.setVolume(this.volume));
+  }
+
+  /** Current playback time in seconds, or undefined if unavailable. */
+  getCurrentTime(): number | undefined {
+    if (!this.isReady()) return undefined;
+    const t = this.safe(() => this.player?.getCurrentTime());
+    return typeof t === 'number' && Number.isFinite(t) ? t : undefined;
+  }
+
+  getDuration(): number {
+    if (!this.isReady()) return 0;
+    const d = this.safe(() => this.player?.getDuration());
+    return typeof d === 'number' && Number.isFinite(d) ? d : 0;
+  }
+
+  private destroyPlayer(): void {
+    this.mountToken++;
+    if (this.player) {
+      const p = this.player;
+      this.safe(() => p.destroy());
+    }
+    this.player = null;
+    this.ready = false;
+    this.state = YT_STATE.UNSTARTED;
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    this.pendingVideo = null;
+    this.destroyPlayer();
+  }
+}
+
+// ------------------------------------------------------------------ Metadata
+
+export interface YouTubeMetadata {
+  videoId: string;
+  title: string;
+  author: string;
+  thumbnailUrl?: string;
+  primaryGenreName?: string;
+  artworkUrl?: string;
+  /** Best guess at our parent genre based on iTunes genre name (null if unknown). */
+  parentGenreGuess: ParentGenreId | null;
+}
+
+export interface FetchMetadataOptions {
+  includeGenre?: boolean;
+  timeoutMs?: number;
+  fetchImpl?: typeof fetch;
+}
+
+async function fetchJson(url: string, timeoutMs: number, fetchImpl: typeof fetch): Promise<unknown> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetchImpl(url, controller ? { signal: controller.signal } : undefined);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()) as unknown;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function str(obj: unknown, key: string): string | undefined {
+  if (obj && typeof obj === 'object' && key in obj) {
+    const v = (obj as Record<string, unknown>)[key];
+    return typeof v === 'string' ? v : undefined;
+  }
+  return undefined;
+}
+
+/** Strips "(Official Video)", "[HD]", "ft. X", etc. for better search matches. */
+export function cleanSongTitle(title: string): string {
+  return title
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\((?:official|lyric|lyrics|audio|video|hd|hq|4k|visualizer|music video|remaster)[^)]*\)/gi, ' ')
+    .replace(/\b(?:official\s+(?:music\s+)?video|lyrics?\s+video|audio only|full album)\b/gi, ' ')
+    .replace(/\s+(?:ft\.?|feat\.?)\s+.*$/i, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+const GENRE_KEYWORDS: Array<[ParentGenreId, RegExp]> = [
+  ['metal', /metal|hardcore|grindcore|djent/i],
+  ['punk', /punk|emo/i],
+  ['hiphop', /hip.?hop|rap|trap|drill|phonk/i],
+  ['electronic', /electro|dance|house|techno|trance|dubstep|drum|edm|dnb|jungle|idm|synth|garage|breakbeat/i],
+  ['jazz', /jazz|swing|bebop|bossa|blues/i],
+  ['classical', /classical|orchestra|opera|baroque|soundtrack|score|piano/i],
+  ['funk', /funk|disco|soul|r&b|rnb|motown/i],
+  ['reggae', /reggae|ska|dub|dancehall|afro/i],
+  ['folk', /folk|country|bluegrass|americana|acoustic|singer/i],
+  ['ambient', /ambient|new age|chill|lo.?fi|downtempo|meditation/i],
+  ['rock', /rock|grunge|indie|alternative|shoegaze/i],
+  ['pop', /pop|k-pop|j-pop|idol|latin/i],
+];
+
+/** Maps a free-form genre name (e.g. iTunes primaryGenreName) to a ParentGenreId. */
+export function mapGenreNameToParent(name: string | undefined | null): ParentGenreId | null {
+  if (!name) return null;
+  for (const [id, re] of GENRE_KEYWORDS) {
+    if (re.test(name)) return id;
+  }
+  return null;
+}
+
+/**
+ * Fetch title/author via noembed, and optionally the iTunes primary genre.
+ * Never throws for iTunes failures; throws only if noembed fails entirely.
+ */
+export async function fetchYouTubeMetadata(
+  videoId: string,
+  options: FetchMetadataOptions = {},
+): Promise<YouTubeMetadata> {
+  const fetchImpl = options.fetchImpl ?? (typeof fetch !== 'undefined' ? fetch.bind(globalThis) : undefined);
+  if (!fetchImpl) throw new Error('fetch is not available in this environment');
+  const timeoutMs = options.timeoutMs ?? 8000;
+  const includeGenre = options.includeGenre ?? true;
+
+  const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+  const data = await fetchJson(
+    `https://noembed.com/embed?url=${encodeURIComponent(watchUrl)}`,
+    timeoutMs,
+    fetchImpl,
+  );
+  const err = str(data, 'error');
+  if (err) throw new Error(`noembed: ${err}`);
+
+  const meta: YouTubeMetadata = {
+    videoId,
+    title: str(data, 'title') ?? 'Unknown Track',
+    author: (str(data, 'author_name') ?? 'Unknown Artist').replace(/\s*-\s*Topic$/i, ''),
+    thumbnailUrl: str(data, 'thumbnail_url'),
+    parentGenreGuess: null,
+  };
+
+  if (includeGenre) {
+    try {
+      const term = `${cleanSongTitle(meta.title)} ${meta.title.includes(meta.author) ? '' : meta.author}`.trim();
+      const itunes = await fetchJson(
+        `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&entity=song&limit=1`,
+        timeoutMs,
+        fetchImpl,
+      );
+      const results =
+        itunes && typeof itunes === 'object' ? (itunes as { results?: unknown }).results : undefined;
+      const first = Array.isArray(results) ? (results[0] as unknown) : undefined;
+      if (first) {
+        meta.primaryGenreName = str(first, 'primaryGenreName');
+        const art = str(first, 'artworkUrl100');
+        meta.artworkUrl = art ? art.replace('100x100', '300x300') : undefined;
+      }
+    } catch {
+      /* genre lookup is best-effort */
+    }
+  }
+  meta.parentGenreGuess =
+    mapGenreNameToParent(meta.primaryGenreName) ?? mapGenreNameToParent(`${meta.title} ${meta.author}`);
+  return meta;
+}
+
+// ------------------------------------------------------------------ Local audio BPM analysis
+
+export interface BpmAnalysis {
+  bpm: number;
+  /** 0..1 rough confidence. */
+  confidence: number;
+  /** Estimated first-beat offset in ms. */
+  offsetMs: number;
+  durationSec: number;
+}
+
+type OfflineCtor = new (channels: number, length: number, sampleRate: number) => OfflineAudioContext;
+
+function decodeContext(): BaseAudioContext | null {
+  const g = globalThis as unknown as {
+    OfflineAudioContext?: OfflineCtor;
+    webkitOfflineAudioContext?: OfflineCtor;
+  };
+  const Ctor = g.OfflineAudioContext ?? g.webkitOfflineAudioContext;
+  if (!Ctor) return null;
+  try {
+    return new Ctor(1, 44100, 44100);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Pure analysis on mono samples: energy-onset envelope + autocorrelation.
+ * Exported for testing.
+ */
+export function estimateBpmFromSamples(samples: Float32Array, sampleRate: number): Omit<BpmAnalysis, 'durationSec'> {
+  const hop = Math.max(1, Math.round(sampleRate * 0.01)); // 10ms frames
+  const win = hop * 2;
+  const frames = Math.floor((samples.length - win) / hop);
+  if (frames < 200) return { bpm: 120, confidence: 0, offsetMs: 0 };
+
+  // Log-energy envelope.
+  const energy = new Float32Array(frames);
+  for (let f = 0; f < frames; f++) {
+    let sum = 0;
+    const start = f * hop;
+    for (let i = 0; i < win; i++) {
+      const s = samples[start + i];
+      sum += s * s;
+    }
+    energy[f] = Math.log(1e-9 + sum / win);
+  }
+  // Half-wave rectified difference = onset strength, minus local mean.
+  const onset = new Float32Array(frames);
+  for (let f = 1; f < frames; f++) onset[f] = Math.max(0, energy[f] - energy[f - 1]);
+  const smoothed = new Float32Array(frames);
+  const meanWin = 50;
+  let run = 0;
+  for (let f = 0; f < frames; f++) {
+    run += onset[f];
+    if (f >= meanWin) run -= onset[f - meanWin];
+    const mean = run / Math.min(f + 1, meanWin);
+    smoothed[f] = Math.max(0, onset[f] - mean);
+  }
+
+  const framesPerSec = sampleRate / hop;
+  const minBpm = 60;
+  const maxBpm = 200;
+  const minLag = Math.floor((60 / maxBpm) * framesPerSec);
+  const maxLag = Math.ceil((60 / minBpm) * framesPerSec);
+  const ac = new Float32Array(maxLag + 2);
+  let zero = 0;
+  for (let i = 0; i < frames; i++) zero += smoothed[i] * smoothed[i];
+  if (zero <= 0) return { bpm: 120, confidence: 0, offsetMs: 0 };
+
+  for (let lag = minLag; lag <= maxLag + 1; lag++) {
+    let sum = 0;
+    for (let i = 0; i + lag < frames; i++) sum += smoothed[i] * smoothed[i + lag];
+    ac[lag] = sum / (frames - lag);
+  }
+
+  // Score each lag, favouring the 90–160 BPM range (log-gaussian prior around 120).
+  let bestLag = minLag;
+  let bestScore = -Infinity;
+  for (let lag = minLag; lag <= maxLag; lag++) {
+    const bpm = (60 * framesPerSec) / lag;
+    const prior = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 120) / 0.6, 2));
+    // Include harmonic reinforcement (2x lag).
+    const harmonic = 2 * lag <= maxLag + 1 ? ac[2 * lag] * 0.5 : 0;
+    const score = (ac[lag] + harmonic) * prior;
+    if (score > bestScore) {
+      bestScore = score;
+      bestLag = lag;
+    }
+  }
+
+  // Parabolic interpolation for sub-frame precision.
+  let refined = bestLag;
+  if (bestLag > minLag && bestLag < maxLag) {
+    const a = ac[bestLag - 1];
+    const b = ac[bestLag];
+    const c = ac[bestLag + 1];
+    const denom = a - 2 * b + c;
+    if (denom !== 0) refined = bestLag + (0.5 * (a - c)) / denom;
+  }
+  const bpm = Math.round(((60 * framesPerSec) / refined) * 10) / 10;
+
+  // Confidence: peak vs mean autocorrelation.
+  let mean = 0;
+  for (let lag = minLag; lag <= maxLag; lag++) mean += ac[lag];
+  mean /= maxLag - minLag + 1;
+  const confidence = Math.max(0, Math.min(1, (ac[bestLag] / (mean || 1) - 1) / 2));
+
+  // Phase: comb filter over the beat period.
+  const period = refined;
+  let bestPhase = 0;
+  let bestPhaseScore = -Infinity;
+  const phaseSteps = Math.max(1, Math.round(period));
+  for (let p = 0; p < phaseSteps; p++) {
+    let sum = 0;
+    for (let t = p; t < frames; t += period) sum += smoothed[Math.round(t)] ?? 0;
+    if (sum > bestPhaseScore) {
+      bestPhaseScore = sum;
+      bestPhase = p;
+    }
+  }
+  const offsetMs = Math.round((bestPhase / framesPerSec) * 1000);
+  return { bpm, confidence, offsetMs };
+}
+
+/** Decode an audio file in the browser and estimate BPM / beat offset. */
+export async function analyzeLocalAudioBpm(file: File): Promise<BpmAnalysis> {
+  const ctx = decodeContext();
+  if (!ctx) throw new Error('Web Audio is not available for decoding');
+  const arrayBuf = await file.arrayBuffer();
+  const audio = await new Promise<AudioBuffer>((resolve, reject) => {
+    // Callback form for older Safari; promise form is also returned by modern browsers.
+    const maybe = ctx.decodeAudioData(arrayBuf, resolve, (e) => reject(e ?? new Error('decode failed')));
+    if (maybe && typeof (maybe as Promise<AudioBuffer>).catch === 'function') {
+      (maybe as Promise<AudioBuffer>).catch(reject);
+    }
+  });
+
+  const sr = audio.sampleRate;
+  const total = audio.length;
+  // Analyse up to 60s, skipping the first 10% (intros are often beatless). Offset is relative to file start.
+  const maxLen = Math.min(total, Math.floor(sr * 60));
+  const startSample = total > maxLen ? Math.min(Math.floor(total * 0.1), total - maxLen) : 0;
+  const mono = new Float32Array(maxLen);
+  const channels = audio.numberOfChannels;
+  for (let c = 0; c < channels; c++) {
+    const data = audio.getChannelData(c);
+    for (let i = 0; i < maxLen; i++) mono[i] += data[startSample + i] / channels;
+  }
+  // Downsample by 4 for speed (still ≥ 11 kHz for typical files).
+  const factor = sr >= 32000 ? 4 : sr >= 16000 ? 2 : 1;
+  const ds = new Float32Array(Math.floor(maxLen / factor));
+  for (let i = 0; i < ds.length; i++) {
+    let s = 0;
+    for (let k = 0; k < factor; k++) s += mono[i * factor + k];
+    ds[i] = s / factor;
+  }
+  const result = estimateBpmFromSamples(ds, sr / factor);
+  const beatMs = 60000 / result.bpm;
+  const startMs = (startSample / sr) * 1000;
+  const offsetMs = Math.round((((startMs + result.offsetMs) % beatMs) + beatMs) % beatMs);
+  return { ...result, offsetMs, durationSec: audio.duration };
+}
