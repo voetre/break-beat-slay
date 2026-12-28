@@ -9,7 +9,7 @@ type TrophyTest = (data: Readonly<SaveData>, run: RunSummary | null) => boolean;
 const won = (run: RunSummary | null): run is RunSummary => !!run && run.victory;
 const hasMut = (run: RunSummary | null, id: string): boolean => !!run?.mutators?.includes(id);
 
-/** Unlock condition for each of the 18 trophies. */
+/** Unlock condition for each of the 30 trophies. */
 const TESTS: Record<string, TrophyTest> = {
   first_blood: (d) => career(d).kills >= 1,
   crowd_control: (d) => career(d).kills >= 500,
@@ -29,6 +29,18 @@ const TESTS: Record<string, TrophyTest> = {
   deck_collector: (d) => (d.unlockedCharacters ?? []).filter((id) => CHARACTER_LIST.some((c) => c.id === id)).length >= CHARACTER_LIST.length,
   max_amp: (d) => META_UPGRADES.some((m) => (d.metaLevels?.[m.id] ?? 0) >= m.maxLevel),
   iron_metronome: (_d, r) => won(r) && hasMut(r, 'boss_rush') && hasMut(r, 'iron_beat') && r.score > 0,
+  genres_explored_24: (d) => (d.discoveredGenres ?? []).length >= 24,
+  genres_explored_48: (d) => (d.discoveredGenres ?? []).length >= 48,
+  genres_explored_72: (d) => (d.discoveredGenres ?? []).length >= 72,
+  bestiary_100: (d) => (d.discoveredEnemies ?? []).length >= 100,
+  bestiary_250: (d) => (d.discoveredEnemies ?? []).length >= 250,
+  bestiary_500: (d) => (d.discoveredEnemies ?? []).length >= 500,
+  mosh_veteran_1000: (d) => career(d).kills >= 1000,
+  boss_slayer_100: (d) => career(d).bossesDefeated >= 100,
+  synergy_overdrive_5: (_d, r) => (r?.synergies?.length ?? 0) >= 5,
+  sss_rank_victory: (_d, r) => won(r) && r.peakStyleRank === 'SSS',
+  flawless_accuracy: (_d, r) => won(r) && r.accuracyPct >= 100,
+  combo_king_200: (_d, r) => (r?.maxCombo ?? 0) >= 200,
 };
 
 function career(d: Readonly<SaveData>) {

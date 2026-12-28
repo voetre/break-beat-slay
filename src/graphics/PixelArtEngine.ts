@@ -1,3 +1,4 @@
+import { WeaponStyle } from '../data/characters';
 import { ArenaCrateVariant, FloorPattern, GenrePalette, SpriteShape, StagePropKind } from '../types/game';
 
 const OUTLINE_COLOR = '#0d0a12';
@@ -1052,7 +1053,14 @@ export function getEntityHitFlashSprite(
   return white;
 }
 
-function buildPlayerSprite(frame: number, attacking: boolean): HTMLCanvasElement {
+function buildPlayerSprite(
+  frame: number,
+  attacking: boolean,
+  primaryColor?: string,
+  accentColor?: string,
+  visorColor?: string,
+  weaponStyle: WeaponStyle = 'blade'
+): HTMLCanvasElement {
   const size = 20;
   const grid = new PixelGrid(size, size);
   const f = frame & 3;
@@ -1060,18 +1068,23 @@ function buildPlayerSprite(frame: number, attacking: boolean): HTMLCanvasElement
   const stepL = f === 1 ? -1 : f === 3 ? 1 : 0;
   const stepR = -stepL;
 
-  const armor = '#e8ecf5';
-  const armorShade = '#8fa0bd';
-  const armorDark = '#4a5570';
-  const jacket = '#2a2240';
-  const cyan = '#42f5e6';
-  const magenta = '#ff4d9a';
-  const blade = '#9cfaff';
+  const isDefault = !primaryColor && !accentColor && !visorColor;
+  const armor = primaryColor ? mixColor(primaryColor, '#f4f7fb', 0.45) : '#e8ecf5';
+  const armorShade = primaryColor ? mixColor(shadeColor(primaryColor, 0.72), '#4a5570', 0.25) : '#8fa0bd';
+  const armorDark = primaryColor ? mixColor(shadeColor(primaryColor, 0.38), '#1c1e30', 0.45) : '#4a5570';
+  const jacket = primaryColor ? mixColor(shadeColor(primaryColor, 0.32), '#1a1528', 0.48) : '#2a2240';
+  const cyan = primaryColor ?? '#42f5e6';
+  const magenta = accentColor ?? '#ff4d9a';
+  const visor = visorColor ?? cyan;
+  const blade = isDefault ? '#9cfaff' : mixColor(magenta, '#ffffff', 0.48);
+  const scarfLight = isDefault ? '#ff8cc2' : mixColor(magenta, '#ffffff', 0.35);
+  const scarfDark = isDefault ? '#b8256a' : shadeColor(magenta, 0.65);
+  const cupHi = isDefault ? '#ffb3d6' : mixColor(magenta, '#ffffff', 0.52);
 
   // Cape / scarf fluttering behind (left side)
   grid.fillRect(3, 8 + bob, 4, 5, magenta);
-  grid.set(2, 10 + bob + (f & 1), '#ff8cc2');
-  grid.set(3, 13 + bob, '#b8256a');
+  grid.set(2, 10 + bob + (f & 1), scarfLight);
+  grid.set(3, 13 + bob, scarfDark);
 
   // Boots / legs
   grid.fillRect(7, 14 + Math.max(0, stepL), 2, 3, armorDark);
@@ -1092,29 +1105,186 @@ function buildPlayerSprite(frame: number, attacking: boolean): HTMLCanvasElement
   grid.fillRect(7, 8 + bob, 6, 1, armorShade);
   // Visor
   grid.fillRect(9, 5 + bob, 4, 2, OUTLINE_COLOR);
-  grid.fillRect(10, 5 + bob, 3, 1, cyan);
+  grid.fillRect(10, 5 + bob, 3, 1, visor);
   grid.set(12, 5 + bob, '#ffffff');
 
-  // DJ Headphones (bright magenta earcups + cyan band)
+  // DJ Headphones (accent earcups + primary band)
   grid.fillRect(6, 3 + bob, 8, 1, cyan);
   grid.fillRect(6, 4 + bob, 1, 4, magenta);
   grid.fillRect(13, 4 + bob, 1, 4, magenta);
-  grid.set(6, 5 + bob, '#ffb3d6');
+  grid.set(6, 5 + bob, cupHi);
 
-  // Beat-Blade!
-  if (attacking) {
-    // Extended horizontal energy slash
-    grid.fillRect(13, 9 + bob, 5, 2, blade);
-    grid.fillRect(14, 9 + bob, 4, 1, '#ffffff');
-    grid.set(12, 8 + bob, magenta);
-    grid.set(12, 11 + bob, magenta);
-  } else {
-    // Held angled up-right at ready
-    grid.set(13, 10 + bob, magenta);
-    grid.set(14, 9 + bob, blade);
-    grid.set(15, 8 + bob, blade);
-    grid.set(16, 7 + bob, '#ffffff');
-    grid.set(15, 7 + bob, cyan);
+  // Weapon silhouette per DJ class WeaponStyle
+  switch (weaponStyle) {
+    case 'hammer': {
+      if (attacking) {
+        // Heavy subwoofer mallet swung forward horizontally
+        grid.fillRect(12, 10 + bob, 2, 2, armorDark);
+        grid.fillRect(14, 6 + bob, 4, 7, jacket);
+        grid.fillRect(14, 6 + bob, 4, 1, magenta);
+        grid.fillRect(14, 12 + bob, 4, 1, magenta);
+        // Subwoofer speaker cone on head face
+        grid.fillRect(15, 8 + bob, 2, 3, OUTLINE_COLOR);
+        grid.set(16, 9 + bob, visor);
+        grid.set(17, 9 + bob, '#ffffff');
+      } else {
+        // Massive blocky subwoofer mallet resting over right shoulder
+        grid.fillRect(13, 7 + bob, 1, 6, armorDark);
+        grid.set(13, 12 + bob, magenta);
+        grid.fillRect(12, 2 + bob, 5, 5, jacket);
+        grid.fillRect(12, 2 + bob, 5, 1, magenta);
+        grid.fillRect(12, 6 + bob, 5, 1, armorShade);
+        // Dark speaker cone + glowing bass dome
+        grid.fillRect(13, 3 + bob, 3, 3, OUTLINE_COLOR);
+        grid.set(14, 4 + bob, cyan);
+        grid.set(15, 3 + bob, visor);
+      }
+      break;
+    }
+
+    case 'daggers': {
+      if (attacking) {
+        // Twin horizontal neon break-daggers thrust forward
+        grid.set(12, 8 + bob, magenta);
+        grid.fillRect(13, 8 + bob, 4, 1, blade);
+        grid.set(17, 8 + bob, '#ffffff');
+        grid.set(18, 8 + bob, visor);
+        // Lower off-hand slash dagger
+        grid.set(12, 12 + bob, cyan);
+        grid.fillRect(13, 12 + bob, 3, 1, magenta);
+        grid.set(16, 12 + bob, '#ffffff');
+      } else {
+        // Front dagger angled up-right
+        grid.set(13, 11 + bob, magenta);
+        grid.set(14, 10 + bob, blade);
+        grid.set(15, 9 + bob, blade);
+        grid.set(16, 8 + bob, '#ffffff');
+        // Off-hand reverse-grip dagger angled down-left
+        grid.set(6, 12 + bob, cyan);
+        grid.set(5, 13 + bob, blade);
+        grid.set(4, 14 + bob, blade);
+        grid.set(3, 14 + bob, '#ffffff');
+      }
+      break;
+    }
+
+    case 'laser': {
+      if (attacking) {
+        // Futuristic keytar blaster firing forward
+        grid.fillRect(11, 9 + bob, 5, 3, jacket);
+        grid.fillRect(11, 9 + bob, 4, 1, cyan);
+        // Piano-key strip
+        grid.set(12, 10 + bob, '#ffffff');
+        grid.set(14, 10 + bob, '#ffffff');
+        // Glowing barrel tip + laser spark
+        grid.fillRect(16, 9 + bob, 2, 2, magenta);
+        grid.set(17, 10 + bob, visor);
+        grid.set(18, 9 + bob, '#ffffff');
+        grid.set(18, 10 + bob, '#ffffff');
+      } else {
+        // Slung keytar blaster angled across right side
+        grid.fillRect(11, 10 + bob, 4, 3, jacket);
+        grid.fillRect(11, 10 + bob, 3, 1, cyan);
+        grid.set(12, 11 + bob, '#ffffff');
+        grid.set(13, 11 + bob, '#ffffff');
+        // Angled barrel neck pointing up-right
+        grid.set(15, 9 + bob, magenta);
+        grid.set(16, 8 + bob, visor);
+        grid.set(17, 7 + bob, '#ffffff');
+      }
+      break;
+    }
+
+    case 'orbital': {
+      const spin = f & 1;
+      if (attacking) {
+        // Projected spinning vinyl halo disc out in front
+        grid.fillRect(14, 7 + bob, 3, 1, magenta);
+        grid.fillRect(13, 8 + bob, 1, 3, '#1e192b');
+        grid.fillRect(17, 8 + bob, 1, 3, '#1e192b');
+        grid.fillRect(14, 11 + bob, 3, 1, cyan);
+        grid.fillRect(14, 8 + bob, 3, 3, '#1e192b');
+        grid.set(15, 9 + bob, visor);
+        grid.set(14 + spin * 2, 8 + bob, '#ffffff');
+        grid.set(16 - spin * 2, 10 + bob, blade);
+      } else {
+        // Floating glowing vinyl halo hovering above right shoulder
+        const hy = 2 + bob + spin;
+        grid.fillRect(14, hy, 3, 1, cyan);
+        grid.set(13, hy + 1, magenta);
+        grid.set(17, hy + 1, magenta);
+        grid.fillRect(14, hy + 1, 3, 1, '#1e192b');
+        grid.fillRect(14, hy + 2, 3, 1, cyan);
+        grid.set(15, hy + 1, visor);
+        grid.set(spin ? 16 : 14, hy, '#ffffff');
+        // Subtle hand focus emitter
+        grid.set(13, 10 + bob, visor);
+        grid.set(14, 10 + bob, blade);
+      }
+      break;
+    }
+
+    case 'bomb': {
+      if (attacking) {
+        // Chunky 808 drum-launcher cannon recoiling with muzzle flash
+        grid.fillRect(12, 8 + bob, 5, 4, jacket);
+        grid.fillRect(13, 8 + bob, 1, 4, magenta);
+        grid.fillRect(15, 8 + bob, 1, 4, cyan);
+        grid.set(14, 9 + bob, visor);
+        // Dark cannon bore + bright ignition flash
+        grid.fillRect(17, 8 + bob, 1, 4, OUTLINE_COLOR);
+        grid.set(18, 9 + bob, '#ff9f1c');
+        grid.set(18, 10 + bob, '#ffffff');
+        grid.set(17, 7 + bob, visor);
+      } else {
+        // Chunky 808 drum-launcher cannon held forward-up
+        grid.fillRect(12, 7 + bob, 4, 5, jacket);
+        grid.fillRect(12, 7 + bob, 4, 1, magenta);
+        grid.fillRect(12, 11 + bob, 4, 1, cyan);
+        // LED sequencer dots on side
+        grid.set(13, 9 + bob, '#ff4d6d');
+        grid.set(14, 9 + bob, visor);
+        // Heavy muzzle cap
+        grid.fillRect(16, 8 + bob, 1, 3, armorDark);
+        grid.set(16, 9 + bob, '#ffd84d');
+      }
+      break;
+    }
+
+    case 'blade':
+    default: {
+      // Glowing curved beat-blade
+      if (attacking) {
+        if (isDefault) {
+          // Exact classic Vinyl Knight horizontal energy slash
+          grid.fillRect(13, 9 + bob, 5, 2, blade);
+          grid.fillRect(14, 9 + bob, 4, 1, '#ffffff');
+          grid.set(12, 8 + bob, magenta);
+          grid.set(12, 11 + bob, magenta);
+        } else {
+          // Curved sweeping slash blade
+          grid.set(12, 8 + bob, magenta);
+          grid.set(12, 11 + bob, magenta);
+          grid.fillRect(13, 9 + bob, 4, 2, blade);
+          grid.set(17, 8 + bob, blade);
+          grid.set(17, 9 + bob, '#ffffff');
+          grid.set(18, 8 + bob, '#ffffff');
+          grid.set(14, 9 + bob, '#ffffff');
+        }
+      } else {
+        // Held angled up-right at ready (with curved tip)
+        grid.set(13, 10 + bob, magenta);
+        grid.set(14, 9 + bob, blade);
+        grid.set(15, 8 + bob, blade);
+        grid.set(16, 7 + bob, '#ffffff');
+        grid.set(15, 7 + bob, cyan);
+        if (!isDefault) {
+          grid.set(17, 6 + bob, blade);
+          grid.set(16, 6 + bob, visor);
+        }
+      }
+      break;
+    }
   }
 
   grid.applyOutline(OUTLINE_COLOR);
@@ -1124,18 +1294,24 @@ function buildPlayerSprite(frame: number, attacking: boolean): HTMLCanvasElement
 export function getPlayerSprite(
   frame: number,
   facing: number,
-  attacking: boolean
+  attacking: boolean,
+  primaryColor?: string,
+  accentColor?: string,
+  visorColor?: string,
+  weaponStyle?: WeaponStyle
 ): HTMLCanvasElement {
   const f = frame & 3;
   const dir = facing < 0 ? -1 : 1;
   const atk = attacking ? 1 : 0;
-  const key = `player|${f}|${dir}|${atk}`;
+  const ws = weaponStyle ?? 'blade';
+  const key = `player|${f}|${dir}|${atk}|${primaryColor ?? ''}|${accentColor ?? ''}|${visorColor ?? ''}|${ws}`;
   const cached = playerCache.get(key);
   if (cached) return cached;
 
-  const base = buildPlayerSprite(f, attacking);
+  const base = buildPlayerSprite(f, attacking, primaryColor, accentColor, visorColor, ws);
   if (dir === 1) {
     playerCache.set(key, base);
+    pruneCache(playerCache);
     return base;
   }
 
@@ -1146,23 +1322,32 @@ export function getPlayerSprite(
   ctx.scale(-1, 1);
   ctx.drawImage(base, 0, 0);
   playerCache.set(key, flipped);
+  pruneCache(playerCache);
   return flipped;
 }
 
 export function getPlayerHitFlashSprite(
   frame: number,
   facing: number,
-  attacking: boolean
+  attacking: boolean,
+  primaryColor?: string,
+  accentColor?: string,
+  visorColor?: string,
+  weaponStyle?: WeaponStyle
 ): HTMLCanvasElement {
   const f = frame & 3;
   const dir = facing < 0 ? -1 : 1;
   const atk = attacking ? 1 : 0;
-  const key = `player-flash|${f}|${dir}|${atk}`;
+  const ws = weaponStyle ?? 'blade';
+  const key = `player-flash|${f}|${dir}|${atk}|${primaryColor ?? ''}|${accentColor ?? ''}|${visorColor ?? ''}|${ws}`;
   const cached = playerCache.get(key);
   if (cached) return cached;
 
-  const white = makeWhiteSilhouette(getPlayerSprite(f, dir, attacking));
+  const white = makeWhiteSilhouette(
+    getPlayerSprite(f, dir, attacking, primaryColor, accentColor, visorColor, ws)
+  );
   playerCache.set(key, white);
+  pruneCache(playerCache);
   return white;
 }
 

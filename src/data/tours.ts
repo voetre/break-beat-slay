@@ -273,7 +273,177 @@ export const ALBUM_TOURS: AlbumTour[] = [
       ),
     ],
   },
+  {
+    id: 'tour_ps1_orbital_lounge',
+    name: 'PS1 1998 Orbital Lounge',
+    icon: '🛸',
+    description:
+      'Low-poly midnight voyage gliding from atmospheric jungle pads through nostalgic mall haze to cinematic boss skies.',
+    accentColor: '#67e8f9',
+    creditBonus: 260,
+    tracks: [
+      makeSynthTrack(
+        'tour_orbital_1',
+        'Memory Card Orbit',
+        'BBS Orbital Drift',
+        'ambient_dnb',
+        ['jungle', 'dreamwave'],
+        168,
+      ),
+      makeSynthTrack(
+        'tour_orbital_2',
+        'Atrium Hologram 1998',
+        'BBS Orbital Drift',
+        'vaporwave',
+        ['vaporwave', 'dreamwave'],
+        88,
+      ),
+      makeSynthTrack(
+        'tour_orbital_3',
+        'Save Point Horizon',
+        'BBS Orbital Drift',
+        'soundtrack',
+        ['cinematic', 'dungeon_synth'],
+        108,
+      ),
+    ],
+  },
+  {
+    id: 'tour_extreme_metal_abyss',
+    name: 'Extreme Metal Abyss',
+    icon: '🔥',
+    description:
+      'Relentless descent from blast-beat crypts through frostbitten tremolo spires into tectonic sludge caverns.',
+    accentColor: '#dc2626',
+    creditBonus: 280,
+    tracks: [
+      makeSynthTrack(
+        'tour_abyss_1',
+        'Cathedral of Blast Beats',
+        'BBS Abyssal Choir',
+        'deathmetal',
+        ['deathcore', 'melodeath'],
+        172,
+      ),
+      makeSynthTrack(
+        'tour_abyss_2',
+        'Frostbitten Spindle',
+        'BBS Abyssal Choir',
+        'blackmetal',
+        ['blackmetal', 'symphonic'],
+        156,
+      ),
+      makeSynthTrack(
+        'tour_abyss_3',
+        'Monolith of Tar',
+        'BBS Abyssal Choir',
+        'doommetal',
+        ['doom', 'sludge'],
+        76,
+      ),
+    ],
+  },
+  {
+    id: 'tour_neon_tokyo_midnight',
+    name: 'Neon Tokyo Midnight',
+    icon: '🌃',
+    description:
+      'Expressway run from glossy 1984 skyline funk through mountain-pass Eurobeat drifts to Phonk-lit underpasses.',
+    accentColor: '#f472b6',
+    creditBonus: 270,
+    tracks: [
+      makeSynthTrack(
+        'tour_tokyo_1',
+        'Shuto Bay Breeze',
+        'BBS Midnight Express',
+        'citypop',
+        ['citypop', 'frenchhouse'],
+        114,
+      ),
+      makeSynthTrack(
+        'tour_tokyo_2',
+        'Touge Redline Drift',
+        'BBS Midnight Express',
+        'eurobeat',
+        ['eurobeat', 'nightcore'],
+        154,
+      ),
+      makeSynthTrack(
+        'tour_tokyo_3',
+        'Cowbell Overpass',
+        'BBS Midnight Express',
+        'phonk',
+        ['phonk', 'trap'],
+        132,
+      ),
+    ],
+  },
+  {
+    id: 'tour_global_folk_brass',
+    name: 'Global Folk & Brass Carnival',
+    icon: '🎺',
+    description:
+      'Whirlwind street parade roaring from Appalachian fiddle sprints through clarinet spirals to brass-band polka.',
+    accentColor: '#fbbf24',
+    creditBonus: 240,
+    tracks: [
+      makeSynthTrack(
+        'tour_carnival_1',
+        'Banjo Lightning Reel',
+        'BBS Brass Caravan',
+        'bluegrass',
+        ['bluegrass', 'zydeco'],
+        146,
+      ),
+      makeSynthTrack(
+        'tour_carnival_2',
+        'Midnight Clarinet Freylekhs',
+        'BBS Brass Caravan',
+        'klezmer',
+        ['klezmer', 'mariachi'],
+        128,
+      ),
+      makeSynthTrack(
+        'tour_carnival_3',
+        'Tuba Carousel Stampede',
+        'BBS Brass Caravan',
+        'polka',
+        ['polka', 'ska'],
+        136,
+      ),
+    ],
+  },
 ];
+
+const DAILY_FEATURED_GENRE_IDS: ParentGenreId[] = [
+  'ambient_dnb',
+  'vaporwave',
+  'soundtrack',
+  'deathmetal',
+  'blackmetal',
+  'doommetal',
+  'citypop',
+  'eurobeat',
+  'phonk',
+  'bluegrass',
+  'klezmer',
+  'polka',
+];
+
+function getDailyGenrePool() {
+  const seen = new Set<string>();
+  const pool = [...GENRE_LIST];
+  for (const g of pool) {
+    seen.add(g.id);
+  }
+  for (const id of DAILY_FEATURED_GENRE_IDS) {
+    if (!seen.has(id) && GENRES[id]) {
+      pool.push(GENRES[id]);
+      seen.add(id);
+    }
+  }
+  return pool;
+}
 
 function hashDateString(dateStr: string): number {
   let h = 2166136261 >>> 0;
@@ -310,7 +480,8 @@ export function getDailyChallenge(dateStr?: string): DailyChallenge {
   const s4 = nextRand(s3);
   const s5 = nextRand(s4);
 
-  const genre = GENRE_LIST[s1 % GENRE_LIST.length];
+  const dailyGenrePool = getDailyGenrePool();
+  const genre = dailyGenrePool[s1 % dailyGenrePool.length];
   const sub1 = SUBGENRE_LIST[s2 % SUBGENRE_LIST.length];
   let sub2Idx = s3 % SUBGENRE_LIST.length;
   if (SUBGENRE_LIST[sub2Idx].id === sub1.id) {

@@ -1,3 +1,4 @@
+import { CHARACTERS } from '../data/characters';
 import {
   ArenaCrate,
   BeatShrine,
@@ -510,7 +511,7 @@ export class Renderer {
     }
 
     // 5b. Dash & high-combo afterimage ghosts behind player
-    this.drawAfterimages(ctx);
+    this.drawAfterimages(ctx, state);
 
     // 6. Y-sorted entities (player + enemies/bosses)
     const drawList: Array<{ y: number; draw: () => void }> = [];
@@ -979,10 +980,19 @@ export class Renderer {
     }
   }
 
-  private drawAfterimages(ctx: CanvasRenderingContext2D): void {
+  private drawAfterimages(ctx: CanvasRenderingContext2D, state: GameStateSnapshot): void {
+    const cls = state.characterId ? CHARACTERS[state.characterId as keyof typeof CHARACTERS] : undefined;
     for (const g of this.afterimages) {
       const t = Math.max(0, Math.min(1, g.life / Math.max(0.01, g.maxLife)));
-      const sprite = getPlayerHitFlashSprite(g.frame, g.facing, g.attacking);
+      const sprite = getPlayerHitFlashSprite(
+        g.frame,
+        g.facing,
+        g.attacking,
+        cls?.primaryColor,
+        cls?.accentColor,
+        cls?.visorColor,
+        cls?.weaponStyle
+      );
       const drawX = Math.round(g.x - sprite.width / 2);
       const drawY = Math.round(g.y - sprite.height / 2 - 2);
       ctx.save();
@@ -1135,10 +1145,27 @@ export class Renderer {
     const speed = Math.hypot(p.vx, p.vy);
     const frame = speed > 8 ? Math.floor(p.walkPhase * 8) : Math.floor(state.beatIndex) & 1;
     const attacking = p.attackAnimTimer > 0;
+    const cls = state.characterId ? CHARACTERS[state.characterId as keyof typeof CHARACTERS] : undefined;
     const sprite =
       p.hitFlashTimer > 0
-        ? getPlayerHitFlashSprite(frame, p.facing, attacking)
-        : getPlayerSprite(frame, p.facing, attacking);
+        ? getPlayerHitFlashSprite(
+            frame,
+            p.facing,
+            attacking,
+            cls?.primaryColor,
+            cls?.accentColor,
+            cls?.visorColor,
+            cls?.weaponStyle
+          )
+        : getPlayerSprite(
+            frame,
+            p.facing,
+            attacking,
+            cls?.primaryColor,
+            cls?.accentColor,
+            cls?.visorColor,
+            cls?.weaponStyle
+          );
 
     // Subtle beat-synced squash-and-stretch anchored near feet
     const squash = beatPulse * 0.08 + (attacking ? 0.06 : 0);

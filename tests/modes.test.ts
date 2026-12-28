@@ -6,8 +6,8 @@ import { CHARACTERS } from '../src/data/characters';
 import { MUTATOR_MAP } from '../src/data/mutators';
 
 describe('Phase F — Album Tours & Daily Challenge', () => {
-  it('defines 6 themed Album Tours with 3 valid synth tracks each', () => {
-    expect(ALBUM_TOURS.length).toBe(6);
+  it('defines 10 themed Album Tours with 3 valid synth tracks each', () => {
+    expect(ALBUM_TOURS.length).toBe(10);
     const ids = new Set<string>();
     for (const tour of ALBUM_TOURS) {
       expect(ids.has(tour.id)).toBe(false);
