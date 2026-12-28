@@ -130,6 +130,7 @@ const MAX_DECALS = 48;
 const MAX_GLOW_CACHE = 64;
 const DUST_COUNT = 26;
 const BOSS_WARNING_DURATION = 1.8;
+const SYNERGY_BANNER_DURATION = 2.0;
 
 export class Renderer {
   private scanlineCanvas: HTMLCanvasElement | null = null;
@@ -147,6 +148,32 @@ export class Renderer {
   private lastBossUid: number | null = null;
   private bossWarningTimer = 0;
   private bossWarningName = '';
+  private lastSynergyCount = 0;
+  private lastSynergyIds = new Set<string>();
+  private synergyBannerTimer = 0;
+  private synergyBannerName = '';
+
+  public reset(): void {
+    this.afterimages.length = 0;
+    this.decals.length = 0;
+    this.prevEnemies.clear();
+    this.lastElapsedSec = -1;
+    this.ghostTimer = 0;
+    this.speedLineTimer = 0;
+    this.chromaFlashTimer = 0;
+    this.lastKillCount = 0;
+    this.lastBossUid = null;
+    this.bossWarningTimer = 0;
+    this.bossWarningName = '';
+    this.lastSynergyCount = 0;
+    this.lastSynergyIds.clear();
+    this.synergyBannerTimer = 0;
+    this.synergyBannerName = '';
+  }
+
+  private formatSynergyName(raw: string): string {
+    return raw.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim().toUpperCase();
+  }
 
   private getGlowSprite(color: string): HTMLCanvasElement {
     const existing = this.glowCache.get(color);
@@ -228,6 +255,10 @@ export class Renderer {
       this.lastBossUid = null;
       this.bossWarningTimer = 0;
       this.bossWarningName = '';
+      this.lastSynergyCount = 0;
+      this.lastSynergyIds.clear();
+      this.synergyBannerTimer = 0;
+      this.synergyBannerName = '';
       this.ensureDustMotes();
     }
 
@@ -243,6 +274,33 @@ export class Renderer {
     }
     if (this.bossWarningTimer > 0) {
       this.bossWarningTimer = Math.max(0, this.bossWarningTimer - dt);
+    }
+
+    // Track newly unlocked Overclock Synergies for PS1 splash ribbon banner
+    const activeSynergies = state.activeSynergies ?? [];
+    if (state.elapsedSec < 1) {
+      this.lastSynergyCount = 0;
+      this.lastSynergyIds.clear();
+      this.synergyBannerTimer = 0;
+      this.synergyBannerName = '';
+    } else {
+      if (activeSynergies.length > this.lastSynergyCount) {
+        const newId =
+          activeSynergies.find((id) => !this.lastSynergyIds.has(id)) ??
+          activeSynergies[activeSynergies.length - 1];
+        if (newId) {
+          this.synergyBannerName = this.formatSynergyName(newId);
+          this.synergyBannerTimer = SYNERGY_BANNER_DURATION;
+        }
+      }
+      this.lastSynergyCount = activeSynergies.length;
+      this.lastSynergyIds.clear();
+      for (const id of activeSynergies) {
+        this.lastSynergyIds.add(id);
+      }
+    }
+    if (this.synergyBannerTimer > 0) {
+      this.synergyBannerTimer = Math.max(0, this.synergyBannerTimer - dt);
     }
 
     // Track enemy deaths between frames to spawn fading arena floor decals
@@ -553,6 +611,11 @@ export class Renderer {
     // 13b. PS1 BOSS WARNING splash banner
     if (this.bossWarningTimer > 0 && this.bossWarningName.length > 0) {
       this.drawBossWarningBanner(ctx, state.elapsedSec, genre, beatPulse);
+    }
+
+    // 13c. PS1 OVERCLOCK SYNERGY splash ribbon banner
+    if (this.synergyBannerTimer > 0 && this.synergyBannerName.length > 0) {
+      this.drawSynergyBanner(ctx, state.elapsedSec, genre, beatPulse);
     }
 
     // 14. Optional PS1 CRT scanlines, vignette & FEVER corner pulse
@@ -1470,6 +1533,177 @@ export class Renderer {
         'bold 10px monospace'
       );
     }
+
+    ctx.restore();
+  }
+
+  private drawSynergyBanner(
+    ctx: CanvasRenderingContext2D,
+    elapsedSec: number,
+    genre: GenreDefinition,
+    beatPulse: number
+  ): void {
+    const t = Math.max(0, Math.min(1, 1 - this.synergyBannerTimer / SYNERGY_BANNER_DURATION));
+
+    // Eased horizontal slide-in from left, hold centered, slide-out to right
+    let slideOffset = 0;
+    let alphaEnv = 1;
+    if (t < 0.16) {
+      const p = t / 0.16;
+      const easeOut = 1 - Math.pow(1 - p, 3);
+      slideOffset = -(1 - easeOut) * (INTERNAL_WIDTH + 24);
+      alphaEnv = Math.min(1, p * 1.6);
+    } else if (t > 0.82) {
+      const p = (t - 0.82) / 0.18;
+      const easeIn = p * p * p;
+      slideOffset = easeIn * (INTERNAL_WIDTH + 24);
+      alphaEnv = Math.max(0, 1 - p * 1.25);
+    }
+
+    const centerY = 128; // Lower-upper viewport, below top boss bar & BOSS WARNING banner (ends ~y=106)
+    const minBannerW = 290;
+    const estTextW = this.synergyBannerName.length * 7 + 56;
+    const bannerW = Math.min(INTERNAL_WIDTH - 24, Math.max(minBannerW, estTextW));
+    const bannerH = 30;
+    const notch = 12;
+
+    const x = Math.round(INTERNAL_WIDTH / 2 - bannerW / 2 + slideOffset);
+    const y = Math.round(centerY - bannerH / 2);
+    const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 12);
+    const trimPulse = Math.max(pulse, beatPulse);
+    const isCyanPhase = Math.floor(elapsedSec * 8) % 2 === 0;
+
+    const traceRibbon = (rx: number, ry: number, rw: number, rh: number, rn: number): void => {
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx + rw, ry);
+      ctx.lineTo(rx + rw - rn, ry + rh / 2);
+      ctx.lineTo(rx + rw, ry + rh);
+      ctx.lineTo(rx, ry + rh);
+      ctx.lineTo(rx + rn, ry + rh / 2);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    ctx.globalAlpha = alphaEnv;
+
+    // Subtle soft aura glow behind ribbon
+    ctx.fillStyle = `rgba(56, 242, 255, ${(0.06 + trimPulse * 0.08) * alphaEnv})`;
+    ctx.fillRect(x + 8, y - 3, Math.max(0, bannerW - 16), bannerH + 6);
+
+    // Crisp PS1 drop shadow
+    ctx.fillStyle = 'rgba(5, 8, 18, 0.72)';
+    traceRibbon(x + 2, y + 3, bannerW, bannerH, notch);
+    ctx.fill();
+
+    // Outer dark bevel frame
+    ctx.fillStyle = '#090d1a';
+    traceRibbon(x - 1, y - 1, bannerW + 2, bannerH + 2, notch);
+    ctx.fill();
+
+    // Main dark navy body
+    const bodyGrad = ctx.createLinearGradient(0, y, 0, y + bannerH);
+    bodyGrad.addColorStop(0, '#101d3b');
+    bodyGrad.addColorStop(0.5, '#192c58');
+    bodyGrad.addColorStop(1, '#0c152b');
+    ctx.fillStyle = bodyGrad;
+    traceRibbon(x, y, bannerW, bannerH, notch);
+    ctx.fill();
+
+    // Clipped interior details (sheen, horizontal bevel bands, inner cyan/gold trim)
+    ctx.save();
+    traceRibbon(x, y, bannerW, bannerH, notch);
+    ctx.clip();
+
+    // Upper navy-gold specular highlight band
+    ctx.fillStyle = 'rgba(255, 224, 128, 0.14)';
+    ctx.fillRect(x, y + 1, bannerW, 6);
+
+    // Lower deep bevel shadow band
+    ctx.fillStyle = 'rgba(4, 7, 16, 0.42)';
+    ctx.fillRect(x, y + bannerH - 6, bannerW, 6);
+
+    // Scrolling diagonal metallic sheen
+    const sheenX = x - 60 + ((t * (bannerW + 180)) % (bannerW + 180));
+    ctx.fillStyle = 'rgba(180, 245, 255, 0.16)';
+    ctx.beginPath();
+    ctx.moveTo(Math.round(sheenX), y);
+    ctx.lineTo(Math.round(sheenX + 26), y);
+    ctx.lineTo(Math.round(sheenX + 8), y + bannerH);
+    ctx.lineTo(Math.round(sheenX - 18), y + bannerH);
+    ctx.closePath();
+    ctx.fill();
+
+    // Gold/cyan pulsing inner trim strips
+    ctx.fillStyle = isCyanPhase ? '#38f2ff' : '#ffd84d';
+    ctx.fillRect(x + notch, y + 2, Math.max(0, bannerW - notch * 2), 1);
+    ctx.fillStyle = isCyanPhase ? '#ffd84d' : '#38f2ff';
+    ctx.fillRect(x + notch, y + bannerH - 3, Math.max(0, bannerW - notch * 2), 1);
+
+    ctx.restore();
+
+    // Outer beveled border trim: gold base + pulsing golden-cyan edge
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = trimPulse > 0.65 ? '#5cf6ff' : '#ffd84d';
+    traceRibbon(x + 0.5, y + 0.5, bannerW - 1, bannerH - 1, notch);
+    ctx.stroke();
+
+    // Corner gold pixel rivets
+    const rivetColor = '#fff2a6';
+    const rLeft = x + notch + 6;
+    const rRight = x + bannerW - notch - 8;
+    ctx.fillStyle = rivetColor;
+    ctx.fillRect(rLeft, y + 4, 2, 2);
+    ctx.fillRect(rLeft, y + bannerH - 6, 2, 2);
+    ctx.fillRect(rRight, y + 4, 2, 2);
+    ctx.fillRect(rRight, y + bannerH - 6, 2, 2);
+
+    // Drifting pixel star sparkles around & across the ribbon
+    const sparkleCount = 12;
+    for (let i = 0; i < sparkleCount; i++) {
+      const seed = i * 37.7;
+      const sx = Math.round(
+        x + 12 + (((seed * 7.3 + elapsedSec * (26 + (i % 4) * 11)) % (bannerW - 24)))
+      );
+      const wave = Math.sin(elapsedSec * 4.2 + seed);
+      const sy = Math.round(
+        (i % 2 === 0 ? y - 3 - (i % 3) * 2 : y + bannerH + 2 + (i % 3) * 2) + wave * 2.5
+      );
+      const twinkle = 0.5 + 0.5 * Math.sin(elapsedSec * 14 + seed * 1.9);
+      const color = i % 3 === 0 ? '#38f2ff' : i % 3 === 1 ? '#ffd84d' : '#fff6c7';
+
+      ctx.globalAlpha = alphaEnv * (0.4 + twinkle * 0.6);
+      ctx.fillStyle = color;
+      if (twinkle > 0.72) {
+        // Crisp 3x3 pixel cross-star
+        ctx.fillRect(sx, sy - 1, 1, 3);
+        ctx.fillRect(sx - 1, sy, 3, 1);
+      } else {
+        ctx.fillRect(sx, sy, i % 4 === 0 ? 2 : 1, i % 4 === 0 ? 2 : 1);
+      }
+    }
+
+    // Headline + synergy name
+    ctx.globalAlpha = alphaEnv;
+    const textCenterX = x + bannerW / 2;
+    drawOutlinedText(
+      ctx,
+      '⚡ OVERCLOCK SYNERGY! ⚡',
+      textCenterX,
+      y + 8,
+      isCyanPhase ? '#ffd84d' : '#fff4a8',
+      'center',
+      'bold 7px monospace'
+    );
+    drawOutlinedText(
+      ctx,
+      this.synergyBannerName,
+      textCenterX,
+      y + 21,
+      beatPulse > 0.65 ? '#ffffff' : trimPulse > 0.5 ? '#9ff9ff' : genre.palette.highlight || '#ffffff',
+      'center',
+      'bold 9px monospace'
+    );
 
     ctx.restore();
   }

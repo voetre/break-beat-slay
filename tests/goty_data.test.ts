@@ -4,7 +4,7 @@ import { SYNERGIES, findActiveSynergies } from '../src/data/synergies';
 import { UPGRADES } from '../src/data/upgrades';
 
 describe('GOTY Data — DJ Classes & Relic Synergies', () => {
-  it('defines 6 unique playable DJ classes with valid stats and starter unlocks', () => {
+  it('defines 10 unique playable DJ classes with valid stats and starter unlocks', () => {
     const expectedIds: PlayableCharacterId[] = [
       'vinyl_knight',
       'bass_crusher',
@@ -12,9 +12,13 @@ describe('GOTY Data — DJ Classes & Relic Synergies', () => {
       'synth_mage',
       'scratch_necro',
       'bomber_808',
+      'turntable_monk',
+      'cyber_shredder',
+      'dub_alchemist',
+      'clockwork_maestro',
     ];
 
-    expect(CHARACTER_LIST).toHaveLength(6);
+    expect(CHARACTER_LIST).toHaveLength(10);
     const seenIds = new Set<string>();
     const seenStyles = new Set<string>();
 
@@ -49,9 +53,9 @@ describe('GOTY Data — DJ Classes & Relic Synergies', () => {
     expect(CHARACTERS.scratch_necro.startingOrbitals).toBeGreaterThanOrEqual(1);
   });
 
-  it('defines 12 unique synergies referencing real existing upgrade IDs', () => {
+  it('defines 20 unique synergies referencing real existing upgrade IDs', () => {
     const validUpgradeIds = new Set(UPGRADES.map((u) => u.id));
-    expect(SYNERGIES).toHaveLength(12);
+    expect(SYNERGIES).toHaveLength(20);
 
     const seenSynergyIds = new Set<string>();
     for (const syn of SYNERGIES) {

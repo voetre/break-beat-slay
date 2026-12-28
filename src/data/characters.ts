@@ -4,7 +4,11 @@ export type PlayableCharacterId =
   | 'tempo_assassin'
   | 'synth_mage'
   | 'scratch_necro'
-  | 'bomber_808';
+  | 'bomber_808'
+  | 'turntable_monk'
+  | 'cyber_shredder'
+  | 'dub_alchemist'
+  | 'clockwork_maestro';
 
 export type WeaponStyle = 'blade' | 'hammer' | 'daggers' | 'laser' | 'orbital' | 'bomb';
 
@@ -156,6 +160,90 @@ export const CHARACTERS: Record<PlayableCharacterId, PlayableCharacter> = {
     startingOrbitals: 0,
     passiveDesc: 'Detonates wide explosive bass blasts on PERFECT downbeats.',
     unlockCost: 360,
+  },
+  turntable_monk: {
+    id: 'turntable_monk',
+    name: 'Turntable Monk',
+    title: 'Zen Disc Ascetic',
+    icon: '🪷',
+    primaryColor: '#14b8a6',
+    accentColor: '#fde68a',
+    visorColor: '#99f6e4',
+    weaponName: 'Samsara Slipmat Ring',
+    weaponStyle: 'orbital',
+    baseHp: 102,
+    moveSpeed: 265,
+    damageMult: 1.02,
+    attackRange: 108,
+    attackArc: Math.PI * 0.78,
+    grooveGainMult: 1.4,
+    critPerfectBonus: 0.65,
+    startingOrbitals: 1,
+    passiveDesc: 'Swift zen footwork, soaring Groove gain, and starts with 1 orbiting disc.',
+    unlockCost: 420,
+  },
+  cyber_shredder: {
+    id: 'cyber_shredder',
+    name: 'Cyber Shredder',
+    title: 'Overdrive Ronin',
+    icon: '⚡',
+    primaryColor: '#ec4899',
+    accentColor: '#38bdf8',
+    visorColor: '#ff00ff',
+    weaponName: 'Neon Arc-Katana',
+    weaponStyle: 'blade',
+    baseHp: 92,
+    moveSpeed: 255,
+    damageMult: 1.18,
+    attackRange: 116,
+    attackArc: Math.PI * 0.96,
+    grooveGainMult: 1.15,
+    critPerfectBonus: 1.1,
+    startingOrbitals: 0,
+    passiveDesc: 'Wide neon blade arcs with ferocious PERFECT critical strikes.',
+    unlockCost: 480,
+  },
+  dub_alchemist: {
+    id: 'dub_alchemist',
+    name: 'Dub Alchemist',
+    title: 'Acid Bass Transmuter',
+    icon: '🧪',
+    primaryColor: '#22c55e',
+    accentColor: '#84cc16',
+    visorColor: '#a3e635',
+    weaponName: 'Echo-Flask Mortars',
+    weaponStyle: 'bomb',
+    baseHp: 142,
+    moveSpeed: 205,
+    damageMult: 1.26,
+    attackRange: 146,
+    attackArc: Math.PI * 1.18,
+    grooveGainMult: 1.05,
+    critPerfectBonus: 0.7,
+    startingOrbitals: 0,
+    passiveDesc: 'Sturdy alchemist frame with massive acid-dub blast radius.',
+    unlockCost: 540,
+  },
+  clockwork_maestro: {
+    id: 'clockwork_maestro',
+    name: 'Clockwork Maestro',
+    title: 'Brass Chronoconductor',
+    icon: '🕰️',
+    primaryColor: '#d97706',
+    accentColor: '#fbbf24',
+    visorColor: '#fef3c7',
+    weaponName: 'Chrono-Baton Beam',
+    weaponStyle: 'laser',
+    baseHp: 108,
+    moveSpeed: 235,
+    damageMult: 1.15,
+    attackRange: 168,
+    attackArc: Math.PI * 0.88,
+    grooveGainMult: 1.12,
+    critPerfectBonus: 0.7,
+    startingOrbitals: 0,
+    passiveDesc: 'Long-reach brass laser beams with finely tuned all-around stats.',
+    unlockCost: 600,
   },
 };
 
