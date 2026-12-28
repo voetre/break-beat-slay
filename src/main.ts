@@ -299,6 +299,7 @@ function showTitle(): void {
       onPlay: (tab) => showSelector(tab),
       onQuickJam: () => quickJam(),
       onSurpriseMe: () => surpriseMe(),
+      onBossRush: () => bossRush(),
       onOpenSoundTest: openSoundTest,
       onCodex: () => openModal(new CodexModal(save.getData(), closeModal)),
       onSettings: openSettings,
@@ -408,6 +409,17 @@ function surpriseMe(): void {
     mutators: [],
     seed: rolled.seed,
     label: `🎲 SURPRISE ME! · ${getGenre(rolled.track.parentGenre).name}`,
+  });
+}
+
+function bossRush(): void {
+  const rolled = rollRandomRun();
+  void startRun(rolled.track, undefined, {
+    kind: 'seeded',
+    characterId: rolled.characterId,
+    mutators: ['boss_rush', 'turbo_bosses'],
+    seed: rolled.seed,
+    label: 'BOSS RUSH',
   });
 }
 

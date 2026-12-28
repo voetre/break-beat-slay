@@ -4990,3 +4990,25 @@ button.chip:hover {
     display: none;
   }
 }
+
+/* ============================================================================
+ * Boss Rush Quick-Launch Button
+ * ============================================================================ */
+
+.ps1-btn--bossrush {
+  background: linear-gradient(180deg, #e02848 0%, #6e0b1e 100%);
+  color: #fff2f0;
+  border-color: #ff99a8 #2b040c #2b040c #ff99a8;
+  text-shadow: 1px 1px 0 #1f0006;
+}
+
+.ps1-btn--bossrush:hover,
+.ps1-btn--bossrush:focus-visible {
+  background: linear-gradient(180deg, #ff3e5e 0%, #8f1229 100%);
+  color: #ffe6a8;
+  box-shadow:
+    inset var(--px) var(--px) 0 0 rgba(255, 190, 140, 0.35),
+    inset calc(var(--px) * -1) calc(var(--px) * -1) 0 0 rgba(0, 0, 0, 0.5),
+    0 0 12px rgba(255, 59, 92, 0.55),
+    3px 3px 0 0 #000;
+}

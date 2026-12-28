@@ -7,21 +7,22 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 ## Century Edition Highlights
 
 - **100 Parent Genres & 1,200 Unique Creatures** (`800 base enemies + 400 bosses`):
-  - Spanning electronic, rock, metal, hip-hop, pop, R&B, jazz, blues, classical, funk, reggae, punk, folk, world, Japanese, Latin, African, retro VGM, and experimental music — **8 unique base enemies + 4 unique bosses per genre** across **40 procedural PS1 pixel-art silhouettes** (including `minotaur`, `cerberus`, `djinn`, `anubis`, `cyclops`, `chimera`, `mantis`, `beetle`, `sphinx`, `hydra`, `vampire`, `reaper`, `gargoyle`, `scarecrow`, `valkyrie`, `ufo`) and **16 beat-reactive floor patterns** (`prism`, `cyber_hex`, `bamboo`, `vinyl_ring`, etc.).
-- **120 Subgenre Modifiers** (36 distinct runtime combat behaviors):
-  - Stack up to 3 modifiers per run (from **Acid** corrosive puddles, **Dubstep** wobble rings, **Gabber** stomps, **Breakcore** teleports, **Vaporwave** hazy drifts, **Cyberpunk** glowing core lasers, **Eurobeat** flame drifts, and **Taiko** shockwaves to **Melodic Techno**, **Future Funk**, **Hard Bop**, **Cool Jazz**, **Thrash Punk**, **Skate Punk**, **Power Pop**, **Art Pop**, **Trap Metal**, **Boom Trap**, **Desert Blues**, **Neofolk**, and 100 more!).
+  - Spanning electronic, rock, metal, hip-hop, pop, R&B, jazz, blues, classical, funk, reggae, punk, folk, world, Japanese, Latin, African, retro VGM, and experimental music — **8 unique base enemies + 4 unique bosses per genre** across **48 procedural PS1 pixel-art silhouettes** (including `leviathan`, `behemoth`, `seraph`, `lichen`, `mimic`, `scorp`, `owl`, `manticore`, `minotaur`, `cerberus`, `djinn`, `anubis`, `cyclops`, `chimera`, `mantis`, `beetle`, `sphinx`, `hydra`, `vampire`, `reaper`, `gargoyle`, `scarecrow`, `valkyrie`, `ufo`) and **20 beat-reactive floor patterns** (including `stained_glass`, `circuit_gold`, `volcanic`, `starfield`, `prism`, `cyber_hex`, `bamboo`, `vinyl_ring`).
+- **144 Subgenre Modifiers** (36 distinct runtime combat behaviors):
+  - Stack up to 3 modifiers per run (from **Acid**, **Dubstep**, **Gabber**, **Breakcore**, **Vaporwave**, **Cyberpunk**, **Eurobeat**, and **Taiko** to **Witch House**, **Coldwave**, **Synthpunk**, **Noise Pop**, **Dream Techno**, **Acid Trance**, **Hard Trance**, **Progressive House**, **Tech House**, **Microhouse**, **Drill & Bass**, **Ragga Jungle**, **Horrorcore**, **Memphis Rap**, **Crunk**, **Hyphy**, **Boogie-Woogie**, **Gypsy Jazz**, **Chamber Pop**, **Folk Punk**, **Celtic Punk**, **Viking Metal**, **Pirate Metal**, **Djent**, and more!).
 - **Dynamic Phase Synth Layering (100 Unique Loops)**:
   - Built-in Web Audio synth evolves live: sparse drums & bass (`INTRO`) → +chords/pads (`VERSE`) → +full lead (`CHORUS`/`BRIDGE`) → +driving overdrive kick/16th hats/octave pulse (`MINIBOSS`/`FINAL_BOSS`/`ENCORE`) → +shimmering high-octave sparkle arp (`FEVER OVERDRIVE`)!
 - **Game Modes — Daily Challenge, 12 Album Tours, Surprise Me & Challenge Links**:
   - **Daily Challenge (`D`)**: Deterministic date-seeded run with curated genre, modifiers, DJ class, and mutator — `+100¢` daily clear bonus!
   - **Album Tours (`A`)**: **12 themed 3-track medleys** (including *Century World Odyssey* and *Rave Millennium 2000*) with `+200¢` tour completion bonus!
-  - **Surprise Me! (`S`)**: Instant 100-genre / 120-subgenre / 12-class randomizer.
+  - **Surprise Me! (`S`)**: Instant 100-genre / 144-subgenre / 12-class randomizer.
+  - **Boss Rush (`B`)**: Instant fiery quick-launch run with `boss_rush` + `turbo_bosses` mutators!
   - **Shareable Run Challenge Links**: Copy your exact run seed, genre, subgenres, DJ class, and mutators from the Summary screen (`🔗 COPY CHALLENGE LINK`) and challenge friends with one-click **ACCEPT CHALLENGE!** on load.
   - **Memory-Card Save Backup**: Export & Import `.json` saves (`break-beat-slay-memcard.json`) directly from Pause / Settings.
   - **PS1 Sound Test / Boombox (`J`)**: Preview all **100 Web Audio genre synth loops** live with BPM slider, Phase Layering pills (`INTRO→VERSE→CHORUS→BOSS→FEVER!`), 32-bar real-time FFT visualizer, and one-click **SLAY TO THIS BEAT** launch!
 - **12 Playable DJ Classes with Distinct Pixel-Art Sprites**:
   - `Vinyl Knight`, `Bass Crusher`, `Tempo Assassin`, `Synth Mage`, `Scratch Necro`, `808 Bomber`, `Turntable Monk`, `Cyber Shredder`, `Dub Alchemist`, `Clockwork Maestro`, `Pixel Paladin`, and `Neon Ronin` — unique armor/visor colorways & weapon silhouettes (`blade`, `hammer`, `daggers`, `laser`, `orbital`, `bomb`) including matching dash/combo afterimages!
-- **80 Vinyl/Memory-Card Upgrades & 28 Overclocked Relic Synergies**:
+- **100 Vinyl/Memory-Card Upgrades & 36 Overclocked Relic Synergies**:
   - *Hades / Vampire Survivors / Balatro* style evolutions highlighted on upgrade cards, announced with a **⚡ OVERCLOCK SYNERGY! ⚡** PS1 ribbon splash banner, plus **Relic Rerolls (`R`)**.
 - **Style Rank (`D → SSS`), Arcade Combo Callouts & FEVER OVERDRIVE**:
   - On-beat streaks trigger arcade stamp callouts (`25/50/100/150/200/300 HIT!`) and ignite Fever Overdrive: faster attacks, 2× score & XP, golden aura, corner vignette pulse, and radial speed lines.
@@ -37,7 +38,7 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 - **YouTube Music, 212-Track Curated Jukebox & Local Audio**:
   - Paste any YouTube Music / YouTube URL for auto-detected metadata, genre, subgenres, thumbnail, and BPM (graceful fallback to the 100-genre synth if blocked), plus `MP3`/`WAV`/`OGG` local BPM detection.
 - **Full Input Support**: Keyboard + Mouse, **Web Gamepad API**, and auto-detected **Mobile Touch Controls**.
-- **Searchable Bestiary Codex**: Live `/` search across all **1,200 creatures** and **120 modifiers**, lazy 2-frame animated pixel-art previews, and discovery tracking.
+- **Searchable Bestiary Codex**: Live `/` search across all **1,200 creatures** and **144 modifiers**, lazy 2-frame animated pixel-art previews, and discovery tracking.
 
 ## Controls
 
@@ -50,6 +51,7 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 | `D` (Title) | Launch Today's Daily Challenge |
 | `A` (Title) | Open Album Tour Picker |
 | `S` (Title) | Surprise Me! (Random Run) |
+| `B` (Title) | Boss Rush Quick-Launch |
 | `J` (Title) | Open PS1 Sound Test / Boombox |
 | `T` | Tap BPM |
 | `[` / `]` | Nudge Beat Offset (-/+ 10ms) |

@@ -1596,6 +1596,367 @@ function buildEntityGrid(
       grid.setSym(Math.floor(cx - 2.0 * s), Math.floor(cy - 2.0 * s + bob * 0.5), eyeColor);
       break;
     }
+
+    case 'leviathan': {
+      // Armored abyssal sea-wyrm curving in a bold S-coil with dorsal fins & glowing jaw
+      const finWave = f === 1 ? -1 : 0;
+      const segs = isBoss ? 15 : 11;
+      for (let i = 0; i < segs; i++) {
+        const t = i / (segs - 1);
+        const sx = cx + Math.sin(t * Math.PI * 1.9 + f * 0.25) * (4.1 * s);
+        const sy = cy + 4.4 * s - t * (8.2 * s);
+        const r = (1.55 + Math.sin(t * Math.PI) * 1.25) * s;
+        grid.fillEllipse(sx, sy, r, r * 0.85, base);
+        // Jagged dorsal fin spines along the coil
+        if (i % 2 === 1 && i < segs - 1) {
+          const finDir = Math.cos(t * Math.PI * 1.9) >= 0 ? 1 : -1;
+          const fx = Math.round(sx + finDir * (r + 0.9 * s));
+          const fy = Math.round(sy - 1.1 * s + finWave * 0.5);
+          grid.set(fx, fy, '#38e8ff');
+          grid.set(fx, fy + 1, highlight);
+          if (isBoss) {
+            grid.set(fx + finDir, fy - 1, '#aefaff');
+          }
+        }
+      }
+      // Armored sea-wyrm head & horned brow at top of coil
+      const hx = cx + Math.sin(Math.PI * 1.9 + f * 0.25) * (4.1 * s) - 0.6 * s;
+      const hy = cy - 3.6 * s + bob;
+      grid.fillEllipse(hx, hy, 3.0 * s, 2.2 * s, base);
+      grid.fillRect(Math.floor(hx - 4.2 * s), Math.floor(hy - 1.2 * s), Math.ceil(3.0 * s), Math.ceil(1.6 * s), base);
+      // Lower hinged abyssal jaw
+      const jawDrop = f === 1 ? 0.9 * s : 0.2 * s;
+      grid.fillRect(Math.floor(hx - 3.9 * s), Math.floor(hy + 1.0 * s + jawDrop), Math.ceil(3.6 * s), Math.max(1, Math.round(1.3 * s)), shadow);
+      // Swept abyssal head crest fin
+      for (let i = 0; i <= Math.ceil(2.6 * s); i++) {
+        grid.set(Math.round(hx + 1.8 * s + i * 0.7), Math.round(hy - 1.8 * s - i * 0.55), '#42f5e6');
+      }
+      grid.applyShading(base, shadow, highlight, dither);
+      // Bioluminescent throat glow & jagged fangs
+      grid.fillRect(Math.floor(hx - 3.4 * s), Math.floor(hy + 0.2 * s), Math.ceil(2.8 * s), Math.max(1, Math.round(1.0 * s + jawDrop * 0.5)), '#42f5e6');
+      grid.set(Math.floor(hx - 3.2 * s), Math.floor(hy + 0.1 * s), '#ffffff');
+      grid.set(Math.floor(hx - 1.9 * s), Math.floor(hy + 0.1 * s), '#ffffff');
+      grid.set(Math.floor(hx - 2.6 * s), Math.floor(hy + 1.0 * s + jawDrop), '#e8fbff');
+      // Armored scale stripes along mid-body
+      for (let i = 2; i < segs - 2; i += 2) {
+        const t = i / (segs - 1);
+        const sx = Math.round(cx + Math.sin(t * Math.PI * 1.9 + f * 0.25) * (4.1 * s));
+        const sy = Math.round(cy + 4.4 * s - t * (8.2 * s));
+        grid.set(sx, sy, '#38e8ff');
+      }
+      // Piercing bioluminescent eye
+      grid.set(Math.round(hx - 1.0 * s), Math.round(hy - 0.8 * s), '#fff8d6');
+      grid.set(Math.round(hx - 0.2 * s), Math.round(hy - 0.8 * s), '#42f5e6');
+      break;
+    }
+
+    case 'behemoth': {
+      // Colossal quadruped titan with massive curving tusks & plated spine
+      const stompL = f === 1 ? -0.6 * s : 0;
+      const stompR = f === 1 ? 0 : -0.6 * s;
+      // Four heavy pillar legs & hooves
+      grid.fillRect(Math.floor(cx - 5.4 * s), Math.floor(cy + 2.0 * s + stompL), Math.ceil(2.6 * s), Math.ceil(4.2 * s), base);
+      grid.fillRect(Math.floor(cx - 2.0 * s), Math.floor(cy + 2.6 * s + stompR), Math.ceil(2.2 * s), Math.ceil(3.6 * s), shadow);
+      grid.fillRect(Math.ceil(cx + 0.8 * s), Math.floor(cy + 2.6 * s + stompL), Math.ceil(2.2 * s), Math.ceil(3.6 * s), shadow);
+      grid.fillRect(Math.ceil(cx + 3.0 * s), Math.floor(cy + 2.0 * s + stompR), Math.ceil(2.6 * s), Math.ceil(4.2 * s), base);
+      // Massive hunched torso barrel
+      grid.fillEllipse(cx, cy + 0.2 * s + bob * 0.5, 5.8 * s, 3.8 * s, base);
+      // Plated spine ridge spikes across the back
+      for (let rx = -3; rx <= 3; rx += 2) {
+        const px = Math.round(cx + rx * 1.4 * s);
+        const py = Math.floor(cy - 3.6 * s - (rx === 0 || Math.abs(rx) === 1 ? 1.4 * s : 0.4 * s) + bob * 0.5);
+        grid.fillRect(px - 1, py, Math.max(2, Math.round(1.6 * s)), Math.ceil(2.4 * s), shadow);
+        grid.set(px, py - 1, highlight);
+      }
+      // Broad lowered titan head
+      grid.fillEllipse(cx, cy - 0.6 * s + bob, 3.4 * s, 2.8 * s, base);
+      grid.applyShading(base, shadow, highlight, dither);
+      // Darkened hooves
+      grid.fillRect(Math.floor(cx - 5.4 * s), Math.floor(cy + 5.2 * s + stompL), Math.ceil(2.6 * s), Math.max(1, Math.round(1.0 * s)), OUTLINE_COLOR);
+      grid.fillRect(Math.ceil(cx + 3.0 * s), Math.floor(cy + 5.2 * s + stompR), Math.ceil(2.6 * s), Math.max(1, Math.round(1.0 * s)), OUTLINE_COLOR);
+      // Massive curving ivory tusks sweeping symmetrically outward & upward
+      for (let i = 0; i <= Math.ceil(4.2 * s); i++) {
+        const t = i / (4.2 * s);
+        const tx = Math.floor(cx - 1.8 * s - t * 4.4 * s);
+        const ty = Math.floor(cy + 1.4 * s - Math.pow(t, 1.5) * 3.6 * s + bob);
+        const col = t > 0.68 ? '#fff8e6' : '#d8c5a0';
+        grid.setSym(tx, ty, col);
+        if (t < 0.7) {
+          grid.setSym(tx, ty + 1, '#b8a278');
+        }
+      }
+      // Glowing fissure eyes & heavy brow
+      const ey = Math.floor(cy - 1.4 * s + bob);
+      grid.fillRect(Math.floor(cx - 2.6 * s), ey - 1, Math.ceil(5.2 * s), Math.max(1, Math.round(0.9 * s)), OUTLINE_COLOR);
+      grid.setSym(Math.floor(cx - 1.5 * s), ey, eyeColor);
+      grid.set(Math.round(cx), Math.floor(cy - 2.8 * s + bob), trim);
+      break;
+    }
+
+    case 'seraph': {
+      // Six radiating wing pairs (upper, middle, lower), blazing golden eye core, halo
+      const flap = f === 1 ? -0.9 * s : 0.6 * s;
+      // Upper wing pair angling sharply up-out
+      for (let dx = 2; dx <= Math.floor(5.8 * s); dx++) {
+        const t = dx / (5.8 * s);
+        const wy = Math.floor(cy - 2.2 * s - t * 4.2 * s + flap * t);
+        grid.setSym(Math.floor(cx - dx), wy, t > 0.65 ? '#fff8dc' : '#ffd84d');
+        grid.setSym(Math.floor(cx - dx), wy + 1, t > 0.5 ? '#ffe899' : base);
+      }
+      // Middle wide wing pair sweeping horizontally
+      for (let dx = 2; dx <= Math.floor(7.0 * s); dx++) {
+        const t = dx / (7.0 * s);
+        const topY = Math.floor(cy - 1.2 * s - Math.sin(t * Math.PI) * 1.4 * s - flap * t * 0.4);
+        const botY = Math.floor(cy + 1.2 * s - t * 0.9 * s - flap * t * 0.3);
+        for (let y = topY; y <= botY; y++) {
+          if (y === botY && dx % 2 === 1) continue;
+          grid.setSym(Math.floor(cx - dx), y, t > 0.65 ? '#ffffff' : mixColor(base, '#ffe899', 0.55));
+        }
+      }
+      // Lower wing pair curving down-out
+      for (let dx = 2; dx <= Math.floor(5.4 * s); dx++) {
+        const t = dx / (5.4 * s);
+        const wy = Math.floor(cy + 2.0 * s + t * 3.8 * s - flap * t * 0.6);
+        grid.setSym(Math.floor(cx - dx), wy, t > 0.65 ? '#fff8dc' : '#ffd84d');
+        grid.setSym(Math.floor(cx - dx), wy - 1, base);
+      }
+      // Outer golden halo ring
+      const haloR = (4.8 + (f === 1 ? 0.3 : 0)) * s;
+      for (let a = 0; a < 12; a++) {
+        const ang = (a * Math.PI * 2) / 12 + f * 0.12;
+        const hx = Math.round(cx + Math.cos(ang) * haloR);
+        const hy = Math.round(cy + Math.sin(ang) * haloR);
+        grid.set(hx, hy, a % 2 === 0 ? '#ffd84d' : '#fff6b0');
+      }
+      // Central radiant core disc
+      grid.fillEllipse(cx, cy, 3.0 * s, 2.8 * s, base);
+      grid.applyShading(base, shadow, highlight, dither);
+      // Blazing golden eye core
+      grid.fillEllipse(cx, cy, 2.4 * s, 1.9 * s, '#fff8d6');
+      grid.fillEllipse(cx, cy, 1.3 * s, 1.4 * s, '#ffb830');
+      grid.fillRect(Math.floor(cx - 0.3 * s), Math.floor(cy - 1.1 * s), Math.max(1, Math.round(0.7 * s)), Math.ceil(2.2 * s), OUTLINE_COLOR);
+      grid.set(Math.floor(cx - 0.6 * s), Math.floor(cy - 0.6 * s), '#ffffff');
+      // Subtle cardinal rays on frame 1
+      if (f === 1) {
+        grid.set(Math.round(cx), Math.floor(cy - 5.8 * s), '#ffffff');
+        grid.set(Math.round(cx), Math.ceil(cy + 5.8 * s), '#ffffff');
+      }
+      break;
+    }
+
+    case 'lichen': {
+      // Gnarled moss-draped fungal horror with glowing spores & root claws
+      // Splayed gnarled root claws at bottom
+      const rootShift = f === 1 ? 0.5 * s : 0;
+      for (let i = 0; i <= Math.ceil(3.4 * s); i++) {
+        const t = i / (3.4 * s);
+        grid.setSym(Math.floor(cx - 1.8 * s - t * 3.8 * s), Math.floor(cy + 3.2 * s + t * 2.6 * s), '#4a3525');
+        grid.setSym(Math.floor(cx - 1.2 * s - t * 1.8 * s), Math.floor(cy + 3.8 * s + t * 2.0 * s + rootShift), shadow);
+      }
+      // Twisted bark stalk torso
+      grid.fillRect(Math.floor(cx - 2.6 * s), Math.floor(cy - 0.2 * s + bob * 0.5), Math.ceil(5.2 * s), Math.ceil(5.2 * s), '#594132');
+      // Wide gnarled fungal cap
+      grid.fillEllipse(cx, cy - 2.4 * s + bob, 5.8 * s, 3.4 * s, base);
+      // Bumpy cap silhouette ridges
+      grid.setSym(Math.floor(cx - 4.6 * s), Math.floor(cy - 2.8 * s + bob), base);
+      grid.setSym(Math.floor(cx - 2.2 * s), Math.floor(cy - 5.6 * s + bob), base);
+      grid.set(Math.round(cx), Math.floor(cy - 5.8 * s + bob), base);
+      // Hanging moss tendrils draped from cap rim
+      const mossX = [-4.4, -2.6, 2.6, 4.4];
+      for (let i = 0; i < mossX.length; i++) {
+        const mx = Math.round(cx + mossX[i] * s);
+        const len = Math.ceil((2.4 + ((i + f) & 1) * 1.1) * s);
+        for (let dy = 0; dy < len; dy++) {
+          grid.set(mx, Math.floor(cy - 0.2 * s + dy + bob), dy % 2 === 0 ? '#5ec26e' : '#327842');
+        }
+      }
+      grid.applyShading(base, shadow, highlight, dither);
+      // Glowing cap spots & floating spores above cap
+      grid.setSym(Math.floor(cx - 3.0 * s), Math.floor(cy - 3.6 * s + bob), '#8bff9a');
+      grid.set(Math.round(cx), Math.floor(cy - 4.4 * s + bob), '#c2ff9e');
+      grid.setSym(Math.floor(cx - 4.8 * s), Math.floor(cy - 5.2 * s - (f ? 1 : 0)), '#8bff9a');
+      grid.setSym(Math.floor(cx - 1.8 * s), Math.floor(cy - 6.8 * s + (f ? 0 : 1)), '#e4ff9e');
+      // Hollow bark face with eerie glowing eyes
+      grid.fillRect(Math.floor(cx - 2.0 * s), Math.floor(cy + 0.6 * s + bob * 0.5), Math.ceil(4.0 * s), Math.ceil(2.4 * s), OUTLINE_COLOR);
+      grid.setSym(Math.floor(cx - 1.1 * s), Math.floor(cy + 1.4 * s + bob * 0.5), eyeColor);
+      break;
+    }
+
+    case 'mimic': {
+      // Hinged treasure chest / speaker-box with jagged teeth & wild tongue
+      const snap = f === 1 ? -1.1 * s : 0;
+      // Lower wooden/armored chest box
+      grid.fillRect(Math.floor(cx - 5.2 * s), Math.floor(cy + 0.8 * s), Math.ceil(10.4 * s), Math.ceil(5.2 * s), base);
+      // Brass/iron reinforcement straps on lower box
+      grid.fillRect(Math.floor(cx - 5.2 * s), Math.floor(cy + 0.8 * s), Math.max(1, Math.round(1.1 * s)), Math.ceil(5.2 * s), '#d9a73a');
+      grid.fillRect(Math.ceil(cx + 4.1 * s), Math.floor(cy + 0.8 * s), Math.max(1, Math.round(1.1 * s)), Math.ceil(5.2 * s), '#d9a73a');
+      grid.fillRect(Math.floor(cx - 5.2 * s), Math.floor(cy + 5.0 * s), Math.ceil(10.4 * s), Math.max(1, Math.round(1.0 * s)), '#d9a73a');
+      // Hinged domed upper lid swung open
+      grid.fillEllipse(cx, cy - 3.6 * s + snap, 5.4 * s, 2.4 * s, base);
+      grid.fillRect(Math.floor(cx - 5.2 * s), Math.floor(cy - 3.8 * s + snap), Math.ceil(10.4 * s), Math.ceil(2.0 * s), base);
+      grid.fillRect(Math.floor(cx - 5.2 * s), Math.floor(cy - 4.0 * s + snap), Math.max(1, Math.round(1.1 * s)), Math.ceil(2.4 * s), '#d9a73a');
+      grid.fillRect(Math.ceil(cx + 4.1 * s), Math.floor(cy - 4.0 * s + snap), Math.max(1, Math.round(1.1 * s)), Math.ceil(2.4 * s), '#d9a73a');
+      grid.applyShading(base, shadow, highlight, dither);
+      // Deep gaping maw void
+      const mawTop = Math.floor(cy - 2.0 * s + snap);
+      const mawH = Math.ceil(3.4 * s - snap);
+      grid.fillRect(Math.floor(cx - 4.6 * s), mawTop, Math.ceil(9.2 * s), mawH, OUTLINE_COLOR);
+      // Jagged white teeth along upper & lower jaws
+      for (let tx = -3; tx <= 3; tx += 2) {
+        grid.set(Math.round(cx + tx * 1.1 * s), mawTop, '#ffffff');
+        grid.set(Math.round(cx + (tx + 0.5) * 1.1 * s), Math.floor(cy + 0.8 * s), '#f2f0e6');
+      }
+      // Subtle speaker-box lock/woofer circle on front base
+      grid.fillEllipse(cx, cy + 3.4 * s, 1.5 * s, 1.3 * s, OUTLINE_COLOR);
+      grid.set(Math.round(cx), Math.floor(cy + 3.4 * s), '#ffd84d');
+      // Wild lolling crimson tongue curling out to right
+      for (let i = 0; i <= Math.ceil(4.6 * s); i++) {
+        const t = i / (4.6 * s);
+        const tx = Math.round(cx + t * 2.8 * s + Math.sin(t * 4.5 + f) * 0.7 * s);
+        const ty = Math.round(cy + 0.6 * s + t * 3.8 * s);
+        grid.fillEllipse(tx, ty, 0.95 * s, 0.8 * s, i % 2 === 0 ? '#ff3b6b' : '#ff7aa2');
+      }
+      // Glowing menacing eyes inside upper maw shadow
+      grid.setSym(Math.floor(cx - 2.4 * s), Math.floor(cy - 1.2 * s + snap), eyeColor);
+      break;
+    }
+
+    case 'scorp': {
+      // Curved venomous stinger tail & massive segmented pincers
+      const clawSnap = f === 1 ? 0.5 * s : 0;
+      // Small walking legs splayed at sides
+      for (let i = 0; i < 3; i++) {
+        const ly = cy + (0.8 + i * 1.4) * s;
+        const lift = ((i + f) & 1) === 0 ? -0.6 * s : 0.4 * s;
+        grid.setSym(Math.floor(cx - 3.6 * s), Math.floor(ly + lift), shadow);
+        grid.setSym(Math.floor(cx - 4.8 * s), Math.floor(ly + 0.8 * s + lift), shadow);
+      }
+      // Segmented scorpion carapace body
+      grid.fillEllipse(cx, cy + 1.8 * s + bob * 0.3, 3.0 * s, 2.8 * s, base);
+      grid.fillEllipse(cx, cy - 0.6 * s + bob * 0.3, 2.4 * s, 1.8 * s, base);
+      // Curved segmented tail arching high over the back
+      for (let i = 0; i <= 7; i++) {
+        const t = i / 7;
+        const tx = cx + Math.sin(t * Math.PI * 1.15) * (3.6 * s);
+        const ty = cy + 2.6 * s - t * (8.4 * s) + (f === 1 ? -0.4 * s : 0.3 * s);
+        const r = (1.15 - t * 0.25) * s;
+        grid.fillEllipse(tx, ty, r, r * 0.9, i % 2 === 0 ? base : shadow);
+      }
+      // Massive symmetrical segmented pincer claws reaching forward
+      for (let i = 0; i <= 3; i++) {
+        const t = i / 3;
+        grid.fillEllipse(cx - (2.8 + t * 2.8) * s, cy - (0.4 + t * 2.2) * s, 1.0 * s, 1.0 * s, base);
+        grid.fillEllipse(cx + (2.8 + t * 2.8) * s, cy - (0.4 + t * 2.2) * s, 1.0 * s, 1.0 * s, base);
+      }
+      // Big pincer heads with animated snap gap
+      grid.fillEllipse(cx - 5.4 * s, cy - 3.2 * s - clawSnap, 1.7 * s, 1.9 * s, base);
+      grid.fillEllipse(cx + 5.4 * s, cy - 3.2 * s - clawSnap, 1.7 * s, 1.9 * s, base);
+      grid.applyShading(base, shadow, highlight, dither);
+      // Inner dark pincer notches
+      grid.setSym(Math.floor(cx - 5.2 * s), Math.floor(cy - 4.4 * s - clawSnap), OUTLINE_COLOR);
+      grid.setSym(Math.floor(cx - 4.4 * s), Math.floor(cy - 3.8 * s - clawSnap), highlight);
+      // Glowing venomous stinger bulb at tail tip
+      const sx = Math.round(cx + Math.sin(Math.PI * 1.15) * (3.6 * s));
+      const sy = Math.round(cy - 5.8 * s + (f === 1 ? -0.4 * s : 0.3 * s));
+      grid.fillEllipse(sx - 1.1 * s, sy + 0.5 * s, 1.1 * s, 0.9 * s, '#9eff38');
+      grid.set(sx - 2, sy + 1, f === 1 ? '#ffffff' : '#ff3b6b');
+      // Glowing predator eye cluster
+      grid.setSym(Math.floor(cx - 1.1 * s), Math.floor(cy - 1.0 * s + bob * 0.3), eyeColor);
+      break;
+    }
+
+    case 'owl': {
+      // Swept horned-owl ear tufts, wide glowing round eyes, spread wingtips
+      const wingLift = f === 1 ? -1.4 * s : 0.6 * s;
+      // Spread rounded feathered wings flanking body
+      for (let dx = 2; dx <= Math.floor(6.8 * s); dx++) {
+        const t = dx / (6.8 * s);
+        const topY = Math.floor(cy - 1.6 * s + wingLift * t - Math.sin(t * Math.PI) * 1.6 * s);
+        const botY = Math.floor(cy + 2.8 * s - t * 2.2 * s + wingLift * t * 0.3);
+        for (let y = topY; y <= botY; y++) {
+          if (y === botY && dx % 2 === 1) continue;
+          grid.setSym(Math.floor(cx - dx), y + bob * 0.5, t > 0.68 ? shadow : base);
+        }
+      }
+      // Plump owl chest & head
+      grid.fillEllipse(cx, cy + 1.6 * s + bob * 0.5, 3.6 * s, 3.8 * s, base);
+      grid.fillEllipse(cx, cy - 2.2 * s + bob, 3.4 * s, 2.8 * s, base);
+      // Swept horned-owl ear tufts angling sharply up-outward
+      for (let i = 0; i <= Math.ceil(2.8 * s); i++) {
+        grid.setSym(Math.floor(cx - 2.4 * s - i * 0.75), Math.floor(cy - 4.0 * s - i * 0.75 + bob), base);
+        grid.setSym(Math.floor(cx - 2.0 * s - i * 0.65), Math.floor(cy - 3.6 * s - i * 0.6 + bob), shadow);
+      }
+      grid.applyShading(base, shadow, highlight, dither);
+      // Chevron belly plumage speckles
+      for (let ry = 1; ry <= 3; ry++) {
+        for (let rx = -1; rx <= 1; rx++) {
+          if ((rx + ry) % 2 === 0) {
+            grid.set(Math.round(cx + rx * 1.5 * s), Math.floor(cy + (0.6 + ry * 1.2) * s + bob * 0.5), highlight);
+          }
+        }
+      }
+      // Dark facial discs & wide glowing round eyes
+      const eyeY = Math.floor(cy - 2.1 * s + bob);
+      grid.fillEllipse(cx - 1.5 * s, eyeY, 1.45 * s, 1.45 * s, OUTLINE_COLOR);
+      grid.fillEllipse(cx + 1.5 * s, eyeY, 1.45 * s, 1.45 * s, OUTLINE_COLOR);
+      grid.fillEllipse(cx - 1.5 * s, eyeY, 0.95 * s, 0.95 * s, eyeColor);
+      grid.fillEllipse(cx + 1.5 * s, eyeY, 0.95 * s, 0.95 * s, eyeColor);
+      grid.setSym(Math.floor(cx - 1.5 * s), eyeY, '#ffffff');
+      // Small golden triangular beak
+      grid.set(Math.round(cx), Math.floor(cy - 1.0 * s + bob), '#ffd84d');
+      grid.set(Math.round(cx), Math.floor(cy - 0.3 * s + bob), '#d99e26');
+      // Talons gripping below
+      grid.setSym(Math.floor(cx - 1.6 * s), Math.floor(cy + 5.6 * s), '#ffd84d');
+      grid.setSym(Math.floor(cx - 2.4 * s), Math.floor(cy + 5.6 * s), '#d99e26');
+      break;
+    }
+
+    case 'manticore': {
+      // Crowned lion head, bat wings, spiked scorpion tail
+      const wingLift = f === 1 ? -1.4 * s : 0.6 * s;
+      // Swept bat wings flaring behind shoulders
+      for (let dx = 2; dx <= Math.floor(6.6 * s); dx++) {
+        const t = dx / (6.6 * s);
+        const topY = Math.floor(cy - 3.6 * s + wingLift * t);
+        const botY = Math.floor(cy + 1.4 * s - t * 1.8 * s);
+        for (let y = topY; y <= botY; y++) {
+          if (y === botY && dx % 2 === 1) continue;
+          grid.setSym(Math.floor(cx - dx), y, shadow);
+        }
+      }
+      // Spiked scorpion tail arcing up on the right side
+      for (let i = 0; i <= 7; i++) {
+        const t = i / 7;
+        const tx = cx + 2.8 * s + Math.sin(t * Math.PI) * 3.0 * s;
+        const ty = cy + 3.2 * s - t * 7.8 * s + (f === 1 ? -0.5 * s : 0.2 * s);
+        grid.fillEllipse(tx, ty, 0.9 * s, 0.85 * s, i % 2 === 0 ? '#5c2638' : '#8a354a');
+      }
+      const tailTipX = Math.round(cx + 3.4 * s);
+      const tailTipY = Math.round(cy - 4.8 * s + (f === 1 ? -0.5 * s : 0.2 * s));
+      grid.set(tailTipX, tailTipY, '#fff380');
+      grid.set(tailTipX - 1, tailTipY + 1, '#ff3b6b');
+      // Muscular lion body & grounded paws
+      grid.fillEllipse(cx - 0.3 * s, cy + 2.0 * s + bob * 0.4, 3.8 * s, 2.8 * s, base);
+      grid.fillRect(Math.floor(cx - 3.4 * s), Math.floor(cy + 3.8 * s), Math.max(2, Math.round(1.7 * s)), Math.ceil(2.2 * s), base);
+      grid.fillRect(Math.floor(cx + 1.0 * s), Math.floor(cy + 3.8 * s), Math.max(2, Math.round(1.7 * s)), Math.ceil(2.2 * s), base);
+      // Thick tufted lion mane
+      grid.fillEllipse(cx - 0.4 * s, cy - 1.6 * s + bob, 3.8 * s, 3.2 * s, '#c96f28');
+      // Golden jagged crown atop the lion head
+      grid.fillRect(Math.floor(cx - 2.6 * s), Math.floor(cy - 5.2 * s + bob), Math.ceil(4.4 * s), Math.max(1, Math.round(1.1 * s)), '#ffd84d');
+      grid.set(Math.floor(cx - 2.4 * s), Math.floor(cy - 6.0 * s + bob), '#fff6a1');
+      grid.set(Math.floor(cx - 0.4 * s), Math.floor(cy - 6.3 * s + bob), '#fff6a1');
+      grid.set(Math.floor(cx + 1.4 * s), Math.floor(cy - 6.0 * s + bob), '#fff6a1');
+      // Lion face inside mane
+      grid.fillEllipse(cx - 0.4 * s, cy - 1.6 * s + bob, 2.3 * s, 2.2 * s, base);
+      grid.applyShading(base, shadow, highlight, dither);
+      // Fierce glowing eyes, nose & fangs
+      grid.set(Math.floor(cx - 1.4 * s), Math.floor(cy - 2.0 * s + bob), eyeColor);
+      grid.set(Math.floor(cx + 0.6 * s), Math.floor(cy - 2.0 * s + bob), eyeColor);
+      grid.set(Math.floor(cx - 0.4 * s), Math.floor(cy - 0.9 * s + bob), OUTLINE_COLOR);
+      grid.set(Math.floor(cx - 1.0 * s), Math.floor(cy - 0.2 * s + bob), '#ffffff');
+      grid.set(Math.floor(cx + 0.2 * s), Math.floor(cy - 0.2 * s + bob), '#ffffff');
+      break;
+    }
   }
 
   // Boss crown accent for immediate silhouette readability
@@ -2413,6 +2774,201 @@ export function getFloorTile(
       if (pulseStep >= 2) {
         ctx.fillStyle = glowDot;
         ctx.fillRect(15, 15, 2, 2);
+      }
+      break;
+    }
+
+    case 'stained_glass': {
+      // Cathedral leaded diamond panes with glowing jewel-tone refraction
+      const lead = mixColor(palette.outline, '#0c0814', 0.65);
+      const jewelPalette = [
+        mixColor('#d93870', palette.accent, 0.35),
+        mixColor('#2d86e6', palette.floorB, 0.35),
+        mixColor('#32b87c', palette.highlight, 0.32),
+        mixColor('#9a4ee6', palette.accent, 0.4),
+      ];
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const lx = (x % 16) - 7.5;
+          const ly = (y % 16) - 7.5;
+          const manh = Math.abs(lx) + Math.abs(ly);
+          if (manh >= 7.1 && manh <= 8.2) {
+            ctx.fillStyle = lead;
+          } else {
+            const paneId = ((x >> 4) + (y >> 4) * 2 + (manh < 7.1 ? 0 : 1)) & 3;
+            const paneCol = jewelPalette[paneId];
+            if (manh < 3.0) {
+              ctx.fillStyle = mixColor(paneCol, '#ffffff', 0.22 + pulseAmt * 0.28);
+            } else if (lx < 0 && ly < 0 && BAYER_4X4[y & 3][x & 3] < 6) {
+              ctx.fillStyle = mixColor(paneCol, palette.highlight, 0.25);
+            } else {
+              ctx.fillStyle = mixColor(paneCol, lead, manh > 5.8 ? 0.32 : 0.12);
+            }
+          }
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      if (pulseStep >= 1) {
+        ctx.fillStyle = glowDot;
+        ctx.fillRect(8, 8, 1, 1);
+        ctx.fillRect(24, 24, 1, 1);
+        ctx.fillRect(24, 8, 1, 1);
+        ctx.fillRect(8, 24, 1, 1);
+      }
+      if (pulseStep >= 3) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(7, 6, 1, 1);
+        ctx.fillRect(23, 22, 1, 1);
+      }
+      break;
+    }
+
+    case 'circuit_gold': {
+      // Royal gold motherboard traces on deep obsidian with beat-lit vias
+      const obsidian = mixColor(palette.floorA, '#08060e', 0.68);
+      const obsidianGrain = mixColor(palette.floorB, '#120e1c', 0.55);
+      const goldDim = mixColor('#b88728', palette.accent, 0.2);
+      const goldBright = mixColor('#ffd84d', palette.highlight, 0.22 + pulseAmt * 0.35);
+      ctx.fillStyle = obsidian;
+      ctx.fillRect(0, 0, size, size);
+      ctx.fillStyle = obsidianGrain;
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          if (BAYER_4X4[y & 3][x & 3] < 2) ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      // Orthogonal & chamfered gold traces (tileable across 32x32 edges)
+      ctx.fillStyle = pulseStep >= 2 ? goldBright : goldDim;
+      ctx.fillRect(0, 6, 10, 1);
+      ctx.fillRect(10, 6, 1, 6);
+      ctx.fillRect(10, 12, 12, 1);
+      ctx.fillRect(22, 12, 1, 10);
+      ctx.fillRect(22, 22, 10, 1);
+      ctx.fillRect(0, 22, 8, 1);
+      ctx.fillRect(16, 0, 1, 8);
+      ctx.fillRect(16, 26, 1, 6);
+      ctx.fillRect(6, 16, 1, 16);
+      ctx.fillRect(26, 0, 1, 14);
+      // 45° chamfer accents
+      ctx.fillRect(11, 11, 1, 1);
+      ctx.fillRect(21, 13, 1, 1);
+      ctx.fillRect(23, 21, 1, 1);
+      // Square IC pad in center-left
+      ctx.fillStyle = goldDim;
+      ctx.fillRect(12, 18, 5, 5);
+      ctx.fillStyle = obsidian;
+      ctx.fillRect(13, 19, 3, 3);
+      // Beat-lit circular/square vias
+      const viaCol = pulseStep >= 2 ? '#fff6a8' : goldBright;
+      ctx.fillStyle = viaCol;
+      ctx.fillRect(10, 6, 2, 2);
+      ctx.fillRect(22, 22, 2, 2);
+      ctx.fillRect(26, 13, 2, 2);
+      ctx.fillRect(14, 20, 1, 1);
+      if (pulseStep >= 3) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(10, 6, 1, 1);
+        ctx.fillRect(22, 22, 1, 1);
+      }
+      break;
+    }
+
+    case 'volcanic': {
+      // Jagged obsidian magma plates with glowing ember fissures (tileable Voronoi)
+      const plates: ReadonlyArray<[number, number]> = [
+        [6, 6],
+        [22, 5],
+        [14, 17],
+        [3, 26],
+        [25, 24],
+      ];
+      const obsDark = mixColor(palette.floorA, '#0d0910', 0.65);
+      const obsMid = mixColor(palette.floorB, '#1a121c', 0.55);
+      const obsSpec = mixColor(palette.floorB, palette.highlight, 0.2);
+      const fissureHot = mixColor('#ff5e1a', palette.accent, 0.35 + pulseAmt * 0.4);
+      const fissureCore = mixColor('#ffe066', palette.highlight, 0.25 + pulseAmt * 0.5);
+
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          let d1 = 999;
+          let d2 = 999;
+          let bestIdx = 0;
+          for (let i = 0; i < plates.length; i++) {
+            const dxRaw = Math.abs(x - plates[i][0]);
+            const dyRaw = Math.abs(y - plates[i][1]);
+            const dx = Math.min(dxRaw, size - dxRaw);
+            const dy = Math.min(dyRaw, size - dyRaw);
+            const d = Math.hypot(dx, dy);
+            if (d < d1) {
+              d2 = d1;
+              d1 = d;
+              bestIdx = i;
+            } else if (d < d2) {
+              d2 = d;
+            }
+          }
+          const edge = d2 - d1;
+          if (edge < 1.15) {
+            ctx.fillStyle = pulseStep >= 2 && edge < 0.55 ? fissureCore : fissureHot;
+          } else if (edge < 2.2) {
+            ctx.fillStyle = mixColor(obsDark, fissureHot, 0.22 + pulseAmt * 0.16);
+          } else {
+            const grain = BAYER_4X4[y & 3][x & 3];
+            if ((bestIdx & 1) === 0 && grain < 3) ctx.fillStyle = obsSpec;
+            else ctx.fillStyle = grain < 6 ? obsMid : obsDark;
+          }
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      break;
+    }
+
+    case 'starfield': {
+      // Deep cosmos floor with twinkling multi-color pixel stars & nebula dither
+      const voidCol = mixColor(palette.floorA, '#06040e', 0.72);
+      const nebA = mixColor(palette.floorB, palette.accent, 0.28);
+      const nebB = mixColor(palette.floorB, palette.highlight, 0.22);
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const wave = Math.sin((x + y * 0.8) * 0.2) + Math.cos((x * 0.6 - y) * 0.24);
+          const bayer = BAYER_4X4[y & 3][x & 3] / 16;
+          if (wave > 0.75 && bayer < 0.45) {
+            ctx.fillStyle = nebB;
+          } else if (wave > 0.15 && bayer < 0.35) {
+            ctx.fillStyle = nebA;
+          } else {
+            ctx.fillStyle = voidCol;
+          }
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      // Deterministic twinkling multi-color pixel stars
+      const stars: ReadonlyArray<[number, number, string]> = [
+        [3, 4, '#ffffff'],
+        [11, 2, '#9cfaff'],
+        [20, 6, '#ffd84d'],
+        [29, 3, '#ff8cc2'],
+        [7, 13, '#ffd84d'],
+        [16, 15, '#ffffff'],
+        [25, 11, '#9cfaff'],
+        [2, 22, '#ff8cc2'],
+        [13, 25, '#ffffff'],
+        [22, 21, '#c2ff9e'],
+        [30, 27, '#ffd84d'],
+        [9, 30, '#9cfaff'],
+      ];
+      for (let i = 0; i < stars.length; i++) {
+        const [sx, sy, col] = stars[i];
+        const twinkle = ((i + pulseStep) & 3) === 0;
+        ctx.fillStyle = twinkle ? '#ffffff' : col;
+        ctx.fillRect(sx, sy, 1, 1);
+        if (twinkle && pulseStep >= 2) {
+          ctx.fillStyle = col;
+          ctx.fillRect((sx + 1) & 31, sy, 1, 1);
+          ctx.fillRect((sx + 31) & 31, sy, 1, 1);
+          ctx.fillRect(sx, (sy + 1) & 31, 1, 1);
+          ctx.fillRect(sx, (sy + 31) & 31, 1, 1);
+        }
       }
       break;
     }

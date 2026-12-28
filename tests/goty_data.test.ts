@@ -55,9 +55,9 @@ describe('GOTY Data — DJ Classes & Relic Synergies', () => {
     expect(CHARACTERS.scratch_necro.startingOrbitals).toBeGreaterThanOrEqual(1);
   });
 
-  it('defines 28 unique synergies referencing real existing upgrade IDs', () => {
+  it('defines 36 unique synergies referencing real existing upgrade IDs', () => {
     const validUpgradeIds = new Set(UPGRADES.map((u) => u.id));
-    expect(SYNERGIES).toHaveLength(28);
+    expect(SYNERGIES).toHaveLength(36);
 
     const seenSynergyIds = new Set<string>();
     for (const syn of SYNERGIES) {

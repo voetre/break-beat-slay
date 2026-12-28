@@ -271,7 +271,7 @@ export const BATCH3_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Spits glowing magenta quarter-coins in a twin spread.',
     spriteSeed: 30203,
-    spriteShape: 'skull',
+    spriteShape: 'mimic',
     lore: 'Forged from the high-score screen of a forgotten mall arcade left powered on.',
   },
   {
@@ -561,7 +561,7 @@ export const BATCH3_ENEMIES: EnemyDefinition[] = [
     beatCadence: 4,
     attackPattern: 'Ticks softly before sending a warm tungsten beam across the desk.',
     spriteSeed: 30307,
-    spriteShape: 'clockwork',
+    spriteShape: 'owl',
     lore: 'Ticks slightly off-grid so the study session never feels quite finished.',
   },
   {
@@ -615,7 +615,7 @@ export const BATCH3_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Floats inside a halo of golden dust casting rhythmic crescent notes.',
     spriteSeed: 30310,
-    spriteShape: 'angel',
+    spriteShape: 'seraph',
     lore: 'Patron saint of unfinished essays, lukewarm tea, and gentle snare loops.',
   },
   {
@@ -815,7 +815,7 @@ export const BATCH3_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Rams forward in heavy hydraulic bursts venting twin exhaust jets.',
     spriteSeed: 30409,
-    spriteShape: 'mech',
+    spriteShape: 'behemoth',
     lore: 'Its footsteps register as a steady 4/4 seismic event on city monitors.',
   },
   {
@@ -869,7 +869,7 @@ export const BATCH3_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Swoops overhead trailing black oil flames and steel-gear bursts.',
     spriteSeed: 30412,
-    spriteShape: 'dragon',
+    spriteShape: 'leviathan',
     lore: 'Its lungs are twin jet turbines screaming across the rust-red sky.',
   },
 
@@ -943,7 +943,7 @@ export const BATCH3_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Dissolves into dark mist before appearing beside the player.',
     spriteSeed: 30504,
-    spriteShape: 'wraith',
+    spriteShape: 'owl',
     lore: 'Echoes the toll of a cathedral bell that rusted shut decades ago.',
   },
   {
@@ -1015,7 +1015,7 @@ export const BATCH3_ENEMIES: EnemyDefinition[] = [
     beatCadence: 4,
     attackPattern: 'Swings its bone pendulum then fires a piercing crimson lance.',
     spriteSeed: 30508,
-    spriteShape: 'clockwork',
+    spriteShape: 'manticore',
     lore: 'Built to strike midnight forever inside the collapsed clocktower.',
   },
   {
@@ -1179,7 +1179,7 @@ export const BATCH3_ENEMIES: EnemyDefinition[] = [
     beatCadence: 4,
     attackPattern: 'Whines with rising feedback before blasting a wall of noise.',
     spriteSeed: 30605,
-    spriteShape: 'turret',
+    spriteShape: 'mimic',
     lore: 'Half the speaker cones are torn, which somehow makes it louder.',
   },
   {

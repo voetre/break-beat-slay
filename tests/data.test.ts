@@ -9,7 +9,7 @@ describe('Break Beat Slay — Century Edition Data Integrity (100 Genres / 1,200
   it('defines exactly 100 parent genres with valid palettes, floor patterns, and BPM ranges', () => {
     expect(GENRE_LIST.length).toBe(100);
     const floorPatterns = new Set(GENRE_LIST.map((g) => g.floorPattern));
-    expect(floorPatterns.size).toBe(16);
+    expect(floorPatterns.size).toBe(20);
     for (const genre of GENRE_LIST) {
       expect(GENRES[genre.id]).toBeDefined();
       expect(genre.bpmRange[0]).toBeLessThanOrEqual(genre.defaultBpm);
@@ -19,8 +19,8 @@ describe('Break Beat Slay — Century Edition Data Integrity (100 Genres / 1,200
     }
   });
 
-  it('defines exactly 120 subgenre modifiers including acid and all 36 behavior tags', () => {
-    expect(SUBGENRE_LIST.length).toBe(120);
+  it('defines exactly 144 subgenre modifiers including acid and all 36 behavior tags', () => {
+    expect(SUBGENRE_LIST.length).toBe(144);
     expect(SUBGENRES.acid).toBeDefined();
     expect(SUBGENRES.acid.behaviorTag).toBe('acid_pool');
     const behaviorTags = new Set(SUBGENRE_LIST.map((s) => s.behaviorTag));
@@ -73,13 +73,13 @@ describe('Break Beat Slay — Century Edition Data Integrity (100 Genres / 1,200
     }
     expect(ENEMIES.length).toBe(1200);
     expect(seenIds.size).toBe(1200);
-    expect(seenShapes.size).toBe(40);
+    expect(seenShapes.size).toBe(48);
     expect(seenArchetypes.size).toBe(10);
     expect(seenSeeds.size).toBeGreaterThanOrEqual(400);
   });
 
-  it('defines at least 80 roguelite upgrades covering all 16 effect types', () => {
-    expect(UPGRADES.length).toBeGreaterThanOrEqual(80);
+  it('defines at least 100 roguelite upgrades covering all 16 effect types', () => {
+    expect(UPGRADES.length).toBeGreaterThanOrEqual(100);
     const ids = new Set(UPGRADES.map((u) => u.id));
     expect(ids.size).toBe(UPGRADES.length);
     const effects = new Set(UPGRADES.map((u) => u.effectType));

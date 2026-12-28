@@ -257,7 +257,7 @@ export const BATCH4_ENEMIES: EnemyDefinition[] = [
     beatCadence: 3,
     attackPattern: 'Locks a red laser sight and fires a squelching bolt.',
     spriteSeed: 40202,
-    spriteShape: 'turret',
+    spriteShape: 'scorp',
     lore: 'Bolted onto boiler-room pipes by forgotten ravers. Its brass nozzle hisses at 135 BPM.',
   },
   {
@@ -823,7 +823,7 @@ export const BATCH4_ENEMIES: EnemyDefinition[] = [
     beatCadence: 3,
     attackPattern: 'Crushes the floor with rhythmic LFO slam waves.',
     spriteSeed: 40409,
-    spriteShape: 'golem',
+    spriteShape: 'behemoth',
     lore: 'Towering stack of subwoofer cones stitched with purple neon. Each step flexes every wall in the arena.',
   },
   {
@@ -841,7 +841,7 @@ export const BATCH4_ENEMIES: EnemyDefinition[] = [
     beatCadence: 3,
     attackPattern: 'Rises during buildup then breathes explosive sub fireballs.',
     spriteSeed: 40410,
-    spriteShape: 'dragon',
+    spriteShape: 'manticore',
     lore: 'Coils inside a fog-filled festival truss until the snare stops. Its roar registers on earthquake sensors.',
   },
   {
@@ -859,7 +859,7 @@ export const BATCH4_ENEMIES: EnemyDefinition[] = [
     beatCadence: 4,
     attackPattern: 'Spawns wobble blobs while sweeping wide bass tendrils.',
     spriteSeed: 40411,
-    spriteShape: 'kraken',
+    spriteShape: 'leviathan',
     lore: 'Dwells in the sub-40 Hz trench beneath the venue floor. Pulls careless listeners under the carpet.',
   },
   {
@@ -1357,7 +1357,7 @@ export const BATCH4_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Oozes forward flinging glowing will-o-wisp blobs.',
     spriteSeed: 40702,
-    spriteShape: 'slime',
+    spriteShape: 'lichen',
     lore: 'Mossy lantern jelly soaked in ancient rain. Tastes like heather, iron, and old fiddle rosin.',
   },
   {
@@ -1411,7 +1411,7 @@ export const BATCH4_ENEMIES: EnemyDefinition[] = [
     beatCadence: 3,
     attackPattern: 'Lobs emerald thistle burrs that burst into spines.',
     spriteSeed: 40705,
-    spriteShape: 'cactus',
+    spriteShape: 'lichen',
     lore: 'Grew in the center of a fairy ring overnight. Guards buried silver brooches beneath its roots.',
   },
   {
@@ -1667,7 +1667,7 @@ export const BATCH4_ENEMIES: EnemyDefinition[] = [
     beatCadence: 3,
     attackPattern: 'Fires silky silver flute darts with effortless range.',
     spriteSeed: 40807,
-    spriteShape: 'angel',
+    spriteShape: 'seraph',
     lore: 'Winged silhouette carved from pale driftwood. Every sigh bends softly into a major-ninth chord.',
   },
   {
@@ -1833,7 +1833,7 @@ export const BATCH4_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Fires sinuous microtonal bolts in curved fans.',
     spriteSeed: 40904,
-    spriteShape: 'skull',
+    spriteShape: 'scorp',
     lore: 'Inlaid with mother-of-pearl along its cheekbones. Hums midnight desert scales as it drifts closer.',
   },
   {

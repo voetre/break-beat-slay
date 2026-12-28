@@ -33,11 +33,11 @@ describe('Break Beat Slay — Full System Audit', () => {
 
   it('verifies exact Century+ content roster invariants', () => {
     expect(GENRE_LIST).toHaveLength(100);
-    expect(SUBGENRE_LIST).toHaveLength(120);
+    expect(SUBGENRE_LIST).toHaveLength(144);
     expect(ENEMIES).toHaveLength(1200);
     expect(CHARACTER_LIST).toHaveLength(12);
-    expect(UPGRADES).toHaveLength(80);
-    expect(SYNERGIES).toHaveLength(28);
+    expect(UPGRADES).toHaveLength(100);
+    expect(SYNERGIES).toHaveLength(36);
     expect(ALBUM_TOURS).toHaveLength(12);
     expect(TROPHIES).toHaveLength(36);
   });

@@ -58,6 +58,8 @@ export interface TitleScreenHandlers {
   onSurpriseMe?(): void;
   /** Opens the PS1 Sound Test boombox modal (optional for backward compatibility). */
   onOpenSoundTest?(): void;
+  /** Launches a random-genre Boss Rush run (optional for backward compatibility). */
+  onBossRush?(): void;
 }
 
 /** Phase F game-mode data shown on the title screen. */
@@ -155,6 +157,9 @@ export class TitleScreen {
         : null,
       handlers.onOpenSoundTest
         ? button(['🔊 SOUND TEST ', kbd('J')], () => handlers.onOpenSoundTest?.(), 'ps1-btn--soundtest ps1-btn--block')
+        : null,
+      handlers.onBossRush
+        ? button(['💀 BOSS RUSH ', kbd('B')], () => handlers.onBossRush?.(), 'ps1-btn--bossrush ps1-btn--block')
         : null,
       handlers.onShop ? button(['💾 Beat Shop & Classes'], () => handlers.onShop?.(), 'ps1-btn--shop ps1-btn--block') : null,
       handlers.onOpenCalibration
@@ -474,6 +479,10 @@ export class TitleScreen {
     }
     if (key === 'j' && !e.metaKey && !e.ctrlKey && !e.altKey && this.handlers.onOpenSoundTest) {
       this.handlers.onOpenSoundTest();
+      return true;
+    }
+    if (key === 'b' && !e.metaKey && !e.ctrlKey && !e.altKey && this.handlers.onBossRush) {
+      this.handlers.onBossRush();
       return true;
     }
     if (key === 'd' && this.handlers.onDaily && this.modes.daily) {

@@ -123,7 +123,7 @@ export const GENRES: Record<ParentGenreId, GenreDefinition> = {
       highlight: '#a89cf7',
       outline: '#08060d',
     },
-    floorPattern: 'marble',
+    floorPattern: 'circuit_gold',
     synthStyle: 'strings_harpsi',
     description:
       'Candlelit obsidian conservatories inlaid with gilded marble slabs and soaring pipe-organ vaults.',
@@ -213,7 +213,7 @@ export const GENRES: Record<ParentGenreId, GenreDefinition> = {
       highlight: '#bf8cff',
       outline: '#03080d',
     },
-    floorPattern: 'hex',
+    floorPattern: 'starfield',
     synthStyle: 'glass_pad',
     description:
       'Suspended twilight sanctuaries drifting in crystalline mist, slow-blooming pads, and chime resonance.',
@@ -685,7 +685,7 @@ export const GENRES: Record<ParentGenreId, GenreDefinition> = {
       highlight: '#9f7aea',
       outline: '#09060f',
     },
-    floorPattern: 'marble',
+    floorPattern: 'stained_glass',
     synthStyle: 'hammond_choir',
     description:
       'Radiant stained-glass sanctuaries surging with Hammond B3 crescendos, handclap choirs, and gilded marble aisles.',
@@ -703,7 +703,7 @@ export const GENRES: Record<ParentGenreId, GenreDefinition> = {
       highlight: '#ff3864',
       outline: '#0b0306',
     },
-    floorPattern: 'marble',
+    floorPattern: 'stained_glass',
     synthStyle: 'aria_brass',
     description:
       'Velvet-curtained grand prosceniums echoing with soaring arias, gilded balcony tiers, and sweeping dramatic brass.',
@@ -1047,7 +1047,7 @@ export const GENRES: Record<ParentGenreId, GenreDefinition> = {
       highlight: '#818cf8',
       outline: '#05070e',
     },
-    floorPattern: 'marble',
+    floorPattern: 'circuit_gold',
     synthStyle: 'cinema_brass',
     description:
       'Widescreen starlight stages sweeping with thunderous timpani, soaring French horns, and gilded marble inlays.',
@@ -1209,7 +1209,7 @@ export const GENRES: Record<ParentGenreId, GenreDefinition> = {
       highlight: '#a8a29e',
       outline: '#070203',
     },
-    floorPattern: 'lava',
+    floorPattern: 'volcanic',
     synthStyle: 'tremolo_blast_rig',
     description:
       'Scorched bone catacombs ruptured by downtuned tremolo chainsaws, double-kick thunder, and arterial ruby fissures.',
@@ -1245,7 +1245,7 @@ export const GENRES: Record<ParentGenreId, GenreDefinition> = {
       highlight: '#84cc16',
       outline: '#060408',
     },
-    floorPattern: 'hex',
+    floorPattern: 'volcanic',
     synthStyle: 'fuzz_monolith',
     description:
       'Tectonic incense-choked vaults trembling beneath cavernous fuzz walls, amethyst haze, and glacial cymbal crashes.',
@@ -1281,7 +1281,7 @@ export const GENRES: Record<ParentGenreId, GenreDefinition> = {
       highlight: '#818cf8',
       outline: '#03080c',
     },
-    floorPattern: 'circuit',
+    floorPattern: 'starfield',
     synthStyle: 'liquid_amen_pad',
     description:
       'Weightless orbital glass halls bathed in shimmering aquatic pads, soft-filtered Amen breaks, and cerulean aurora light.',
