@@ -1594,9 +1594,14 @@ button.chip:hover {
 /* ==========================================================================
    CODEX
    ========================================================================== */
+.codex-win {
+  width: min(100%, 1080px);
+  min-width: 0;
+}
+
 .codex-layout {
   display: grid;
-  grid-template-columns: minmax(0, 200px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 264px) minmax(0, 1fr);
   gap: 12px;
   min-width: 0;
 }
@@ -1604,10 +1609,36 @@ button.chip:hover {
 .codex-nav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  max-height: min(64vh, 620px);
+  gap: 8px;
+  min-width: 0;
+  max-height: min(60vh, 600px);
+  overflow-x: hidden;
   overflow-y: auto;
   padding-right: 4px;
+  overscroll-behavior: contain;
+}
+
+.codex-sections {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.codex-sections .nav-item {
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 4px;
+  font-size: 7px;
+  text-align: center;
+}
+
+.codex-genre-strip {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.codex-more {
+  display: block;
+  margin: 12px auto 4px;
 }
 
 .codex-nav .nav-item {
@@ -1644,9 +1675,11 @@ button.chip:hover {
 
 .codex-main {
   min-width: 0;
-  max-height: min(64vh, 620px);
+  max-height: min(60vh, 600px);
+  overflow-x: hidden;
   overflow-y: auto;
   padding-right: 4px;
+  overscroll-behavior: contain;
 }
 
 .codex-section-title {
@@ -1770,6 +1803,375 @@ button.chip:hover {
 .sub-card .mult {
   font-size: 15px;
   color: var(--c-green);
+}
+
+
+/* ==========================================================================
+   SEARCH BARS / GENRE PILL GRID / SUBGENRE TRAY / THUMBNAILS
+   ========================================================================== */
+.search-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 0 10px;
+}
+
+.search-bar .search-ico {
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-52%);
+  font-size: 20px;
+  color: var(--c-yellow);
+  pointer-events: none;
+  text-shadow: 1px 1px 0 #000;
+}
+
+.ps1-search {
+  flex: 1 1 auto;
+  padding-left: 30px;
+  background:
+    repeating-linear-gradient(0deg, rgba(62, 242, 255, 0.05) 0 1px, transparent 1px 3px),
+    #05051a;
+}
+
+.ps1-search::placeholder {
+  color: var(--ink-mute);
+  opacity: 1;
+}
+
+.ps1-search::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.ps1-search--sm {
+  min-height: 30px;
+  padding: 3px 8px;
+  font-size: 18px;
+}
+
+.search-count {
+  flex: 0 0 auto;
+  font-family: var(--font-pixel);
+  font-size: 7px;
+  line-height: 1.5;
+  color: var(--ink-dim);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* ---------- Compact 36-genre pill grid ---------- */
+.genre-pill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 112px), 1fr));
+  gap: 4px;
+  min-width: 0;
+}
+
+.genre-pill-grid--wide {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+  gap: 6px;
+}
+
+.genre-pill-grid--scroll {
+  max-height: 184px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 2px 4px 4px 2px;
+  overscroll-behavior: contain;
+}
+
+.gpill {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  padding: 4px 6px 5px 9px;
+  text-align: left;
+  color: var(--ink);
+  background: #12113a;
+  border: var(--px) solid;
+  border-color: var(--win-edge-lo) var(--win-edge-xlo) var(--win-edge-xlo) var(--win-edge-lo);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+/* genre colour stripe */
+.gpill::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--g-accent, var(--c-cyan));
+}
+
+/* logged-progress underline (codex) */
+.gpill::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  bottom: 0;
+  height: 2px;
+  width: var(--g-pct, 0%);
+  max-width: calc(100% - 4px);
+  background: var(--c-green);
+}
+
+.gpill-name {
+  display: block;
+  max-width: 100%;
+  font-family: var(--font-pixel);
+  font-size: 7px;
+  line-height: 1.6;
+  color: var(--g-hi, var(--ink));
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gpill-meta {
+  display: block;
+  max-width: 100%;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--ink-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gpill:hover,
+.gpill:focus-visible {
+  outline: 2px solid var(--c-yellow);
+  outline-offset: -2px;
+}
+
+.gpill.is-on {
+  background: #2a2766;
+  border-color: var(--win-edge-hi) var(--win-edge-lo) var(--win-edge-lo) var(--win-edge-hi);
+  outline: 2px solid var(--c-green);
+  outline-offset: -2px;
+}
+
+.gpill.is-on::before {
+  width: 6px;
+}
+
+.gpill.is-undiscovered .gpill-name {
+  opacity: 0.6;
+}
+
+/* single-line variant used by the jukebox filter */
+.gpill--row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 5px 4px 9px;
+}
+
+.gpill--row .gpill-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.gpill-count {
+  flex: 0 0 auto;
+  min-width: 18px;
+  padding: 0 3px;
+  font-family: var(--font-pixel);
+  font-size: 7px;
+  line-height: 1.8;
+  text-align: center;
+  color: #000;
+  background: var(--g-accent, var(--c-yellow));
+  border: 1px solid #000;
+}
+
+.gpill.is-empty {
+  opacity: 0.38;
+}
+
+.gpill.is-empty.is-on {
+  opacity: 1;
+}
+
+.jukebox-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 118px), 1fr));
+  max-height: 96px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 2px 4px 2px 2px;
+  overscroll-behavior: contain;
+}
+
+/* ---------- Subgenre picker / scrollable chip tray ---------- */
+.sub-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.sub-picker-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sub-picker-bar .ps1-search {
+  padding-left: 8px;
+}
+
+.sub-count {
+  flex: 0 0 auto;
+  font-family: var(--font-pixel);
+  font-size: 7px;
+  line-height: 1.5;
+  color: var(--c-green);
+  white-space: nowrap;
+}
+
+.sub-count.is-full {
+  color: var(--c-yellow);
+}
+
+.sub-selected .chip {
+  max-width: 100%;
+}
+
+.sub-tray {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 5px;
+  min-width: 0;
+  max-height: 132px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 6px;
+  background: #05051a;
+  border: var(--px) solid;
+  border-color: var(--win-edge-xlo) var(--win-edge-mid) var(--win-edge-mid) var(--win-edge-xlo);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.sub-tray .chip {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.sub-tray .chip.is-hint:not(.is-on) {
+  border-left: 3px solid var(--chip-color, var(--c-magenta));
+}
+
+.sub-tray-empty {
+  padding: 8px;
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  color: var(--ink-mute);
+}
+
+/* ---------- YouTube thumbnail ---------- */
+.thumb-box {
+  position: relative;
+  flex: 0 0 auto;
+  width: 128px;
+  aspect-ratio: 16 / 9;
+  max-width: 38%;
+  overflow: hidden;
+  background:
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.04) 0 1px, transparent 1px 3px),
+    #0b0a26;
+  border: var(--px) solid;
+  border-color: var(--win-edge-hi) var(--win-edge-xlo) var(--win-edge-xlo) var(--win-edge-hi);
+  box-shadow: 3px 3px 0 #000;
+}
+
+.thumb-box .thumb-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  image-rendering: pixelated;
+  opacity: 0;
+}
+
+.thumb-box[data-state='ok'] .thumb-img {
+  opacity: 1;
+}
+
+.thumb-box .thumb-fallback {
+  --size: 44px;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  margin: calc(var(--size) / -2) 0 0 calc(var(--size) / -2);
+  box-shadow: 0 0 0 2px #000;
+  animation-play-state: paused;
+}
+
+.thumb-box[data-state='ok'] .thumb-fallback {
+  display: none;
+}
+
+.thumb-box[data-state='loading'] .thumb-fallback {
+  animation-play-state: running;
+}
+
+/* ---------- Mini-deck badges ---------- */
+.deck-badges {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.deck-subs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.deck-pill {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.deck-pill--genre {
+  align-self: flex-start;
+}
+
+.deck-pill--more {
+  flex: 0 0 auto;
+}
+
+.deck-pill .pill-txt {
+  display: block;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Three modifiers: split the row evenly so all fit on one line. */
+.deck-subs--3 .deck-pill {
+  flex: 1 1 0;
 }
 
 /* ==========================================================================
@@ -1924,17 +2326,37 @@ button.chip:hover {
   }
 
   .codex-nav {
-    flex-direction: row;
-    flex-wrap: wrap;
     max-height: none;
+    overflow: visible;
+    padding-right: 0;
   }
 
-  .codex-nav .nav-item {
-    flex: 1 1 120px;
+  .codex-genre-strip {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 108px), 1fr));
+    max-height: 150px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding-right: 4px;
   }
 
   .codex-main {
     max-height: none;
+  }
+
+  .search-count {
+    display: none;
+  }
+
+  .sub-tray {
+    max-height: 112px;
+  }
+
+  .genre-pill-grid--scroll {
+    max-height: 150px;
+  }
+
+  .thumb-box {
+    width: 104px;
   }
 
   .title-menu .play-grid {

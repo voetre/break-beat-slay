@@ -40,20 +40,84 @@ function genreSelect(value: ParentGenreId, onChange: (g: ParentGenreId) => void)
   return sel;
 }
 
-/** Multi-select chip group capped at `max`. */
+/** One cap for every tab: YouTube Music, Built-In PS1 Synth and Local Audio. */
+export const MAX_SUBGENRES = 3;
+
+function norm(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[_\-]+/g, ' ');
+}
+
+function searchInput(placeholder: string, label: string, onQuery: (q: string) => void): HTMLInputElement {
+  let t = 0;
+  const inp = h('input', {
+    class: 'ps1-input ps1-search ps1-search--sm',
+    attrs: { type: 'search', placeholder, 'aria-label': label, spellcheck: 'false', autocomplete: 'off', enterkeyhint: 'search' },
+    on: {
+      input: () => {
+        window.clearTimeout(t);
+        t = window.setTimeout(() => onQuery(norm(inp.value.trim())), 90);
+      },
+      keydown: (e) => {
+        if (e.key === 'Escape' && inp.value) {
+          e.stopPropagation();
+          inp.value = '';
+          onQuery('');
+        }
+      },
+    },
+  });
+  return inp;
+}
+
+function matchesAll(hay: string, q: string): boolean {
+  if (!q) return true;
+  return q.split(/\s+/).every((t) => hay.includes(t));
+}
+
+/**
+ * Multi-select subgenre picker capped at MAX_SUBGENRES: filter input,
+ * selected-count readout and a scrollable chip tray. Chips hinted for the
+ * current parent genre float to the top.
+ */
 class SubgenreChips {
   readonly el: HTMLElement;
   private selected: SubgenreId[];
+  private query = '';
+  private parent: ParentGenreId | null = null;
+  private readonly tray: HTMLElement;
+  private readonly countEl: HTMLElement;
+  private readonly selectedRow: HTMLElement;
+  private readonly hay = new Map<SubgenreId, string>();
 
-  constructor(initial: SubgenreId[], private readonly max: number, private readonly onChange: (s: SubgenreId[]) => void) {
-    this.selected = initial.slice(0, max);
-    this.el = h('div', { class: 'chip-row', attrs: { role: 'group' } });
+  constructor(initial: SubgenreId[], private readonly onChange: (s: SubgenreId[]) => void = () => undefined) {
+    this.selected = initial.slice(0, MAX_SUBGENRES);
+    for (const s of subgenreList()) {
+      this.hay.set(s.id, norm([s.name, s.id, s.prefix, s.description, s.behaviorTag, ...s.keywords, ...s.parentHints.map((p) => getGenre(p)?.name ?? p)].join(' ')));
+    }
+    this.tray = h('div', { class: 'sub-tray', attrs: { role: 'group', 'aria-label': 'Subgenre modifiers' } });
+    this.countEl = h('span', { class: 'sub-count', attrs: { 'aria-live': 'polite' } });
+    this.selectedRow = h('div', { class: 'chip-row sub-selected' });
+    const filter = searchInput(`Filter ${subgenreList().length} modifiers…`, 'Filter subgenre modifiers', (q) => {
+      this.query = q;
+      this.renderTray();
+    });
+    this.el = h('div', { class: 'sub-picker' }, h('div', { class: 'sub-picker-bar' }, filter, this.countEl), this.selectedRow, this.tray);
     this.render();
   }
 
   set(list: SubgenreId[]): void {
-    this.selected = list.slice(0, this.max);
+    this.selected = list.slice(0, MAX_SUBGENRES);
     this.render();
+  }
+
+  setParent(p: ParentGenreId): void {
+    if (p === this.parent) return;
+    this.parent = p;
+    this.renderTray();
   }
 
   get(): SubgenreId[] {
@@ -62,28 +126,59 @@ class SubgenreChips {
 
   private toggle(id: SubgenreId): void {
     if (this.selected.includes(id)) this.selected = this.selected.filter((s) => s !== id);
-    else if (this.selected.length < this.max) this.selected = [...this.selected, id];
+    else if (this.selected.length < MAX_SUBGENRES) this.selected = [...this.selected, id];
     else return;
     this.render();
     this.onChange(this.get());
   }
 
   private render(): void {
-    clear(this.el);
-    const full = this.selected.length >= this.max;
-    for (const s of subgenreList()) {
-      const on = this.selected.includes(s.id);
-      this.el.appendChild(
+    this.countEl.textContent = `${this.selected.length} / ${MAX_SUBGENRES} ACTIVE`;
+    this.countEl.classList.toggle('is-full', this.selected.length >= MAX_SUBGENRES);
+    clear(this.selectedRow);
+    for (const id of this.selected) {
+      const m = getSubgenre(id);
+      this.selectedRow.appendChild(
         h(
           'button',
           {
-            class: `chip${on ? ' is-on' : ''}`,
+            class: 'chip is-on',
+            style: { '--chip-color': m?.colorTint ?? '#ff4df0' },
+            attrs: { type: 'button', title: 'Remove modifier', 'aria-label': `Remove ${m?.name ?? id}` },
+            on: { click: () => this.toggle(id) },
+          },
+          `${m ? `${m.badgeIcon ?? ''} ${m.name}`.trim() : id} ✕`,
+        ),
+      );
+    }
+    this.selectedRow.style.display = this.selected.length ? '' : 'none';
+    this.renderTray();
+  }
+
+  private renderTray(): void {
+    clear(this.tray);
+    const full = this.selected.length >= MAX_SUBGENRES;
+    const parent = this.parent;
+    const list = subgenreList().filter((s) => matchesAll(this.hay.get(s.id) ?? '', this.query));
+    const hinted = (s: (typeof list)[number]): boolean => parent !== null && s.parentHints.includes(parent);
+    const ordered = parent ? [...list.filter(hinted), ...list.filter((s) => !hinted(s))] : list;
+    if (ordered.length === 0) {
+      this.tray.appendChild(h('div', { class: 'sub-tray-empty' }, 'NO MODIFIERS MATCH.'));
+      return;
+    }
+    for (const s of ordered) {
+      const on = this.selected.includes(s.id);
+      this.tray.appendChild(
+        h(
+          'button',
+          {
+            class: `chip${on ? ' is-on' : ''}${hinted(s) ? ' is-hint' : ''}`,
             style: { '--chip-color': s.colorTint },
             attrs: {
               type: 'button',
               'aria-pressed': on ? 'true' : 'false',
               'aria-disabled': !on && full ? 'true' : undefined,
-              title: s.description,
+              title: `${s.description}${hinted(s) ? ' (fits this genre)' : ''}`,
             },
             on: { click: () => this.toggle(s.id) },
           },
@@ -92,6 +187,38 @@ class SubgenreChips {
       );
     }
   }
+}
+
+/** Real <img> thumbnail: oEmbed/hq → mqdefault → vinyl fallback when offline. */
+function thumbBox(): { el: HTMLElement; set(url: string | null, ytId: string | null): void } {
+  const img = h('img', { class: 'thumb-img', attrs: { alt: '', decoding: 'async', referrerpolicy: 'no-referrer', draggable: 'false' } });
+  const vinyl = h('div', { class: 'disc disc--vinyl thumb-fallback', attrs: { 'aria-hidden': 'true' } });
+  const el = h('div', { class: 'thumb-box', dataset: { state: 'empty' } }, img, vinyl);
+  let candidates: string[] = [];
+  const next = (): void => {
+    const src = candidates.shift();
+    if (!src) {
+      img.removeAttribute('src');
+      el.dataset.state = 'fallback';
+      return;
+    }
+    el.dataset.state = 'loading';
+    img.src = src;
+  };
+  img.addEventListener('load', () => {
+    // YouTube serves a 120×90 grey placeholder for missing sizes; treat as a miss.
+    if (img.naturalWidth > 0 && img.naturalWidth <= 120 && candidates.length) next();
+    else el.dataset.state = 'ok';
+  });
+  img.addEventListener('error', next);
+  return {
+    el,
+    set(url, ytId) {
+      const mq = ytId ? `https://i.ytimg.com/vi/${encodeURIComponent(ytId)}/mqdefault.jpg` : null;
+      candidates = [...new Set([url, mq].filter((u): u is string => !!u))];
+      next();
+    },
+  };
 }
 
 function bpmInput(value: number, onChange: (v: number) => void): HTMLInputElement {
@@ -117,6 +244,11 @@ function field(label: string, control: HTMLElement, hint?: string): HTMLElement 
     control,
     hint ? h('span', { class: 'status-line' }, hint) : null,
   );
+}
+
+/** Like field() but a <div>: composite controls must not sit inside a <label>. */
+function group(label: string, control: HTMLElement): HTMLElement {
+  return h('div', { class: 'ps1-field', attrs: { role: 'group', 'aria-label': label } }, h('span', { class: 'ps1-label' }, label), control);
 }
 
 function genrePills(parent: ParentGenreId, subs: SubgenreId[]): HTMLElement {
@@ -254,14 +386,16 @@ export class SongSelector {
     const status = h('div', { class: 'status-line', attrs: { 'aria-live': 'polite' } }, 'Paste any YouTube / YouTube Music link.');
     const titleIn = h('input', { class: 'ps1-input', attrs: { type: 'text', placeholder: 'Track title' } });
     const artistIn = h('input', { class: 'ps1-input', attrs: { type: 'text', placeholder: 'Artist' } });
-    const art = h('div', { class: 'art' });
-    let genreSel = genreSelect(st.parent, (g) => {
-      st.parent = g;
-    });
-    const genreSlot = h('div', null, genreSel);
-    const chips = new SubgenreChips([], 3, (s) => {
+    const art = thumbBox();
+    const chips = new SubgenreChips([], (s) => {
       st.subs = s;
     });
+    const onGenre = (g: ParentGenreId): void => {
+      st.parent = g;
+      chips.setParent(g);
+    };
+    let genreSel = genreSelect(st.parent, onGenre);
+    const genreSlot = h('div', null, genreSel);
     const bpm = bpmInput(st.bpm, (v) => {
       st.bpm = v;
     });
@@ -270,9 +404,9 @@ export class SongSelector {
     const details = h(
       'div',
       { class: 'tab-panel', style: 'display:none' },
-      h('div', { class: 'track-preview ps1-inset' }, art, h('div', { class: 'meta form-grid' }, field('Title', titleIn), field('Artist', artistIn))),
+      h('div', { class: 'track-preview ps1-inset' }, art.el, h('div', { class: 'meta form-grid' }, field('Title', titleIn), field('Artist', artistIn))),
       h('div', { class: 'form-grid' }, field('Parent Genre', genreSlot), field('BPM', bpm, 'Tap T in-game to fine-tune.')),
-      field('Subgenre Modifiers (max 3)', chips.el),
+      group(`Subgenre Modifiers (max ${MAX_SUBGENRES})`, chips.el),
       h('div', { class: 'launch-row' }, dropBtn),
     );
 
@@ -308,12 +442,11 @@ export class SongSelector {
       st.bpm = c.bpm ?? getGenre(c.parentGenre).defaultBpm;
       titleIn.value = title;
       artistIn.value = artist;
-      art.style.backgroundImage = `url("${thumb.replace(/"/g, '%22')}")`;
-      const next = genreSelect(st.parent, (g) => {
-        st.parent = g;
-      });
+      art.set(thumb, id);
+      const next = genreSelect(st.parent, onGenre);
       genreSel.replaceWith(next);
       genreSel = next;
+      chips.setParent(st.parent);
       chips.set(st.subs);
       bpm.value = String(st.bpm);
       details.style.display = '';
@@ -365,43 +498,64 @@ export class SongSelector {
       ...curatedTracks().filter((c) => !saved.some((s) => s.id === c.id)),
     ];
     let filter: ParentGenreId | 'all' = 'all';
+    let query = '';
     let selected: SongTrack | null = null;
+    const hay = new Map<string, string>(
+      all.map((t) => [
+        t.id,
+        norm([t.title, t.artist, getGenre(t.parentGenre)?.name ?? t.parentGenre, ...t.subgenres.map((x) => getSubgenre(x)?.name ?? x), `${Math.round(t.bpm)} bpm`].join(' ')),
+      ]),
+    );
+    const textMatches = (t: SongTrack): boolean => matchesAll(hay.get(t.id) ?? '', query);
 
-    const filters = h('div', { class: 'jukebox-filters', attrs: { role: 'group', 'aria-label': 'Genre filter' } });
+    const filters = h('div', { class: 'genre-pill-grid jukebox-filters', attrs: { role: 'group', 'aria-label': 'Genre filter' } });
     const list = h('div', { class: 'jukebox-list' });
     const playBtn = button('▶ DROP THE BEAT', () => selected && this.launch(selected), 'ps1-btn--go drop-beat', { disabled: true });
     const selLabel = h('div', { class: 'status-line' }, 'Pick a disc.');
+    const resultCount = h('span', { class: 'search-count', attrs: { 'aria-live': 'polite' } });
+    const search = searchInput('Search title, artist, genre, subgenre…', 'Search the jukebox', (q) => {
+      query = q;
+      renderFilters();
+      renderList();
+    });
 
     const renderFilters = (): void => {
       clear(filters);
-      const mk = (id: ParentGenreId | 'all', label: string, color: string): HTMLElement => {
-        const count = id === 'all' ? all.length : all.filter((t) => t.parentGenre === id).length;
+      const textHits = all.filter(textMatches);
+      const counts = new Map<string, number>();
+      for (const t of textHits) counts.set(t.parentGenre, (counts.get(t.parentGenre) ?? 0) + 1);
+      const mk = (id: ParentGenreId | 'all', label: string, color: string, count: number): HTMLElement => {
+        const on = filter === id;
         return h(
           'button',
           {
-            class: `chip${filter === id ? ' is-on' : ''}`,
-            style: { '--chip-color': color },
-            attrs: { type: 'button', 'aria-pressed': filter === id ? 'true' : 'false' },
+            class: `gpill gpill--row${on ? ' is-on' : ''}${count === 0 ? ' is-empty' : ''}`,
+            style: { '--g-accent': color, '--g-hi': color },
+            attrs: { type: 'button', 'aria-pressed': on ? 'true' : 'false', title: `${label}: ${count} disc${count === 1 ? '' : 's'}` },
             on: {
               click: () => {
-                filter = id;
+                filter = on && id !== 'all' ? 'all' : id;
                 renderFilters();
                 renderList();
               },
             },
           },
-          `${label} (${count})`,
+          h('span', { class: 'gpill-name' }, label),
+          h('span', { class: 'gpill-count' }, String(count)),
         );
       };
-      filters.appendChild(mk('all', 'All', '#ffe14d'));
-      for (const g of genreList()) filters.appendChild(mk(g.id, g.name, g.palette.accent));
+      filters.appendChild(mk('all', 'All', '#ffe14d', textHits.length));
+      for (const g of genreList()) filters.appendChild(mk(g.id, g.name, g.palette.accent, counts.get(g.id) ?? 0));
     };
 
     const renderList = (): void => {
       clear(list);
-      const shown = all.filter((t) => filter === 'all' || t.parentGenre === filter);
+      const shown = all.filter((t) => (filter === 'all' || t.parentGenre === filter) && textMatches(t));
+      resultCount.textContent = `${shown.length} / ${all.length} DISCS`;
       if (shown.length === 0) {
-        list.appendChild(h('div', { class: 'empty-state' }, 'NO DISCS IN THIS CRATE YET.', h('br'), 'TRY ANOTHER GENRE OR PASTE A URL.'));
+        list.appendChild(
+          h('div', { class: 'empty-state' }, query ? 'NO DISCS MATCH THAT SEARCH.' : 'NO DISCS IN THIS CRATE YET.', h('br'), 'TRY ANOTHER GENRE OR PASTE A URL.'),
+        );
         return;
       }
       for (const t of shown) {
@@ -446,6 +600,7 @@ export class SongSelector {
     return h(
       'div',
       { class: 'tab-panel' },
+      h('div', { class: 'search-bar' }, h('span', { class: 'search-ico', attrs: { 'aria-hidden': 'true' } }, '⌕'), search, resultCount),
       filters,
       list,
       h('div', { class: 'launch-row', style: 'align-items:center;justify-content:space-between' }, selLabel, playBtn),
@@ -456,7 +611,7 @@ export class SongSelector {
   private synthTab(): HTMLElement {
     let parent: ParentGenreId = 'electronic';
     let bpm = getGenre(parent).defaultBpm;
-    const grid = h('div', { class: 'genre-grid', attrs: { role: 'radiogroup', 'aria-label': 'Genre' } });
+    const grid = h('div', { class: 'genre-pill-grid genre-pill-grid--scroll', attrs: { role: 'radiogroup', 'aria-label': 'Genre' } });
     const bpmOut = h('span', { class: 'bpm-readout' }, `${bpm}`);
     const slider = h('input', {
       class: 'ps1-range',
@@ -468,7 +623,8 @@ export class SongSelector {
         },
       },
     });
-    const chips = new SubgenreChips([], 2, () => undefined);
+    const chips = new SubgenreChips([]);
+    chips.setParent(parent);
 
     const renderGrid = (): void => {
       clear(grid);
@@ -478,8 +634,8 @@ export class SongSelector {
           h(
             'button',
             {
-              class: `genre-tile${on ? ' is-on' : ''}`,
-              style: { '--g-accent': g.palette.accent, '--g-bg': g.palette.bg },
+              class: `gpill${on ? ' is-on' : ''}`,
+              style: { '--g-accent': g.palette.accent, '--g-hi': g.palette.highlight },
               attrs: { type: 'button', role: 'radio', 'aria-checked': on ? 'true' : 'false', title: g.description },
               on: {
                 click: () => {
@@ -487,12 +643,13 @@ export class SongSelector {
                   bpm = g.defaultBpm;
                   slider.value = String(bpm);
                   bpmOut.textContent = String(bpm);
+                  chips.setParent(parent);
                   renderGrid();
                 },
               },
             },
-            h('span', { class: 'g-name', style: { color: g.palette.highlight } }, g.name),
-            h('span', { class: 'g-bpm' }, `${g.bpmRange[0]}–${g.bpmRange[1]} BPM`),
+            h('span', { class: 'gpill-name' }, g.name),
+            h('span', { class: 'gpill-meta' }, `${g.bpmRange[0]}–${g.bpmRange[1]} BPM`),
           ),
         );
       }
@@ -520,8 +677,8 @@ export class SongSelector {
       'div',
       { class: 'tab-panel' },
       h('p', { class: 'ps1-sub' }, 'Zero-dependency procedural soundtrack. Works offline.'),
-      field('Parent Genre', grid),
-      field('Subgenre Modifiers (max 2)', chips.el),
+      group(`Parent Genre (${genreList().length})`, grid),
+      group(`Subgenre Modifiers (max ${MAX_SUBGENRES})`, chips.el),
       h(
         'div',
         { class: 'ps1-field' },
@@ -542,7 +699,7 @@ export class SongSelector {
     const status = h('div', { class: 'status-line', attrs: { 'aria-live': 'polite' } });
     const titleIn = h('input', { class: 'ps1-input', attrs: { type: 'text' } });
     const genreSlot = h('div');
-    const chips = new SubgenreChips([], 3, () => undefined);
+    const chips = new SubgenreChips([]);
     const bpm = bpmInput(st.bpm, (v) => {
       st.bpm = v;
     });
@@ -551,7 +708,7 @@ export class SongSelector {
       'div',
       { class: 'tab-panel', style: 'display:none' },
       h('div', { class: 'form-grid' }, field('Title', titleIn), field('Parent Genre', genreSlot), field('BPM (auto-detected)', bpm)),
-      field('Subgenre Modifiers (max 3)', chips.el),
+      group(`Subgenre Modifiers (max ${MAX_SUBGENRES})`, chips.el),
       h('div', { class: 'launch-row' }, dropBtn),
     );
 
@@ -578,7 +735,13 @@ export class SongSelector {
       const c = classify(st.title, maybeArtist.trim());
       st.parent = c.parentGenre;
       clear(genreSlot);
-      genreSlot.appendChild(genreSelect(st.parent, (g) => (st.parent = g)));
+      genreSlot.appendChild(
+        genreSelect(st.parent, (g) => {
+          st.parent = g;
+          chips.setParent(g);
+        }),
+      );
+      chips.setParent(st.parent);
       chips.set(c.subgenres);
       details.style.display = '';
       dropBtn.disabled = true;

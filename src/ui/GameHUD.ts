@@ -128,15 +128,7 @@ export class GameHUD {
       h(
         'div',
         { class: 'minideck-body' },
-        h(
-          'div',
-          { class: 'chip-row' },
-          h('span', { class: 'pill', style: { '--pill-color': g.palette.accent } }, g.name),
-          track.subgenres.map((s) => {
-            const m = getSubgenre(s);
-            return h('span', { class: 'pill', style: { '--pill-color': m?.colorTint ?? '#ccc' } }, m ? `${m.badgeIcon ?? ''} ${m.name}`.trim() : s);
-          }),
-        ),
+        deckBadges(track),
         h('div', { class: 'deck-row' }, h('span', { class: 'lbl' }, 'BPM'), this.bpmVal, button(['TAP ', kbd('T')], () => handlers.onTapBpm(), 'ps1-btn--small')),
         h(
           'div',
@@ -270,6 +262,38 @@ export class GameHUD {
     const pulse = 1 + 0.45 * Math.pow(1 - Math.min(progress, 1 - progress) * 2, 6);
     this.diamond.style.setProperty('--pulse', pulse.toFixed(3));
   }
+}
+
+/** Max subgenre pills shown in the compact deck; extras collapse into "+N". */
+const DECK_MAX_SUBS = 3;
+
+/**
+ * Genre pill on its own line, then up to 3 subgenre pills sharing a
+ * wrapping row. Each pill ellipsizes its label so long names never push
+ * the 280px deck wider.
+ */
+function deckBadges(track: SongTrack): HTMLElement {
+  const g = getGenre(track.parentGenre);
+  const subs = track.subgenres.slice(0, DECK_MAX_SUBS);
+  const extra = track.subgenres.length - subs.length;
+  const pill = (label: string, color: string, cls = ''): HTMLElement =>
+    h('span', { class: `pill deck-pill ${cls}`.trim(), style: { '--pill-color': color }, attrs: { title: label } }, h('span', { class: 'pill-txt' }, label));
+  return h(
+    'div',
+    { class: 'deck-badges', attrs: { 'aria-label': 'Genre and modifiers' } },
+    pill(g?.name ?? track.parentGenre, g?.palette.accent ?? '#3ef2ff', 'deck-pill--genre'),
+    subs.length
+      ? h(
+          'div',
+          { class: `deck-subs deck-subs--${subs.length}` },
+          subs.map((s) => {
+            const m = getSubgenre(s);
+            return pill(m ? `${m.badgeIcon ?? ''} ${m.name}`.trim() : s, m?.colorTint ?? '#ccc');
+          }),
+          extra > 0 ? pill(`+${extra}`, '#6c6994', 'deck-pill--more') : null,
+        )
+      : null,
+  );
 }
 
 function cell(label: string | null, ...children: (HTMLElement | null)[]): HTMLElement {
