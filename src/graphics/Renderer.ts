@@ -1103,6 +1103,11 @@ export class Renderer {
       this.drawSlashArc(ctx, world.slashArc);
     }
 
+    // 7b. Aim reticle beat-pulse diamond pip
+    if (state.status === 'PLAYING') {
+      this.drawAimReticle(ctx, state, palette.highlight, beatPulse);
+    }
+
     // 8. Orbital discs
     for (let i = 0; i < world.orbitals.length; i++) {
       this.drawOrbital(ctx, world.orbitals[i], state.elapsedSec, i, palette.highlight);
@@ -1190,6 +1195,14 @@ export class Renderer {
     }
     if (this.vignetteCanvas) {
       ctx.drawImage(this.vignetteCanvas, 0, 0);
+    }
+    if (
+      state.status === 'PLAYING' &&
+      state.player.maxHp > 0 &&
+      state.player.hp > 0 &&
+      state.player.hp / state.player.maxHp <= 0.25
+    ) {
+      this.drawLowHpVignette(ctx, state.beatProgress, state.player.hp / state.player.maxHp);
     }
     if (state.feverActive) {
       this.drawFeverVignettePulse(ctx, state.beatProgress, state.elapsedSec);
@@ -2758,6 +2771,103 @@ export class Renderer {
     const textFill = isStampFlash ? '#ffffff' : accent;
     drawOutlinedText(ctx, this.comboCalloutText, 0, 0.5, textFill, 'center', font);
 
+    ctx.restore();
+  }
+
+  private drawAimReticle(
+    ctx: CanvasRenderingContext2D,
+    state: GameStateSnapshot,
+    highlightColor: string,
+    beatPulse: number
+  ): void {
+    const p = state.player;
+    const perfectAge = state.elapsedSec - state.lastJudgmentTime;
+    const isPerfectFlash =
+      state.lastJudgment === 'PERFECT' && perfectAge >= 0 && perfectAge <= 0.25;
+    const flash = isPerfectFlash ? 1 - Math.max(0, Math.min(1, perfectAge / 0.25)) : 0;
+
+    const dist = 24 + beatPulse * 1.5 + flash * 1.5;
+    const rx = Math.round(p.x + Math.cos(p.aimAngle) * dist);
+    const ry = Math.round(p.y + Math.sin(p.aimAngle) * dist);
+    const color = isPerfectFlash ? '#ffe066' : highlightColor;
+    const r = isPerfectFlash || beatPulse > 0.5 ? 3 : 2;
+
+    ctx.save();
+    ctx.globalAlpha = isPerfectFlash ? 0.95 : 0.72 + beatPulse * 0.23;
+
+    // Dark pixel backing silhouette for contrast on bright floors
+    ctx.fillStyle = '#0d0a12';
+    ctx.fillRect(rx - 1, ry - r - 1, 3, 1);
+    ctx.fillRect(rx - 1, ry + r + 1, 3, 1);
+    ctx.fillRect(rx - r - 1, ry - 1, 1, 3);
+    ctx.fillRect(rx + r + 1, ry - 1, 1, 3);
+    for (let i = 1; i < r; i++) {
+      ctx.fillRect(rx + i, ry - r + i - 1, 1, 1);
+      ctx.fillRect(rx + i, ry + r - i + 1, 1, 1);
+      ctx.fillRect(rx - i, ry - r + i - 1, 1, 1);
+      ctx.fillRect(rx - i, ry + r - i + 1, 1, 1);
+    }
+
+    // Crisp pixel diamond outline
+    ctx.fillStyle = color;
+    ctx.fillRect(rx, ry - r, 1, 1);
+    ctx.fillRect(rx, ry + r, 1, 1);
+    ctx.fillRect(rx - r, ry, 1, 1);
+    ctx.fillRect(rx + r, ry, 1, 1);
+    for (let i = 1; i < r; i++) {
+      ctx.fillRect(rx + i, ry - r + i, 1, 1);
+      ctx.fillRect(rx + i, ry + r - i, 1, 1);
+      ctx.fillRect(rx - i, ry - r + i, 1, 1);
+      ctx.fillRect(rx - i, ry + r - i, 1, 1);
+    }
+
+    // Center pip dot
+    ctx.fillStyle = isPerfectFlash ? '#fffbe0' : '#ffffff';
+    ctx.fillRect(rx, ry, 1, 1);
+
+    // Mini cross ticks during PERFECT judgment flash
+    if (isPerfectFlash) {
+      const gap = r + 2 + Math.round((1 - flash) * 1.5);
+      const len = 2;
+      ctx.globalAlpha = 0.4 + flash * 0.6;
+      ctx.fillStyle = '#ffe066';
+      ctx.fillRect(rx, ry - gap - len + 1, 1, len);
+      ctx.fillRect(rx, ry + gap, 1, len);
+      ctx.fillRect(rx - gap - len + 1, ry, len, 1);
+      ctx.fillRect(rx + gap, ry, len, 1);
+    }
+
+    ctx.restore();
+  }
+
+  private drawLowHpVignette(
+    ctx: CanvasRenderingContext2D,
+    beatProgress: number,
+    hpRatio: number
+  ): void {
+    const bp = Math.max(0, Math.min(1, beatProgress));
+    // Sharp heartbeat double-pulse synced to beatProgress (lub-dub)
+    const primary = Math.pow(Math.max(0, 1 - bp * 3.8), 2.2);
+    const secondary = Math.pow(Math.max(0, 1 - Math.abs(bp - 0.24) * 5.2), 2.0) * 0.55;
+    const pulse = Math.min(1, primary + secondary);
+
+    const severity = 1 - Math.max(0, Math.min(1, hpRatio / 0.25));
+    const edgeAlpha = Math.min(0.28, 0.08 + severity * 0.06 + pulse * 0.14);
+
+    ctx.save();
+    const grad = ctx.createRadialGradient(
+      INTERNAL_WIDTH / 2,
+      INTERNAL_HEIGHT / 2,
+      INTERNAL_HEIGHT * 0.34,
+      INTERNAL_WIDTH / 2,
+      INTERNAL_HEIGHT / 2,
+      INTERNAL_WIDTH * 0.62
+    );
+    grad.addColorStop(0, 'rgba(210, 16, 48, 0)');
+    grad.addColorStop(0.55, `rgba(210, 16, 48, ${(edgeAlpha * 0.22).toFixed(3)})`);
+    grad.addColorStop(1, `rgba(185, 10, 38, ${edgeAlpha.toFixed(3)})`);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, INTERNAL_WIDTH, INTERNAL_HEIGHT);
     ctx.restore();
   }
 

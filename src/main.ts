@@ -27,6 +27,7 @@ import { GameHUD } from './ui/GameHUD';
 import { HelpModal } from './ui/HelpModal';
 import { PauseModal } from './ui/PauseModal';
 import { SongSelector, type SongSelectorTab } from './ui/SongSelector';
+import { SoundTestModal } from './ui/SoundTestModal';
 import { SummaryModal, type TourProgress } from './ui/SummaryModal';
 import { TitleScreen } from './ui/TitleScreen';
 import { UpgradeModal } from './ui/UpgradeModal';
@@ -207,6 +208,36 @@ function openSettings(): void {
   );
 }
 
+function openSoundTest(): void {
+  const s = settings();
+  openModal(
+    new SoundTestModal(
+      {
+        onClose: closeModal,
+        onPlayGenre: (genreId, bpm) => {
+          const g = getGenre(genreId);
+          void startRun({
+            id: `synth-soundtest-${genreId}-${bpm}-${Date.now().toString(36)}`,
+            title: `${g.name} Sound Test`,
+            artist: 'PS1 Synth',
+            source: 'synth',
+            bpm,
+            beatOffsetMs: 0,
+            durationSec: 180,
+            parentGenre: genreId,
+            subgenres: [],
+          });
+        },
+      },
+      {
+        master: s.masterVolume,
+        music: s.musicVolume,
+        sfx: s.sfxVolume,
+      },
+    ),
+  );
+}
+
 function openCalibration(): void {
   const current = save.getData().settings.globalBeatOffsetMs ?? 0;
   openModal(
@@ -268,6 +299,7 @@ function showTitle(): void {
       onPlay: (tab) => showSelector(tab),
       onQuickJam: () => quickJam(),
       onSurpriseMe: () => surpriseMe(),
+      onOpenSoundTest: openSoundTest,
       onCodex: () => openModal(new CodexModal(save.getData(), closeModal)),
       onSettings: openSettings,
       onOpenCalibration: openCalibration,

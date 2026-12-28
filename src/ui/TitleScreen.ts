@@ -56,6 +56,8 @@ export interface TitleScreenHandlers {
   onTour?(tourId: string): void;
   /** Roll a random genre/subgenres/DJ class run (optional for backward compatibility). */
   onSurpriseMe?(): void;
+  /** Opens the PS1 Sound Test boombox modal (optional for backward compatibility). */
+  onOpenSoundTest?(): void;
 }
 
 /** Phase F game-mode data shown on the title screen. */
@@ -150,6 +152,9 @@ export class TitleScreen {
       button(['⚡ Quick Synth Jam'], () => handlers.onQuickJam(), 'ps1-btn--go ps1-btn--block'),
       handlers.onSurpriseMe
         ? button(['🎲 SURPRISE ME! ', kbd('S')], () => handlers.onSurpriseMe?.(), 'ps1-btn--surprise ps1-btn--block')
+        : null,
+      handlers.onOpenSoundTest
+        ? button(['🔊 SOUND TEST ', kbd('J')], () => handlers.onOpenSoundTest?.(), 'ps1-btn--soundtest ps1-btn--block')
         : null,
       handlers.onShop ? button(['💾 Beat Shop & Classes'], () => handlers.onShop?.(), 'ps1-btn--shop ps1-btn--block') : null,
       handlers.onOpenCalibration
@@ -465,6 +470,10 @@ export class TitleScreen {
     const key = e.key.toLowerCase();
     if (key === 's' && !e.metaKey && !e.ctrlKey && !e.altKey && this.handlers.onSurpriseMe) {
       this.handlers.onSurpriseMe();
+      return true;
+    }
+    if (key === 'j' && !e.metaKey && !e.ctrlKey && !e.altKey && this.handlers.onOpenSoundTest) {
+      this.handlers.onOpenSoundTest();
       return true;
     }
     if (key === 'd' && this.handlers.onDaily && this.modes.daily) {

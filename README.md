@@ -18,6 +18,7 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
   - **Surprise Me! (`S`)**: Instant 100-genre / 120-subgenre / 12-class randomizer.
   - **Shareable Run Challenge Links**: Copy your exact run seed, genre, subgenres, DJ class, and mutators from the Summary screen (`🔗 COPY CHALLENGE LINK`) and challenge friends with one-click **ACCEPT CHALLENGE!** on load.
   - **Memory-Card Save Backup**: Export & Import `.json` saves (`break-beat-slay-memcard.json`) directly from Pause / Settings.
+  - **PS1 Sound Test / Boombox (`J`)**: Preview all **100 Web Audio genre synth loops** live with BPM slider, Phase Layering pills (`INTRO→VERSE→CHORUS→BOSS→FEVER!`), 32-bar real-time FFT visualizer, and one-click **SLAY TO THIS BEAT** launch!
 - **12 Playable DJ Classes with Distinct Pixel-Art Sprites**:
   - `Vinyl Knight`, `Bass Crusher`, `Tempo Assassin`, `Synth Mage`, `Scratch Necro`, `808 Bomber`, `Turntable Monk`, `Cyber Shredder`, `Dub Alchemist`, `Clockwork Maestro`, `Pixel Paladin`, and `Neon Ronin` — unique armor/visor colorways & weapon silhouettes (`blade`, `hammer`, `daggers`, `laser`, `orbital`, `bomb`) including matching dash/combo afterimages!
 - **80 Vinyl/Memory-Card Upgrades & 28 Overclocked Relic Synergies**:
@@ -30,7 +31,7 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
   - The Title Screen features a live **480×270 pixelated Attract-Mode Canvas** cycling through 16 genres with scrolling floor patterns, spotlights, equalizer bars, and parading 2-frame pixel creatures (paused automatically during gameplay).
   - Built-in **8-Tap Audio/Visual Beat Calibration Wizard** plays a 120 BPM metronome click synced to a converging diamond reticle to auto-compute and persist your `globalBeatOffsetMs`.
 - **GOTY Pixel-Art Eye Candy & Interactive Arena**:
-  - Fixed `480×270` internal pixel-art canvas with a **PS1 Parallax Void & Distant Skyline Horizon**, **chunky beveled LED Arena Rim Walls**, **real-time Web Audio FFT spectrum equalizer**, **PS1 BOSS WARNING** caution-tape banners, **Boss HP phase notches (50%/25%) & crackling Enrage Lightning Arcs (<=35% HP)**, **Boss Shatter Radiant Halo**, **PS1 Victory Confetti Shower**, **OVERCLOCK SYNERGY** ribbon banners, **Arcade Combo Callouts**, **true glowing laser beams**, sweeping stage spotlight cones, genre-themed corner props, additive glow pools, afterimages, squash-and-stretch, dust motes & pixel notes, chromatic/speed-line bursts, fading floor decals, and toggleable CRT scanlines.
+  - Fixed `480×270` internal pixel-art canvas with a **PS1 Parallax Void & Distant Skyline Horizon**, **chunky beveled LED Arena Rim Walls**, **real-time Web Audio FFT spectrum equalizer**, **Clutch Low-HP Heartbeat Vignette**, **Aim Reticle Beat Pulse** (gold cross-ticks on `PERFECT`), **PS1 BOSS WARNING** caution-tape banners, **Boss HP phase notches (50%/25%) & crackling Enrage Lightning Arcs (<=35% HP)**, **Boss Shatter Radiant Halo**, **PS1 Victory Confetti Shower**, **OVERCLOCK SYNERGY** ribbon banners, **Arcade Combo Callouts**, **true glowing laser beams**, sweeping stage spotlight cones, genre-themed corner props, additive glow pools, afterimages, squash-and-stretch, dust motes & pixel notes, chromatic/speed-line bursts, fading floor decals, and toggleable CRT scanlines.
   - **Build & Synergy Inspector Drawer (`Tab`)**: View active Relics, Overclocked Synergies, and **"1 RELIC AWAY!"** near-miss synergy hints mid-run.
   - **Destructible Vinyl Crates & Boomboxes**, **Risk/Reward Beat Shrines**, and **Spinning PS1 Memory-Card Boss Chests**.
 - **YouTube Music, 212-Track Curated Jukebox & Local Audio**:
@@ -49,6 +50,7 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 | `D` (Title) | Launch Today's Daily Challenge |
 | `A` (Title) | Open Album Tour Picker |
 | `S` (Title) | Surprise Me! (Random Run) |
+| `J` (Title) | Open PS1 Sound Test / Boombox |
 | `T` | Tap BPM |
 | `[` / `]` | Nudge Beat Offset (-/+ 10ms) |
 | `1` / `2` / `3` | Pick Level-Up Relic |
@@ -64,6 +66,6 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm test         # Vitest suite (67 tests across 12 suites)
+npm test         # Vitest suite (69 tests across 13 suites)
 npm run build    # Zero-warning code-split production build (5 lean chunks)
 ```
