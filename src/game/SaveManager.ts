@@ -54,6 +54,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   sfxVolume: 0.8,
   musicVolume: 0.7,
   globalBeatOffsetMs: 0,
+  autoAdvancePlaylist: true,
 };
 
 export function createDefaultSave(): ResolvedSaveData {
@@ -129,6 +130,7 @@ function sanitizeSettings(v: unknown): GameSettings {
   const s = (v && typeof v === 'object' ? v : {}) as Partial<Record<keyof GameSettings, unknown>>;
   const d = DEFAULT_SETTINGS;
   const rawOffset = Math.round(num(s.globalBeatOffsetMs, d.globalBeatOffsetMs ?? 0, -250, 250));
+  const rawApiKey = typeof s.youtubeApiKey === 'string' ? s.youtubeApiKey.trim().slice(0, 128) : '';
   return {
     crtScanlines: bool(s.crtScanlines, d.crtScanlines),
     screenShake: bool(s.screenShake, d.screenShake),
@@ -138,6 +140,8 @@ function sanitizeSettings(v: unknown): GameSettings {
     sfxVolume: num(s.sfxVolume, d.sfxVolume, 0, 1),
     musicVolume: num(s.musicVolume, d.musicVolume, 0, 1),
     globalBeatOffsetMs: rawOffset === 0 ? 0 : rawOffset,
+    ...(rawApiKey ? { youtubeApiKey: rawApiKey } : {}),
+    autoAdvancePlaylist: bool(s.autoAdvancePlaylist, d.autoAdvancePlaylist ?? true),
   };
 }
 

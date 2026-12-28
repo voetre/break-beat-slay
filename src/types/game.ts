@@ -642,6 +642,25 @@ export interface GameSettings {
   sfxVolume: number;
   musicVolume: number;
   globalBeatOffsetMs?: number;
+  youtubeApiKey?: string;
+  autoAdvancePlaylist?: boolean;
+}
+
+/** Build state carried over between consecutive tracks in a playlist run. */
+export interface RunCarryOver {
+  level: number;
+  xp: number;
+  xpToNext: number;
+  hp: number;
+  maxHp: number;
+  activeUpgrades: Record<string, number>;
+  score: number;
+  kills: number;
+  maxCombo: number;
+  parries: number;
+  rerollsLeft: number;
+  banishesLeft: number;
+  banishedUpgrades: string[];
 }
 
 export interface GameStateSnapshot {
