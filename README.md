@@ -7,7 +7,7 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 ## Century Edition Highlights
 
 - **100 Parent Genres & 1,200 Unique Creatures** (`800 base enemies + 400 bosses`):
-  - Spanning electronic, rock, metal, hip-hop, pop, R&B, jazz, blues, classical, funk, reggae, punk, folk, world, Japanese, Latin, African, retro VGM, and experimental music — **8 unique base enemies + 4 unique bosses per genre** across **32 procedural PS1 pixel-art silhouettes** (including `sphinx`, `hydra`, `vampire`, `reaper`, `gargoyle`, `scarecrow`, `valkyrie`, `ufo`) and **16 beat-reactive floor patterns** (including `prism`, `cyber_hex`, `bamboo`, `vinyl_ring`).
+  - Spanning electronic, rock, metal, hip-hop, pop, R&B, jazz, blues, classical, funk, reggae, punk, folk, world, Japanese, Latin, African, retro VGM, and experimental music — **8 unique base enemies + 4 unique bosses per genre** across **40 procedural PS1 pixel-art silhouettes** (including `minotaur`, `cerberus`, `djinn`, `anubis`, `cyclops`, `chimera`, `mantis`, `beetle`, `sphinx`, `hydra`, `vampire`, `reaper`, `gargoyle`, `scarecrow`, `valkyrie`, `ufo`) and **16 beat-reactive floor patterns** (`prism`, `cyber_hex`, `bamboo`, `vinyl_ring`, etc.).
 - **120 Subgenre Modifiers** (36 distinct runtime combat behaviors):
   - Stack up to 3 modifiers per run (from **Acid** corrosive puddles, **Dubstep** wobble rings, **Gabber** stomps, **Breakcore** teleports, **Vaporwave** hazy drifts, **Cyberpunk** glowing core lasers, **Eurobeat** flame drifts, and **Taiko** shockwaves to **Melodic Techno**, **Future Funk**, **Hard Bop**, **Cool Jazz**, **Thrash Punk**, **Skate Punk**, **Power Pop**, **Art Pop**, **Trap Metal**, **Boom Trap**, **Desert Blues**, **Neofolk**, and 100 more!).
 - **Dynamic Phase Synth Layering (100 Unique Loops)**:
@@ -21,8 +21,11 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
   - *Hades / Vampire Survivors / Balatro* style evolutions highlighted on upgrade cards, announced with a **⚡ OVERCLOCK SYNERGY! ⚡** PS1 ribbon splash banner, plus **Relic Rerolls (`R`)**.
 - **Style Rank (`D → SSS`), Arcade Combo Callouts & FEVER OVERDRIVE**:
   - On-beat streaks trigger arcade stamp callouts (`25/50/100/150/200/300 HIT!`) and ignite Fever Overdrive: faster attacks, 2× score & XP, golden aura, corner vignette pulse, and radial speed lines.
-- **Beat Shop, 6 Remix Mutators & 36 PS1 Trophies**:
-  - Earn **Beat Credits (¢)** to buy 8 permanent upgrades and unlock classes. Toggle Remix Mutators (*Double-Time*, *Glass Cannon*, *Boss Rush*, *Chaos Mods*, *Iron Beat*, *Encore Horde*) for score & credit multipliers. **36 PS1 Memory-Card Trophies** spanning Century milestones, bestiary discovery, combo mastery, and SSS clears.
+- **Beat Shop, 12 Remix Mutators & 36 PS1 Trophies**:
+  - Earn **Beat Credits (¢)** to buy 8 permanent upgrades and unlock classes. Toggle **12 Remix Mutators** (*Double-Time*, *Glass Cannon*, *Boss Rush*, *Chaos Mods*, *Iron Beat*, *Encore Horde*, *Turbo Bosses*, *Hyper Groove*, *Vampiric Arena*, *No Dash*, *Lucky Crates*, *Bullet Storm*) for score & credit multipliers. **36 PS1 Memory-Card Trophies** spanning Century milestones, bestiary discovery, combo mastery, and SSS clears.
+- **Live PS1 Attract-Mode Title & Audio Calibration Wizard**:
+  - The Title Screen features a live **480×270 pixelated Attract-Mode Canvas** cycling through 16 genres with scrolling floor patterns, spotlights, equalizer bars, and parading 2-frame pixel creatures (paused automatically during gameplay).
+  - Built-in **8-Tap Audio/Visual Beat Calibration Wizard** plays a 120 BPM metronome click synced to a converging diamond reticle to auto-compute and persist your `globalBeatOffsetMs`.
 - **GOTY Pixel-Art Eye Candy & Interactive Arena**:
   - Fixed `480×270` internal pixel-art canvas with a **PS1 Parallax Void & Distant Skyline Horizon**, **chunky beveled LED Arena Rim Walls**, **PS1 BOSS WARNING** caution-tape banners, **Boss HP phase notches (50%/25%) & crackling Enrage Lightning Arcs (<=35% HP)**, **OVERCLOCK SYNERGY** ribbon banners, **Arcade Combo Callouts**, **true glowing laser beams**, sweeping stage spotlight cones, genre-themed corner props, additive glow pools, perimeter beat equalizer, afterimages, squash-and-stretch, dust motes & pixel notes, chromatic/speed-line bursts, fading floor decals, and toggleable CRT scanlines.
   - **Build & Synergy Inspector Drawer (`Tab`)**: View active Relics, Overclocked Synergies, and **"1 RELIC AWAY!"** near-miss synergy hints mid-run.
@@ -56,6 +59,6 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm test         # Vitest suite (56 tests across 9 suites)
+npm test         # Vitest suite (60 tests across 10 suites)
 npm run build    # Zero-warning code-split production build (5 lean chunks)
 ```
