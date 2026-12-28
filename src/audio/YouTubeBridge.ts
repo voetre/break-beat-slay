@@ -393,32 +393,35 @@ export function cleanSongTitle(title: string): string {
     .trim();
 }
 
-/** The 12 Phase F parent genres; merged so this file compiles before and after `ParentGenreId` grows. */
-type PhaseFGenreId =
-  | 'soul'
-  | 'gospel'
-  | 'opera'
-  | 'swing'
-  | 'surf'
-  | 'emo'
-  | 'shoegaze'
-  | 'vaporwave'
-  | 'hyperpop'
-  | 'hardcore'
-  | 'flamenco'
-  | 'enka';
-
 /**
  * Ordered most-specific → most-generic: the first match wins, so e.g. "K-Pop" hits kpop before
  * pop, "Dubstep" hits dubstep before reggae's "dub", "Prog-Rock" hits prog before rock,
  * "Vaporwave" before synthwave, "Enka" before jpop, "Flamenco" before latin, "Gospel"/"Soul"
- * before rnb, "Big Band" before jazz, "Opera" before classical, "Happy Hardcore" before techno.
- * Covers all 48 ParentGenreIds and the common iTunes primaryGenreName values.
+ * before rnb, "Big Band" before jazz, "Opera" before classical, "Happy Hardcore" before techno,
+ * "Nu Metal" before metal/hiphop, "Phonk" before trap before hiphop, "Post-Punk" before goth/punk,
+ * "UK Garage" before house, "Soundtrack" before classical, "Tango" before latin.
+ * Covers all 60 ParentGenreIds and the common iTunes primaryGenreName values.
  */
-const GENRE_KEYWORDS: Array<[ParentGenreId | PhaseFGenreId, RegExp]> = [
+const GENRE_KEYWORDS: Array<[ParentGenreId, RegExp]> = [
   // iTunes umbrella categories that would otherwise be stolen by a narrower keyword.
   ['rnb', /^r&b\s*\/\s*soul$/i],
   ['gospel', /^christian(?: & gospel)?$/i],
+  // ---- Phase G (most specific first)
+  ['hardstyle', /hard ?style|rawstyle|jumpstyle|euphoric hard|hard ?dance|hardbass/i],
+  ['numetal', /nu[\s-]?metal|rap[\s-]?(?:metal|rock|core)|funk[\s-]?metal|alt(?:ernative)?[\s-]?metal/i],
+  ['phonk', /phonk|memphis rap|drift ?phonk|cowbell/i],
+  ['trap', /\btrap\b|\bdrill\b|\brage\b|\bplugg\b|808/i],
+  ['postpunk', /post[\s-]?punk|no[\s-]?wave|dance[\s-]?punk|gothic rock/i],
+  [
+    'psychedelic',
+    /psychedel(?:ic|ia)(?!\s*trance)|psych[\s-]?(?:rock|pop|folk)|\bpsych\b|acid rock|raga rock|kraut ?rock|space rock/i,
+  ],
+  ['tango', /tango|milonga|bandone[oó]n|tanguer[oa]/i],
+  ['polka', /polka|oom[\s-]?pah|volksmusik|oktoberfest|bavarian|\bl[aä]ndler\b/i],
+  ['dungeon', /dungeon ?synth|medieval|winter ?synth|dark fantasy|harpsichord|bardcore|tavern/i],
+  ['soundtrack', /soundtrack|\bost\b|original score|film score|\bscore\b|cinematic|trailer music|epic music|\bjrpg\b/i],
+  ['garage', /uk garage|2[\s-]?step|speed garage|future garage|\bbassline\b|\bgarage\b(?!\s*(?:rock|punk))/i],
+  ['breakbeat', /break ?beat(?!\s*hardcore)|big beat|nu[\s-]?skool breaks|\bbreaks\b|florida breaks|acid breaks/i],
   // ---- Phase F (most specific first)
   ['vaporwave', /vapou?r ?wave|mallsoft|future ?funk|slushwave|eccojam|signalwave/i],
   ['hyperpop', /hyper ?pop|\bpc ?music\b|bubblegum bass|digicore|glitchcore|nightcore|scenecore/i],
@@ -443,7 +446,7 @@ const GENRE_KEYWORDS: Array<[ParentGenreId | PhaseFGenreId, RegExp]> = [
   ['dubstep', /dubstep|brostep|riddim|bass music|tearout/i],
   ['trance', /trance|psy[\s-]?trance|\bgoa\b/i],
   ['techno', /techno|\bminimal\b|schranz/i],
-  ['house', /\bhouse\b|uk garage|\bgarage\b(?! rock)|french touch/i],
+  ['house', /\bhouse\b|french touch/i],
   ['disco', /disco|hi-?nrg|eurobeat|italo/i],
   ['industrial', /industrial|\bebm\b|aggrotech|electro-?industrial|noise rock/i],
   ['goth', /goth|darkwave|dark wave|deathrock|post-?punk|coldwave|cold wave/i],
@@ -451,7 +454,7 @@ const GENRE_KEYWORDS: Array<[ParentGenreId | PhaseFGenreId, RegExp]> = [
   ['jpop', /j-?pop|j-?rock|anime|city ?pop|vocaloid|japanese|idol/i],
   ['afrobeat', /afro ?beats?|afro-?pop|afro ?fusion|amapiano|highlife|afro/i],
   ['bossa', /bossa|samba|\bmpb\b|brazil|lounge|easy listening/i],
-  ['latin', /latin|reggaet[oó]n|dembow|salsa|bachata|cumbia|merengue|tropical|mexican|mariachi|tango|urbano/i],
+  ['latin', /latin|reggaet[oó]n|dembow|salsa|bachata|cumbia|merengue|tropical|mexican|mariachi|urbano/i],
   ['ska', /\bska\b|rocksteady|two[\s-]?tone/i],
   ['reggae', /reggae|\bdub\b|dancehall|roots/i],
   ['celtic', /celtic|irish|scottish|gaelic|\bjig\b|\breel\b|bagpipe/i],
@@ -466,8 +469,8 @@ const GENRE_KEYWORDS: Array<[ParentGenreId | PhaseFGenreId, RegExp]> = [
   ['jazz', /jazz|bebop|fusion/i],
   ['country', /country|bluegrass|americana|honky[\s-]?tonk|western|outlaw/i],
   ['folk', /folk|singer|songwriter|acoustic/i],
-  ['classical', /classical|orchestra|baroque|soundtrack|score|piano|symphon|chamber/i],
-  ['electronic', /electro|dance|edm|\bidm\b|breakbeat|hardstyle|big beat|synth/i],
+  ['classical', /classical|orchestra|baroque|piano|symphon|chamber/i],
+  ['electronic', /electro|dance|edm|\bidm\b|synth/i],
   ['ambient', /ambient|new age|chill|downtempo|meditation|drone|relax/i],
   ['world', /^world$|world ?music|worldbeat|taiko|gamelan|sitar|bollywood|bhangra|indian|arabic|middle east|klezmer|balkan|african|asian/i],
   ['rock', /rock|indie|alternative/i],
@@ -478,7 +481,7 @@ const GENRE_KEYWORDS: Array<[ParentGenreId | PhaseFGenreId, RegExp]> = [
 export function mapGenreNameToParent(name: string | undefined | null): ParentGenreId | null {
   if (!name) return null;
   for (const [id, re] of GENRE_KEYWORDS) {
-    if (re.test(name)) return id as ParentGenreId;
+    if (re.test(name)) return id;
   }
   return null;
 }

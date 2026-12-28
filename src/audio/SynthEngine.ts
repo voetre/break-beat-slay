@@ -4,7 +4,7 @@ import type { BeatClock } from './BeatClock';
 /**
  * Procedural PS1-flavoured synthesizer.
  *
- * - 48 genre patterns (drums / perc / bass / lead / chord stabs / pads) scheduled on a 16th-note
+ * - 60 genre patterns (drums / perc / bass / lead / chord stabs / pads) scheduled on a 16th-note
  *   grid from the BeatClock. Bars may be 16 steps (4/4), 12 (6/8 jig) or 14 (7/8 prog).
  * - Dynamic phase layering (`setIntensity(phase, fever)`): intro → verse → chorus → boss → fever sparkle.
  * - Retro SFX for game events.
@@ -105,21 +105,6 @@ export interface GenrePattern {
   padDetune?: number;
 }
 
-/** The 12 Phase F parent genres. Union-merged so this file compiles before and after `ParentGenreId` grows. */
-type PhaseFGenreId =
-  | 'soul'
-  | 'gospel'
-  | 'opera'
-  | 'swing'
-  | 'surf'
-  | 'emo'
-  | 'shoegaze'
-  | 'vaporwave'
-  | 'hyperpop'
-  | 'hardcore'
-  | 'flamenco'
-  | 'enka';
-type AudioGenreId = ParentGenreId | PhaseFGenreId;
 
 const MINOR = [0, 2, 3, 5, 7, 8, 10];
 const MAJOR = [0, 2, 4, 5, 7, 9, 11];
@@ -139,7 +124,7 @@ const YONANUKI_MINOR = [0, 2, 3, 7, 8];
 
 const _ = null;
 
-export const GENRE_PATTERNS: Record<AudioGenreId, GenrePattern> = {
+export const GENRE_PATTERNS: Record<ParentGenreId, GenrePattern> = {
   electronic: {
     kick: 'x...x...x...x...',
     snare: '....x.......x...',
@@ -1339,6 +1324,353 @@ export const GENRE_PATTERNS: Record<AudioGenreId, GenrePattern> = {
     leadDetune: 0,
     leadBend: -2,
   },
+
+  // ---------------------------------------------------------------- Phase G (12 more → 60)
+
+  /** Psychedelic: tabla-ish conga shuffle, drone sitar lead with meend scoops, phased organ pad (tremolo + detune). */
+  psychedelic: {
+    kick: 'x.....x...x.....',
+    snare: '....x.......x...',
+    hat: 'x.x.x.x.x.x.x.x.',
+    perc: '..o..o....o..o.o',
+    percVoice: 'conga',
+    bass: [0, _, _, 0, _, _, 7, _, 0, _, _, 0, 10, _, 7, _],
+    lead: [7, _, 8, 7, 6, _, 4, _, 5, _, 4, 3, 4, _, _, _, 4, 5, 6, 7, 8, _, 7, _, 6, _, 5, _, 4, _, _, _],
+    bassWave: 'triangle',
+    leadWave: 'sawtooth',
+    root: 38,
+    chords: [0, 0, 10, 5],
+    scale: MIXO,
+    bassCutoff: 650,
+    leadCutoff: 2200,
+    swing: 0,
+    swing8: 0.12,
+    leadOctave: 1,
+    leadLevel: 0.55,
+    pad: true,
+    padWave: 'sawtooth',
+    padLevel: 0.03,
+    padAttack: 0.6,
+    padCutoff: 1100,
+    padDetune: 16,
+    tremolo: 0.5,
+    tremoloDepth: 0.45,
+    bassDur: 1.8,
+    leadDur: 1.8,
+    leadDetune: 3,
+    leadBend: -1,
+  },
+  /** Post-punk: motorik four-on-the-floor, crisp rim + snare backbeat, high melodic chorus bass, chorused square guitar. */
+  postpunk: {
+    kick: 'x...x...x...x...',
+    snare: '....x.......x...',
+    hat: 'x.x.x.x.x.x.x.x.',
+    perc: '..o...o...o...o.',
+    percVoice: 'rim',
+    bass: [12, _, 12, _, 10, _, 7, _, 12, _, 12, _, 15, _, 14, _],
+    lead: [4, _, _, _, 2, _, _, _, 3, _, 2, _, 0, _, _, _, 4, _, _, 5, 6, _, 4, _, 2, _, _, _, _, _, _, _],
+    bassWave: 'sawtooth',
+    leadWave: 'square',
+    root: 28,
+    chords: [0, 8, 3, 10],
+    scale: MINOR,
+    bassCutoff: 1400,
+    leadCutoff: 2400,
+    swing: 0,
+    leadOctave: 2,
+    leadLevel: 0.5,
+    pad: false,
+    bassDetune: 12,
+    bassDur: 1.6,
+    leadDur: 3,
+    leadDetune: 14,
+  },
+  /** Nu-metal: drop-D syncopated chug, power-chord stabs, pitch-bent turntable "scratch" blips. */
+  numetal: {
+    kick: 'x..x..x.x.x..x..',
+    snare: '....x.......x...',
+    hat: 'x...x...x...x...',
+    bass: [0, 0, _, 0, _, 0, 0, _, 1, _, 0, 0, _, 3, _, 0],
+    lead: [_, _, _, _, _, _, _, _, _, _, _, _, 7, 7, _, 7, _, _, _, _, _, _, _, _, 7, _, 9, 7, _, _, 7, 6],
+    bassWave: 'sawtooth',
+    leadWave: 'square',
+    root: 26,
+    chords: [0, 0, 3, 1],
+    scale: PHRYGIAN,
+    bassCutoff: 1100,
+    leadCutoff: 3800,
+    swing: 0,
+    leadOctave: 3,
+    leadLevel: 0.4,
+    pad: false,
+    stab: 'x..x..x.x.x..x..',
+    stabWave: 'sawtooth',
+    stabCutoff: 1600,
+    stabLevel: 0.05,
+    stabDur: 0.7,
+    voicing: [0, 7, 12],
+    bassDur: 0.6,
+    leadDur: 0.45,
+    leadDetune: 0,
+    leadBend: -7,
+  },
+  /** Trap: rolling 808 sub with long tails, half-time clap, stuttering hi-hat rolls, dark bell lead. */
+  trap: {
+    kick: 'x......x..x.....',
+    snare: '........x.......',
+    hat: 'x.x.xxx.x.x.xxxx',
+    kickVoice: '808',
+    snareVoice: 'clap',
+    bass: [0, _, _, _, _, _, _, 0, _, _, 0, _, _, _, _, _],
+    lead: [4, _, _, 3, _, _, 4, _, 7, _, _, _, 6, _, 4, _, 4, _, _, 3, _, _, 2, _, 0, _, _, _, _, _, _, _],
+    bassWave: 'sine',
+    leadWave: 'triangle',
+    root: 30,
+    chords: [0, 0, 8, 7],
+    scale: HARMONIC_MINOR,
+    bassCutoff: 300,
+    leadCutoff: 3200,
+    swing: 0,
+    leadOctave: 3,
+    leadLevel: 0.55,
+    pad: true,
+    padWave: 'triangle',
+    padLevel: 0.025,
+    padAttack: 0.4,
+    padCutoff: 900,
+    bassDur: 6,
+    leadDur: 1.2,
+    leadDetune: 0,
+  },
+  /** Phonk: Memphis cowbell melody, distorted square 808 boom, clap backbeat, lightly swung hats. */
+  phonk: {
+    kick: 'x.....x...x.....',
+    snare: '....x.......x...',
+    hat: 'x.xxx.x.x.xxx.x.',
+    kickVoice: '808',
+    snareVoice: 'clap',
+    perc: 'x..x..x...x.x...',
+    percVoice: 'cowbell',
+    bass: [0, _, _, _, _, _, 0, _, _, _, 1, _, _, _, _, _],
+    lead: [7, _, _, 7, _, _, 8, _, _, _, 7, _, 5, _, 4, _, 7, _, _, 7, _, _, 8, _, 10, _, 8, _, 7, _, _, _],
+    bassWave: 'square',
+    leadWave: 'square',
+    root: 32,
+    chords: [0, 0, 1, 0],
+    scale: PHRYGIAN,
+    bassCutoff: 520,
+    leadCutoff: 3400,
+    swing: 0.1,
+    leadOctave: 2,
+    leadLevel: 0.5,
+    pad: false,
+    bassDur: 3,
+    leadDur: 0.7,
+    leadDetune: 9,
+  },
+  /** Breakbeat: chopped funk break with ghost snares, resonant acid squelch bass, short square stabs. */
+  breakbeat: {
+    kick: 'x.x.......x..x..',
+    snare: '....x..o.o..x..o',
+    hat: 'x.x.x.xOx.x.x.x.',
+    bass: [0, _, 12, 0, _, _, 15, _, 0, 12, _, 0, _, 10, _, 12],
+    lead: [_, _, _, _, 4, _, _, _, _, _, _, _, 3, _, 2, _, _, _, _, _, 4, _, 6, _, _, _, 7, _, 4, _, _, _],
+    bassWave: 'sawtooth',
+    leadWave: 'square',
+    root: 36,
+    chords: [0, 0, 5, 3],
+    scale: MINOR,
+    bassCutoff: 2200,
+    leadCutoff: 2600,
+    swing: 0.06,
+    leadOctave: 2,
+    leadLevel: 0.5,
+    pad: false,
+    stab: 'x.....x.........',
+    stabWave: 'square',
+    stabCutoff: 2800,
+    stabLevel: 0.05,
+    stabDur: 0.6,
+    bassDur: 0.5,
+    leadDur: 1,
+  },
+  /** UK garage: 2-step skippy kick/rim, shuffled shaker, warping detuned organ bass, 7th-chord organ stabs. */
+  garage: {
+    kick: 'x.........x..x..',
+    snare: '....x.......x...',
+    hat: '..x...O...x.x.O.',
+    snareVoice: 'rim',
+    perc: 'o.o.o.o.o.o.o.o.',
+    percVoice: 'shaker',
+    bass: [0, _, _, 0, _, _, _, _, _, _, 12, _, 0, _, _, _],
+    lead: [4, _, _, 6, _, _, 4, _, _, _, 2, _, _, _, _, _, 4, _, _, 6, _, _, 7, _, _, 6, 4, _, _, _, _, _],
+    bassWave: 'square',
+    leadWave: 'triangle',
+    root: 38,
+    chords: [0, 5, 3, 10],
+    scale: DORIAN,
+    bassCutoff: 600,
+    leadCutoff: 2600,
+    swing: 0.3,
+    leadOctave: 2,
+    leadLevel: 0.55,
+    pad: false,
+    stab: '...x......x.....',
+    stabWave: 'square',
+    stabCutoff: 1800,
+    stabLevel: 0.045,
+    stabDur: 1.2,
+    chordSize: 4,
+    bassDetune: 20,
+    wobble: 0.5,
+    bassDur: 2.5,
+    leadDur: 1.4,
+  },
+  /** Hardstyle: distorted gabber kick with pitched "reverse bass" tail on the off-16ths, euphoric supersaw lead. */
+  hardstyle: {
+    kick: 'x...x...x...x...',
+    snare: '....x.......x...',
+    hat: '..O...O...O...O.',
+    kickVoice: 'gabber',
+    snareVoice: 'clap',
+    bass: [_, 0, 0, 0, _, 0, 0, 0, _, 0, 0, 0, _, 0, 0, 12],
+    lead: [4, _, 4, _, 3, _, 2, _, 4, _, _, _, 7, _, 6, _, 4, _, 4, _, 5, _, 6, _, 7, _, _, _, 9, _, 7, _],
+    bassWave: 'sawtooth',
+    leadWave: 'sawtooth',
+    root: 37,
+    chords: [0, 8, 3, 10],
+    scale: MINOR,
+    bassCutoff: 900,
+    leadCutoff: 4200,
+    swing: 0,
+    leadOctave: 2,
+    leadLevel: 0.42,
+    pad: true,
+    padWave: 'sawtooth',
+    padLevel: 0.028,
+    padAttack: 0.2,
+    padCutoff: 2400,
+    padDetune: 18,
+    bassDetune: 10,
+    bassDur: 0.9,
+    leadDur: 1.8,
+    leadDetune: 22,
+    leadOctaveDouble: true,
+  },
+  /** Dungeon synth: harpsichord arpeggios (4' octave stop), distant taiko/tom, low medieval cavern pad, harmonic minor. */
+  dungeon: {
+    kick: 'x.......x.......',
+    snare: '',
+    hat: '',
+    kickVoice: 'taiko',
+    perc: '......o.......o.',
+    percVoice: 'tom',
+    bass: [0, _, _, _, _, _, _, _, 7, _, _, _, _, _, _, _],
+    lead: [0, 2, 4, 7, 4, 2, 0, 2, 4, 6, 4, 2, 1, _, _, _, 0, 2, 4, 7, 9, 7, 4, 2, 6, 4, 3, 1, 0, _, _, _],
+    bassWave: 'triangle',
+    leadWave: 'sawtooth',
+    root: 33,
+    chords: [0, 5, 7, 0],
+    scale: HARMONIC_MINOR,
+    bassCutoff: 380,
+    leadCutoff: 3400,
+    swing: 0,
+    leadOctave: 2,
+    leadLevel: 0.45,
+    pad: true,
+    padWave: 'triangle',
+    padLevel: 0.045,
+    padAttack: 0.8,
+    padCutoff: 700,
+    bassDur: 7,
+    leadDur: 0.8,
+    leadDetune: 4,
+    leadOctaveDouble: true,
+  },
+  /** Soundtrack: heroic JRPG brass fanfare, sweeping root/5th string arpeggio, timpani + snare roll, slow string pad. */
+  soundtrack: {
+    kick: 'x.......x...x...',
+    snare: '............x.oo',
+    hat: '',
+    kickVoice: 'taiko',
+    bass: [0, 7, 12, 19, 24, 19, 12, 7, 0, 7, 12, 19, 24, 19, 12, 7],
+    lead: [0, _, _, 0, 4, _, _, _, 4, _, 3, _, 4, _, 7, _, 6, _, _, _, 5, _, 4, _, 3, _, 2, _, 4, _, _, _],
+    bassWave: 'triangle',
+    leadWave: 'sawtooth',
+    root: 36,
+    chords: [0, 9, 5, 7],
+    scale: MAJOR,
+    bassCutoff: 2000,
+    leadCutoff: 1800,
+    swing: 0,
+    leadOctave: 2,
+    leadLevel: 0.6,
+    pad: true,
+    padWave: 'sawtooth',
+    padLevel: 0.03,
+    padAttack: 0.6,
+    padCutoff: 1500,
+    padDetune: 10,
+    bassDur: 0.8,
+    leadDur: 2.6,
+    leadDetune: 8,
+  },
+  /** Tango: habanera bass (dotted-8th / 16th / 8ths), marcato staccato bandoneon chords + reedy lead, clave arrastre. */
+  tango: {
+    kick: 'x.......x.......',
+    snare: '',
+    hat: '',
+    perc: 'x..xx.x.',
+    percVoice: 'clave',
+    bass: [0, _, _, 7, 12, _, 7, _, 0, _, _, 7, 12, _, 7, _],
+    lead: [4, _, 4, 3, 4, _, _, _, 5, _, 4, _, 3, _, _, _, 2, _, 2, 1, 2, _, _, _, 4, _, 3, _, 1, _, 0, _],
+    bassWave: 'triangle',
+    leadWave: 'sawtooth',
+    root: 38,
+    chords: [0, 5, 7, 0],
+    scale: HARMONIC_MINOR,
+    bassCutoff: 700,
+    leadCutoff: 2200,
+    swing: 0,
+    leadOctave: 2,
+    leadLevel: 0.5,
+    pad: false,
+    stab: 'x...x...x...x..o',
+    stabWave: 'square',
+    stabCutoff: 1900,
+    stabLevel: 0.05,
+    stabDur: 0.5,
+    bassDur: 1.2,
+    leadDur: 0.7,
+    leadDetune: 10,
+  },
+  /** Polka: bouncy oom-pah — tuba on the beat, accordion chord "pah" on the off-beat, chirpy reedy accordion lead. */
+  polka: {
+    kick: 'x...x...x...x...',
+    snare: '..o...o...o...o.',
+    hat: '',
+    bass: [0, _, _, _, 7, _, _, _, 0, _, _, _, 7, _, _, _],
+    lead: [0, _, 2, _, 4, _, 4, _, 4, _, 5, 4, 2, _, 0, _, 1, _, 3, _, 5, _, 5, _, 4, _, 3, _, 2, _, _, _],
+    bassWave: 'square',
+    leadWave: 'square',
+    root: 41,
+    chords: [0, 7, 7, 0],
+    scale: MAJOR,
+    bassCutoff: 500,
+    leadCutoff: 2600,
+    swing: 0,
+    leadOctave: 2,
+    leadLevel: 0.5,
+    pad: false,
+    stab: '..x...x...x...x.',
+    stabWave: 'square',
+    stabCutoff: 2400,
+    stabLevel: 0.045,
+    stabDur: 1.2,
+    bassDur: 1.5,
+    leadDur: 1.2,
+    leadDetune: 12,
+  },
 };
 
 function midiToFreq(m: number): number {
@@ -1371,7 +1703,7 @@ export class SynthEngine {
   private sfxBus: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
-  private genre: AudioGenreId = 'electronic';
+  private genre: ParentGenreId = 'electronic';
   private musicEnabled = true;
   private lastScheduledStep = Number.NEGATIVE_INFINITY;
   private intensity = 1;
@@ -1518,7 +1850,7 @@ export class SynthEngine {
   }
 
   getGenre(): ParentGenreId {
-    return this.genre as ParentGenreId;
+    return this.genre;
   }
 
   /** Enable/disable procedural music (disable while a YouTube/local track provides music). */
