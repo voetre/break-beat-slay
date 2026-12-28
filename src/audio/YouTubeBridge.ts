@@ -21,6 +21,12 @@ export interface YTPlayer {
   getPlayerState(): number;
   loadVideoById(videoId: string, startSeconds?: number): void;
   cueVideoById(videoId: string, startSeconds?: number): void;
+  cuePlaylist?(playlist: string | string[], index?: number, startSeconds?: number): void;
+  loadPlaylist?(playlist: string | string[], index?: number, startSeconds?: number): void;
+  getPlaylist?(): string[];
+  getPlaylistIndex?(): number;
+  nextVideo?(): void;
+  getVideoData?(): { video_id?: string; title?: string; author?: string };
   destroy(): void;
 }
 
@@ -147,6 +153,156 @@ export function parseYouTubeId(input: string): string | null {
     if (m) return m[1];
   }
   return null;
+}
+
+const PLAYLIST_ID_RE = /^[A-Za-z0-9_-]{10,64}$/;
+const BARE_PLAYLIST_PREFIX_RE = /^(?:PL|OLAK5uy_|RD|UU|LL|FL)[A-Za-z0-9_-]+$/;
+
+/**
+ * Extracts a YouTube playlist ID from a YouTube / YouTube Music URL or bare playlist ID.
+ * Rejects non-YouTube URLs cleanly.
+ */
+export function parseYouTubePlaylistId(input: string): string | null {
+  const s = input.trim();
+  if (!s) return null;
+
+  // Bare playlist ID check (no URL punctuation)
+  if (!/[:/?&#.]/.test(s)) {
+    if (PLAYLIST_ID_RE.test(s) && BARE_PLAYLIST_PREFIX_RE.test(s)) {
+      return s;
+    }
+    return null;
+  }
+
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`);
+  } catch {
+    return null;
+  }
+
+  const host = url.hostname.toLowerCase();
+  const isYouTubeHost =
+    host === 'youtube.com' ||
+    host.endsWith('.youtube.com') ||
+    host === 'youtu.be' ||
+    host.endsWith('.youtu.be');
+  if (!isYouTubeHost) return null;
+
+  const list = url.searchParams.get('list')?.trim();
+  if (list && PLAYLIST_ID_RE.test(list)) {
+    return list;
+  }
+  return null;
+}
+
+/**
+ * Resolves the video IDs of a YouTube playlist using a temporary hidden IFrame player
+ * (no Data API key required). Cleans up the player and DOM node on finish or timeout.
+ */
+export async function fetchPlaylistVideoIdsViaIframe(
+  playlistId: string,
+  timeoutMs = 12000,
+): Promise<string[]> {
+  if (!isBrowser()) {
+    throw new Error('fetchPlaylistVideoIdsViaIframe requires a browser environment');
+  }
+
+  const YT = await loadYouTubeIframeApi();
+
+  const host = document.createElement('div');
+  host.style.cssText =
+    'position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;opacity:0;pointer-events:none';
+  const target = document.createElement('div');
+  host.appendChild(target);
+  document.body.appendChild(host);
+
+  return new Promise<string[]>((resolve) => {
+    let settled = false;
+    let player: YTPlayer | null = null;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let overallTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const cleanup = (): void => {
+      if (pollTimer !== null) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      if (overallTimer !== null) {
+        clearTimeout(overallTimer);
+        overallTimer = null;
+      }
+      if (player) {
+        try {
+          player.destroy();
+        } catch {
+          /* ignore destroy errors */
+        }
+        player = null;
+      }
+      if (host.parentNode) {
+        host.parentNode.removeChild(host);
+      }
+    };
+
+    const finish = (ids: string[]): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(ids);
+    };
+
+    const startPolling = (): void => {
+      if (pollTimer !== null || settled) return;
+      const pollStart = Date.now();
+      const pollNow = (): boolean => {
+        if (!player) return false;
+        try {
+          const list = player.getPlaylist?.();
+          if (Array.isArray(list) && list.length > 0) {
+            finish(list.filter((id): id is string => typeof id === 'string' && id.length > 0));
+            return true;
+          }
+        } catch {
+          /* ignore transient player read errors */
+        }
+        if (Date.now() - pollStart >= 1500) {
+          finish([]);
+          return true;
+        }
+        return false;
+      };
+
+      if (!pollNow()) {
+        pollTimer = setInterval(pollNow, 100);
+      }
+    };
+
+    overallTimer = setTimeout(() => finish([]), Math.max(500, timeoutMs));
+
+    try {
+      player = new YT.Player(target, {
+        width: 1,
+        height: 1,
+        playerVars: {
+          listType: 'playlist',
+          list: playlistId,
+          autoplay: 0,
+          controls: 0,
+          origin: window.location.origin,
+        },
+        events: {
+          onReady: () => startPolling(),
+          onStateChange: (e) => {
+            if (e.data === YT_STATE.CUED) startPolling();
+          },
+          onError: () => finish([]),
+        },
+      });
+    } catch {
+      finish([]);
+    }
+  });
 }
 
 export interface YouTubeBridgeCallbacks {

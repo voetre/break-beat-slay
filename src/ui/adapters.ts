@@ -19,7 +19,7 @@ import type {
 import { GENRES, GENRE_LIST } from '../data/genres';
 import { SUBGENRES, SUBGENRE_LIST } from '../data/subgenres';
 import { ENEMIES, ENEMIES_BY_GENRE, BOSSES_BY_GENRE } from '../data/enemies';
-import { CURATED_TRACKS, parseYouTubeId, classifySongGenre } from '../data/jukebox';
+import { CURATED_TRACKS, parseYouTubeId, classifySongGenre, autoPickSubgenres } from '../data/jukebox';
 import { getEntitySprite } from '../graphics/PixelArtEngine';
 import { Renderer, INTERNAL_HEIGHT, INTERNAL_WIDTH, type RenderWorld as DrawWorld } from '../graphics/Renderer';
 import { BeatClock } from '../audio/BeatClock';
@@ -28,7 +28,7 @@ import { YouTubeBridge, fetchYouTubeMetadata, analyzeLocalAudioBpm } from '../au
 import { GameEngine, type GameEngineOptions } from '../game/GameEngine';
 import type { SaveManager } from '../game/SaveManager';
 
-export { analyzeLocalAudioBpm };
+export { analyzeLocalAudioBpm, autoPickSubgenres };
 
 /* -------------------------------------------------------------------------- */
 /* Data                                                                        */
@@ -175,6 +175,8 @@ export class MusicDeck {
   private startToken = 0;
   /** Fired when YouTube / local playback fails and the synth takes over. */
   onFallback: ((reason: string) => void) | null = null;
+  /** Fired when a YouTube track finishes naturally and the synth encore takes over. */
+  onYouTubeEnded: (() => void) | null = null;
 
   constructor(private readonly ytHostId: string) {}
 
@@ -201,7 +203,11 @@ export class MusicDeck {
       this.synth.setMusicEnabled(false);
       const yt: YouTubeBridge = new YouTubeBridge({
         // When the video ends, keep the beat going on the synth so the run can finish.
-        onEnded: () => this.yt === yt && this.fallbackToSynth(null),
+        onEnded: () => {
+          if (this.yt !== yt) return;
+          this.fallbackToSynth(null);
+          this.onYouTubeEnded?.();
+        },
         onError: (_code, msg) => this.yt === yt && this.fallbackToSynth(msg),
       });
       this.yt = yt;
@@ -348,8 +354,8 @@ export class GameView {
     track: SongTrack,
     settings: GameSettings,
     deck: MusicDeck,
-    /** DJ Class / Remix Mutators / Meta-Shop levels for this run. */
-    loadout: Pick<GameEngineOptions, 'characterId' | 'mutators' | 'metaLevels'> = {},
+    /** DJ Class / Remix Mutators / Meta-Shop levels / playlist carry-over for this run. */
+    loadout: Pick<GameEngineOptions, 'characterId' | 'mutators' | 'metaLevels' | 'seed' | 'carryOver'> = {},
   ) {
     this.engine = new GameEngine({ track, settings, audio: deck.synth, clock: deck.clock, ...loadout });
     this.genre = GENRES[track.parentGenre];

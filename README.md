@@ -1,10 +1,10 @@
-# BREAK BEAT SLAY — Phase S Edition
+# BREAK BEAT SLAY — Phase T Edition
 
 A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **YouTube Music** / YouTube track, drop in a local audio file, or jam with the built-in **140-genre PS1 synthesizer** — every song dynamically shapes the arena, enemy roster, bosses, music layering, and subgenre combat modifiers.
 
 **Play Live:** https://voetre.github.io/break-beat-slay/
 
-## Phase S Highlights
+## Phase T Highlights
 
 - **140 Parent Genres & 1,680 Unique Creatures** (`1,120 base enemies + 560 bosses`):
   - Spanning electronic, rock, metal, hip-hop, pop, R&B, jazz, blues, classical, funk, reggae, punk, folk, world, Japanese, Latin, African, retro VGM, rave, and experimental music (latest additions: **Koto, Taiko, Bhangra, Carnatic, Gnawa, Soukous, Zydeco, Soca, Forró, Rembetiko, Synthpop, Italo Disco, Future Bass, Liquid DnB, Jungle, Dub Techno, Melodeath, Sludge, Mathcore, and Noise Rock**) — **8 unique base enemies + 4 unique bosses per genre** across **48 procedural PS1 pixel-art silhouettes** (including `leviathan`, `behemoth`, `seraph`, `lichen`, `mimic`, `scorp`, `owl`, `manticore`, `minotaur`, `cerberus`, `djinn`, `anubis`, `cyclops`, `chimera`, `mantis`, `beetle`, `sphinx`, `hydra`, `vampire`, `reaper`, `gargoyle`, `scarecrow`, `valkyrie`, `ufo`) and **20 beat-reactive floor patterns** (including `stained_glass`, `circuit_gold`, `volcanic`, `starfield`, `prism`, `cyber_hex`, `bamboo`, `vinyl_ring`).
@@ -38,6 +38,12 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
   - Fixed `480×270` internal pixel-art canvas with a **Bottom Beat-Highway** (converging diamonds + `FEVER`/`PERFECT` target flash), **Genre-Themed Weather Particles** (`neon_rain`, `embers`, `petals`, `fireflies`, `starlight`), **Parry Impact Flash** (double gold rings + radial sparks), **PS1 Parallax Void & Distant Skyline Horizon**, **chunky beveled LED Arena Rim Walls**, **real-time Web Audio FFT spectrum equalizer**, **Clutch Low-HP Heartbeat Vignette**, **Aim Reticle Beat Pulse** (gold cross-ticks on `PERFECT`), **PS1 BOSS WARNING** caution-tape banners, **Boss HP phase notches (50%/25%) & crackling Enrage Lightning Arcs (<=35% HP)**, **Boss Shatter Radiant Halo**, **PS1 Victory Confetti Shower**, **OVERCLOCK SYNERGY** ribbon banners, **Arcade Combo Callouts**, **true glowing laser beams**, sweeping stage spotlight cones, genre-themed corner props, additive glow pools, afterimages, squash-and-stretch, dust motes & pixel notes, chromatic/speed-line bursts, fading floor decals, and toggleable CRT scanlines.
   - **Build & Synergy Inspector Drawer (`Tab`)**: View active Relics, Overclocked Synergies, and **"1 RELIC AWAY!"** near-miss synergy hints mid-run.
   - **Destructible Vinyl Crates & Boomboxes**, **Risk/Reward Beat Shrines**, and **Spinning PS1 Memory-Card Boss Chests**.
+- **YouTube Music Playlists, Build Carry-Over & Synth Song-End Fallback**:
+  - Paste any **YouTube / YouTube Music Playlist URL (`?list=…`)** — works immediately with zero API key via hidden IFrame playlist extraction + oEmbed metadata, or plug in an optional **YouTube Data API v3 Key** to search playlists by keyword and pull up to 50 tracks at once! Plus 4 **Curated Playlist Presets**.
+  - **Continuous Playlist Runs**: Clear a song to keep your **Level, Relics, Synergies, Score, +1 Bonus Reroll, and +25% HP Heal** into the next track (`⏭️ NEXT SONG (KEEP BUILD)`), or skip ahead anytime from Pause.
+  - **Synth Song-End Fallback**: If an embedded YouTube track finishes before the boss falls, the **built-in genre synthesizer** takes over seamlessly so the beat never stops!
+- **Auto-Picked Subgenre Modifiers**:
+  - Subgenre modifiers (144 modifiers / 36 runtime behaviors) are now **automatically matched** from each song's title, artist, tags, genre, and BPM so every track organically shapes enemy attacks!
 - **YouTube Music, 292-Track Curated Jukebox & Local Audio**:
   - Paste any YouTube Music / YouTube URL for auto-detected metadata, genre, subgenres, thumbnail, and BPM (graceful fallback to the 140-genre synth if blocked), plus `MP3`/`WAV`/`OGG` local BPM detection.
 - **Full Input Support**: Keyboard + Mouse, **Web Gamepad API**, and auto-detected **Mobile Touch Controls**.
@@ -72,6 +78,6 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm test         # Vitest suite (72 tests across 14 suites)
+npm test         # Vitest suite (79 tests across 15 suites)
 npm run build    # Zero-warning code-split production build (7 lean chunks)
 ```

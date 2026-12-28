@@ -1,3 +1,11 @@
+import { parseYouTubePlaylistId } from '../audio/YouTubeBridge';
+import {
+  CURATED_PLAYLIST_PRESETS,
+  resolvePlaylistTracks,
+  searchPlaylistsViaDataApi,
+  type PlaylistSearchHit,
+} from '../audio/YouTubePlaylist';
+import { autoPickSubgenres } from '../data/jukebox';
 import type { ParentGenreId, SongTrack, SubgenreId } from '../types/game';
 import {
   analyzeLocalAudioBpm,
@@ -8,7 +16,6 @@ import {
   getGenre,
   getSubgenre,
   parseYtId,
-  subgenreList,
   ytThumb,
   type TrackMeta,
 } from './adapters';
@@ -20,6 +27,12 @@ export type SongSelectorTab = 'youtube' | 'jukebox' | 'synth' | 'local';
 export interface SongSelectorHandlers {
   onLaunch(track: SongTrack, localUrl?: string): void;
   onBack(): void;
+  /** Optional: launch a multi-song YouTube / curated playlist run. */
+  onLaunchPlaylist?: (title: string, tracks: SongTrack[]) => void;
+  /** Optional saved YouTube Data API v3 key for playlist resolution & search. */
+  youtubeApiKey?: string;
+  /** Optional callback to persist the YouTube Data API v3 key. */
+  onSaveApiKey?: (key: string) => void;
 }
 
 const TABS: { id: SongSelectorTab; label: string }[] = [
@@ -79,111 +92,43 @@ function matchesAll(hay: string, q: string): boolean {
   return q.split(/\s+/).every((t) => hay.includes(t));
 }
 
-/**
- * Multi-select subgenre picker capped at MAX_SUBGENRES: filter input,
- * selected-count readout and a scrollable chip tray. Chips hinted for the
- * current parent genre float to the top.
- */
-class SubgenreChips {
+/** Read-only display of automatically picked subgenre modifiers. */
+class AutoSubgenreBadges {
   readonly el: HTMLElement;
-  private selected: SubgenreId[];
-  private query = '';
-  private parent: ParentGenreId | null = null;
-  private readonly tray: HTMLElement;
-  private readonly countEl: HTMLElement;
-  private readonly selectedRow: HTMLElement;
-  private readonly hay = new Map<SubgenreId, string>();
+  private ids: SubgenreId[] = [];
 
-  constructor(initial: SubgenreId[], private readonly onChange: (s: SubgenreId[]) => void = () => undefined) {
-    this.selected = initial.slice(0, MAX_SUBGENRES);
-    for (const s of subgenreList()) {
-      this.hay.set(s.id, norm([s.name, s.id, s.prefix, s.description, s.behaviorTag, ...s.keywords, ...s.parentHints.map((p) => getGenre(p)?.name ?? p)].join(' ')));
-    }
-    this.tray = h('div', { class: 'sub-tray', attrs: { role: 'group', 'aria-label': 'Subgenre modifiers' } });
-    this.countEl = h('span', { class: 'sub-count', attrs: { 'aria-live': 'polite' } });
-    this.selectedRow = h('div', { class: 'chip-row sub-selected' });
-    const filter = searchInput(`Filter ${subgenreList().length} modifiers…`, 'Filter subgenre modifiers', (q) => {
-      this.query = q;
-      this.renderTray();
-    });
-    this.el = h('div', { class: 'sub-picker' }, h('div', { class: 'sub-picker-bar' }, filter, this.countEl), this.selectedRow, this.tray);
-    this.render();
+  constructor(initial: SubgenreId[] = []) {
+    this.el = h('div', { class: 'auto-sub-row', attrs: { 'aria-live': 'polite' } });
+    this.set(initial);
   }
 
   set(list: SubgenreId[]): void {
-    this.selected = list.slice(0, MAX_SUBGENRES);
+    this.ids = list.slice(0, MAX_SUBGENRES);
     this.render();
-  }
-
-  setParent(p: ParentGenreId): void {
-    if (p === this.parent) return;
-    this.parent = p;
-    this.renderTray();
   }
 
   get(): SubgenreId[] {
-    return [...this.selected];
-  }
-
-  private toggle(id: SubgenreId): void {
-    if (this.selected.includes(id)) this.selected = this.selected.filter((s) => s !== id);
-    else if (this.selected.length < MAX_SUBGENRES) this.selected = [...this.selected, id];
-    else return;
-    this.render();
-    this.onChange(this.get());
+    return [...this.ids];
   }
 
   private render(): void {
-    this.countEl.textContent = `${this.selected.length} / ${MAX_SUBGENRES} ACTIVE`;
-    this.countEl.classList.toggle('is-full', this.selected.length >= MAX_SUBGENRES);
-    clear(this.selectedRow);
-    for (const id of this.selected) {
-      const m = getSubgenre(id);
-      this.selectedRow.appendChild(
-        h(
-          'button',
-          {
-            class: 'chip is-on',
-            style: { '--chip-color': m?.colorTint ?? '#ff4df0' },
-            attrs: { type: 'button', title: 'Remove modifier', 'aria-label': `Remove ${m?.name ?? id}` },
-            on: { click: () => this.toggle(id) },
-          },
-          `${m ? `${m.badgeIcon ?? ''} ${m.name}`.trim() : id} ✕`,
-        ),
-      );
-    }
-    this.selectedRow.style.display = this.selected.length ? '' : 'none';
-    this.renderTray();
-  }
-
-  private renderTray(): void {
-    clear(this.tray);
-    const full = this.selected.length >= MAX_SUBGENRES;
-    const parent = this.parent;
-    const list = subgenreList().filter((s) => matchesAll(this.hay.get(s.id) ?? '', this.query));
-    const hinted = (s: (typeof list)[number]): boolean => parent !== null && s.parentHints.includes(parent);
-    const ordered = parent ? [...list.filter(hinted), ...list.filter((s) => !hinted(s))] : list;
-    if (ordered.length === 0) {
-      this.tray.appendChild(h('div', { class: 'sub-tray-empty' }, 'NO MODIFIERS MATCH.'));
+    clear(this.el);
+    if (this.ids.length === 0) {
+      this.el.appendChild(h('span', { class: 'status-line' }, 'Auto-picking from track metadata…'));
       return;
     }
-    for (const s of ordered) {
-      const on = this.selected.includes(s.id);
-      this.tray.appendChild(
+    for (const id of this.ids) {
+      const m = getSubgenre(id);
+      const label = m ? `${m.badgeIcon ?? '✦'} ${m.name}`.trim() : id;
+      this.el.appendChild(
         h(
-          'button',
+          'span',
           {
-            class: `chip${on ? ' is-on' : ''}${hinted(s) ? ' is-hint' : ''}`,
-            style: { '--chip-color': s.colorTint },
-            attrs: {
-              type: 'button',
-              'aria-pressed': on ? 'true' : 'false',
-              'aria-disabled': !on && full ? 'true' : undefined,
-              title: `${s.description}${hinted(s) ? ' (fits this genre)' : ''}`,
-            },
-            on: { click: () => this.toggle(s.id) },
+            class: 'auto-sub-badge',
+            style: { '--chip-color': m?.colorTint ?? '#ff4df0' },
+            attrs: { title: m?.description ?? id },
           },
-          `${s.badgeIcon ?? ''} ${s.name}`.trim(),
+          label,
         ),
       );
     }
@@ -323,6 +268,16 @@ export class SongSelector {
     this.handlers.onLaunch(track, localUrl);
   }
 
+  private launchPlaylist(title: string, tracks: SongTrack[]): void {
+    if (tracks.length === 0) return;
+    this.launched = true;
+    if (this.handlers.onLaunchPlaylist) {
+      this.handlers.onLaunchPlaylist(title, tracks);
+    } else {
+      this.handlers.onLaunch(tracks[0]);
+    }
+  }
+
   private setTab(t: SongSelectorTab): void {
     if (t === this.tab) return;
     this.tab = t;
@@ -377,34 +332,49 @@ export class SongSelector {
       parent: 'electronic' as ParentGenreId,
       subs: [] as SubgenreId[],
       bpm: 128,
+      playlistTitle: '',
+      playlistTracks: [] as SongTrack[],
     };
+    let apiKey = (this.handlers.youtubeApiKey ?? '').trim();
 
     const url = h('input', {
       class: 'ps1-input',
       attrs: {
         type: 'url',
-        placeholder: 'https://music.youtube.com/watch?v=…',
-        'aria-label': 'YouTube or YouTube Music URL',
+        placeholder: 'https://music.youtube.com/watch?v=… or …/playlist?list=…',
+        'aria-label': 'YouTube or YouTube Music song or playlist URL',
         spellcheck: 'false',
         autocomplete: 'off',
       },
     });
-    const status = h('div', { class: 'status-line', attrs: { 'aria-live': 'polite' } }, 'Paste any YouTube / YouTube Music link.');
+    const status = h(
+      'div',
+      { class: 'status-line', attrs: { 'aria-live': 'polite' } },
+      'Paste any YouTube / YouTube Music song or playlist URL (?list=…).',
+    );
+    const modeToggle = h('div', { class: 'chip-row playlist-mode-toggle', style: 'display:none' });
+
     const titleIn = h('input', { class: 'ps1-input', attrs: { type: 'text', placeholder: 'Track title' } });
     const artistIn = h('input', { class: 'ps1-input', attrs: { type: 'text', placeholder: 'Artist' } });
     const art = thumbBox();
-    const chips = new SubgenreChips([], (s) => {
-      st.subs = s;
-    });
+    const autoBadges = new AutoSubgenreBadges([]);
+    const syncAuto = (): void => {
+      st.subs = autoPickSubgenres(titleIn.value.trim() || st.title, artistIn.value.trim() || st.artist, st.parent, [], st.bpm);
+      autoBadges.set(st.subs);
+    };
     const onGenre = (g: ParentGenreId): void => {
       st.parent = g;
-      chips.setParent(g);
+      syncAuto();
     };
     let genreSel = genreSelect(st.parent, onGenre);
     const genreSlot = h('div', null, genreSel);
     const bpm = bpmInput(st.bpm, (v) => {
       st.bpm = v;
+      syncAuto();
     });
+    titleIn.addEventListener('input', () => syncAuto());
+    artistIn.addEventListener('input', () => syncAuto());
+
     const dropBtn = button('▶ DROP THE BEAT', () => go(), 'ps1-btn--go drop-beat', { disabled: true });
 
     const details = h(
@@ -412,8 +382,23 @@ export class SongSelector {
       { class: 'tab-panel', style: 'display:none' },
       h('div', { class: 'track-preview ps1-inset' }, art.el, h('div', { class: 'meta form-grid' }, field('Title', titleIn), field('Artist', artistIn))),
       h('div', { class: 'form-grid' }, field('Parent Genre', genreSlot), field('BPM', bpm, 'Tap T in-game to fine-tune.')),
-      group(`Subgenre Modifiers (max ${MAX_SUBGENRES})`, chips.el),
+      group('AUTO-PICKED MODIFIERS', autoBadges.el),
       h('div', { class: 'launch-row' }, dropBtn),
+    );
+
+    const playlistHeader = h('div', { class: 'ps1-label' });
+    const playlistQueue = h('div', { class: 'playlist-queue ps1-inset', attrs: { role: 'list', 'aria-label': 'Resolved playlist tracks' } });
+    const playlistLaunchBtn = button('▶ START PLAYLIST RUN (0 SONGS)', () => {
+      if (st.playlistTracks.length > 0) {
+        this.launchPlaylist(st.playlistTitle || 'YouTube Playlist', st.playlistTracks);
+      }
+    }, 'ps1-btn--go drop-beat', { disabled: true });
+    const playlistPanel = h(
+      'div',
+      { class: 'tab-panel playlist-panel', style: 'display:none' },
+      playlistHeader,
+      playlistQueue,
+      h('div', { class: 'launch-row' }, playlistLaunchBtn),
     );
 
     const setStatus = (msg: string, kind: '' | 'is-error' | 'is-ok' | 'is-busy'): void => {
@@ -421,18 +406,59 @@ export class SongSelector {
       status.className = `status-line ${kind}`;
     };
 
-    const analyze = async (): Promise<void> => {
-      const id = parseYtId(url.value);
-      if (!id) {
-        setStatus('Could not find a video ID in that URL.', 'is-error');
-        return;
-      }
+    const renderPlaylistQueue = (title: string, tracks: SongTrack[]): void => {
+      st.playlistTitle = title;
+      st.playlistTracks = tracks;
+      playlistHeader.textContent = `🎧 ${title} (${tracks.length} SONG${tracks.length === 1 ? '' : 'S'})`;
+      clear(playlistQueue);
+      tracks.forEach((t, idx) => {
+        const g = getGenre(t.parentGenre);
+        const subRow = h('div', { class: 'auto-sub-row' });
+        for (const sid of t.subgenres) {
+          const m = getSubgenre(sid);
+          if (!m) continue;
+          subRow.appendChild(
+            h(
+              'span',
+              { class: 'auto-sub-badge', style: { '--chip-color': m.colorTint }, attrs: { title: m.description } },
+              `${m.badgeIcon ?? '✦'} ${m.name}`.trim(),
+            ),
+          );
+        }
+        playlistQueue.appendChild(
+          h(
+            'div',
+            { class: 'playlist-item', attrs: { role: 'listitem' } },
+            h('span', { class: 'playlist-idx' }, `${idx + 1}.`),
+            h(
+              'div',
+              { class: 'playlist-meta' },
+              h('div', { class: 'playlist-title' }, t.title),
+              h(
+                'div',
+                { class: 'chip-row' },
+                h('span', { class: 'pill', style: { '--pill-color': g.palette.accent } }, g.name),
+                h('span', { class: 'pill', style: { '--pill-color': '#ffe14d' } }, `${Math.round(t.bpm)} BPM`),
+                subRow,
+              ),
+            ),
+          ),
+        );
+      });
+      playlistLaunchBtn.textContent = `▶ START PLAYLIST RUN (${tracks.length} SONG${tracks.length === 1 ? '' : 'S'})`;
+      playlistLaunchBtn.disabled = tracks.length === 0;
+      details.style.display = 'none';
+      playlistPanel.style.display = '';
+    };
+
+    const loadSingle = async (id: string, rawUrl: string): Promise<void> => {
       st.ytId = id;
+      playlistPanel.style.display = 'none';
       analyzeBtn.disabled = true;
-      setStatus('Analyzing track', 'is-busy');
+      setStatus('Analyzing track…', 'is-busy');
       let meta: TrackMeta = { title: 'Unknown Track', artist: 'Unknown Artist', thumbnailUrl: ytThumb(id), genreGuess: null };
       try {
-        meta = await fetchYouTubeMeta(url.value);
+        meta = await fetchYouTubeMeta(rawUrl);
         setStatus('Track detected. Adjust genre & BPM, then drop it.', 'is-ok');
       } catch {
         setStatus('Metadata lookup failed — fill in details manually.', 'is-error');
@@ -444,20 +470,71 @@ export class SongSelector {
       st.artist = artist;
       st.art = thumb;
       st.parent = c.parentGenre;
-      st.subs = c.subgenres;
       st.bpm = c.bpm ?? getGenre(c.parentGenre).defaultBpm;
+      st.subs = autoPickSubgenres(title, artist, st.parent, meta.genreName ? [meta.genreName] : [], st.bpm);
       titleIn.value = title;
       artistIn.value = artist;
       art.set(thumb, id);
       const next = genreSelect(st.parent, onGenre);
       genreSel.replaceWith(next);
       genreSel = next;
-      chips.setParent(st.parent);
-      chips.set(st.subs);
+      autoBadges.set(st.subs);
       bpm.value = String(st.bpm);
       details.style.display = '';
       dropBtn.disabled = false;
       analyzeBtn.disabled = false;
+    };
+
+    const loadPlaylist = async (playlistId: string, fallbackTitle?: string): Promise<void> => {
+      details.style.display = 'none';
+      playlistPanel.style.display = 'none';
+      analyzeBtn.disabled = true;
+      setStatus('Resolving playlist tracks…', 'is-busy');
+      try {
+        const res = await resolvePlaylistTracks(playlistId, { apiKey: apiKey || undefined });
+        if (!res.tracks.length) {
+          setStatus('No playable tracks found in that playlist.', 'is-error');
+          return;
+        }
+        renderPlaylistQueue(res.title || fallbackTitle || 'YouTube Playlist', res.tracks);
+        setStatus(
+          `Loaded ${res.tracks.length} song${res.tracks.length === 1 ? '' : 's'} via ${res.method === 'data_api' ? 'YouTube Data API' : 'embedded player'}.`,
+          'is-ok',
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Playlist lookup failed.';
+        setStatus(`Could not load playlist: ${msg}`, 'is-error');
+      } finally {
+        analyzeBtn.disabled = false;
+      }
+    };
+
+    const analyze = async (): Promise<void> => {
+      const raw = url.value.trim();
+      const playlistId = parseYouTubePlaylistId(raw);
+      const videoId = parseYtId(raw);
+      clear(modeToggle);
+      if (playlistId && videoId) {
+        modeToggle.style.display = '';
+        modeToggle.appendChild(
+          button('Load as Playlist', () => void loadPlaylist(playlistId), 'ps1-btn--small ps1-btn--primary'),
+        );
+        modeToggle.appendChild(
+          button('Load as Single Song', () => void loadSingle(videoId, raw), 'ps1-btn--small'),
+        );
+        await loadPlaylist(playlistId);
+        return;
+      }
+      modeToggle.style.display = 'none';
+      if (playlistId) {
+        await loadPlaylist(playlistId);
+        return;
+      }
+      if (!videoId) {
+        setStatus('Could not find a YouTube video or playlist ID in that URL.', 'is-error');
+        return;
+      }
+      await loadSingle(videoId, raw);
     };
 
     const go = (): void => {
@@ -472,12 +549,12 @@ export class SongSelector {
         beatOffsetMs: 0,
         durationSec: 240,
         parentGenre: st.parent,
-        subgenres: chips.get(),
+        subgenres: autoBadges.get(),
         artworkUrl: st.art || undefined,
       });
     };
 
-    const analyzeBtn = button('Analyze Track', () => void analyze(), 'ps1-btn--primary');
+    const analyzeBtn = button('Analyze / Load', () => void analyze(), 'ps1-btn--primary');
     url.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -486,13 +563,138 @@ export class SongSelector {
     });
     url.addEventListener('paste', () => window.setTimeout(() => void analyze(), 0));
 
+    // Curated Playlist Presets quick-launch row
+    const presetRow = h(
+      'div',
+      { class: 'playlist-presets' },
+      CURATED_PLAYLIST_PRESETS.map((p) =>
+        button(
+          `▶ ${p.name} (${p.tracks.length})`,
+          () => this.launchPlaylist(p.name, p.tracks),
+          'ps1-btn--small playlist-preset-chip',
+          { title: p.description },
+        ),
+      ),
+    );
+
+    // Collapsible optional YouTube Data API v3 key & playlist search panel
+    const apiKeyIn = h('input', {
+      class: 'ps1-input',
+      attrs: {
+        type: 'password',
+        value: apiKey,
+        placeholder: 'Paste YouTube Data API v3 key (optional)',
+        'aria-label': 'YouTube Data API v3 key',
+        spellcheck: 'false',
+        autocomplete: 'off',
+      },
+    });
+    const apiStatus = h('div', { class: 'status-line', attrs: { 'aria-live': 'polite' } }, apiKey ? 'API key saved.' : '');
+    const saveKeyBtn = button('Save Key', () => {
+      apiKey = apiKeyIn.value.trim();
+      this.handlers.onSaveApiKey?.(apiKey);
+      apiStatus.textContent = apiKey ? 'API key saved.' : 'API key cleared.';
+      apiStatus.className = `status-line ${apiKey ? 'is-ok' : ''}`;
+    }, 'ps1-btn--small ps1-btn--primary');
+
+    const searchIn = h('input', {
+      class: 'ps1-input',
+      attrs: {
+        type: 'search',
+        placeholder: 'Search YouTube playlists (e.g. synthwave mix)…',
+        'aria-label': 'Search YouTube playlists',
+        spellcheck: 'false',
+      },
+    });
+    const searchResults = h('div', { class: 'playlist-search-results' });
+    const runSearch = async (): Promise<void> => {
+      const q = searchIn.value.trim();
+      if (!q) return;
+      if (!apiKey) {
+        apiStatus.textContent = 'Save a YouTube Data API v3 key first to search playlists.';
+        apiStatus.className = 'status-line is-error';
+        return;
+      }
+      searchBtn.disabled = true;
+      apiStatus.textContent = 'Searching playlists…';
+      apiStatus.className = 'status-line is-busy';
+      clear(searchResults);
+      try {
+        const hits: PlaylistSearchHit[] = await searchPlaylistsViaDataApi(q, apiKey);
+        if (hits.length === 0) {
+          apiStatus.textContent = 'No playlists matched that query.';
+          apiStatus.className = 'status-line';
+          return;
+        }
+        apiStatus.textContent = `Found ${hits.length} playlist${hits.length === 1 ? '' : 's'}. Click one to load.`;
+        apiStatus.className = 'status-line is-ok';
+        for (const hit of hits) {
+          searchResults.appendChild(
+            h(
+              'button',
+              {
+                class: 'playlist-search-hit',
+                attrs: { type: 'button', title: `Load ${hit.title}` },
+                on: {
+                  click: () => {
+                    url.value = `https://www.youtube.com/playlist?list=${hit.playlistId}`;
+                    void loadPlaylist(hit.playlistId, hit.title);
+                  },
+                },
+              },
+              hit.thumbnailUrl
+                ? h('img', { class: 'playlist-search-thumb', attrs: { src: hit.thumbnailUrl, alt: '', referrerpolicy: 'no-referrer' } })
+                : null,
+              h(
+                'div',
+                { class: 'playlist-meta' },
+                h('div', { class: 'playlist-title' }, hit.title),
+                h('div', { class: 'status-line' }, hit.channelTitle),
+              ),
+            ),
+          );
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Search failed.';
+        apiStatus.textContent = `Search failed: ${msg}`;
+        apiStatus.className = 'status-line is-error';
+      } finally {
+        searchBtn.disabled = false;
+      }
+    };
+    const searchBtn = button('Search Playlists', () => void runSearch(), 'ps1-btn--small');
+    searchIn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void runSearch();
+      }
+    });
+
+    const apiPanel = h(
+      'details',
+      { class: 'yt-api-panel ps1-inset' },
+      h('summary', { class: 'yt-api-summary' }, '🔑 YouTube Data API v3 Key (Optional)'),
+      h(
+        'div',
+        { class: 'yt-api-body' },
+        h('div', { class: 'url-row' }, apiKeyIn, saveKeyBtn),
+        h('div', { class: 'url-row' }, searchIn, searchBtn),
+        apiStatus,
+        searchResults,
+      ),
+    );
+
     return h(
       'div',
       { class: 'tab-panel' },
-      h('p', { class: 'ps1-sub' }, 'Music plays through the embedded YouTube player. Enemies, arena and bosses morph to the detected genre.'),
+      h('p', { class: 'ps1-sub' }, 'Play a single song or queue a full YouTube / YouTube Music playlist. Enemies, arena and bosses morph to each track.'),
       h('div', { class: 'url-row' }, url, analyzeBtn),
+      modeToggle,
       status,
       details,
+      playlistPanel,
+      group('CURATED PLAYLIST PRESETS', presetRow),
+      apiPanel,
     );
   }
 
@@ -619,6 +821,11 @@ export class SongSelector {
     let bpm = getGenre(parent).defaultBpm;
     const grid = h('div', { class: 'genre-pill-grid genre-pill-grid--scroll', attrs: { role: 'radiogroup', 'aria-label': 'Genre' } });
     const bpmOut = h('span', { class: 'bpm-readout' }, `${bpm}`);
+    const autoBadges = new AutoSubgenreBadges([]);
+    const syncAuto = (): void => {
+      const g = getGenre(parent);
+      autoBadges.set(autoPickSubgenres(g.name, 'PS1 Synth', parent, [], bpm));
+    };
     const slider = h('input', {
       class: 'ps1-range',
       attrs: { type: 'range', min: 60, max: 200, step: 1, value: bpm, 'aria-label': 'BPM' },
@@ -626,11 +833,11 @@ export class SongSelector {
         input: () => {
           bpm = Number(slider.value);
           bpmOut.textContent = String(bpm);
+          syncAuto();
         },
       },
     });
-    const chips = new SubgenreChips([]);
-    chips.setParent(parent);
+    syncAuto();
 
     const renderGrid = (): void => {
       clear(grid);
@@ -649,7 +856,7 @@ export class SongSelector {
                   bpm = g.defaultBpm;
                   slider.value = String(bpm);
                   bpmOut.textContent = String(bpm);
-                  chips.setParent(parent);
+                  syncAuto();
                   renderGrid();
                 },
               },
@@ -664,7 +871,7 @@ export class SongSelector {
 
     const go = (): void => {
       const g = getGenre(parent);
-      const subs = chips.get();
+      const subs = autoBadges.get();
       const prefix = subs.map((s) => getSubgenre(s)?.name ?? s).join(' ');
       this.launch({
         id: uid('synth'),
@@ -684,7 +891,7 @@ export class SongSelector {
       { class: 'tab-panel' },
       h('p', { class: 'ps1-sub' }, 'Zero-dependency procedural soundtrack. Works offline.'),
       group(`Parent Genre (${genreList().length})`, grid),
-      group(`Subgenre Modifiers (max ${MAX_SUBGENRES})`, chips.el),
+      group('AUTO-PICKED MODIFIERS', autoBadges.el),
       h(
         'div',
         { class: 'ps1-field' },
@@ -697,7 +904,7 @@ export class SongSelector {
 
   /* ------------------------------ Tab 4 ------------------------------ */
   private localTab(): HTMLElement {
-    const st = { parent: 'electronic' as ParentGenreId, bpm: 120, offsetMs: 0, duration: 180, title: '' };
+    const st = { parent: 'electronic' as ParentGenreId, bpm: 120, offsetMs: 0, duration: 180, title: '', artist: '' };
     const fileIn = h('input', {
       class: 'sr-only',
       attrs: { type: 'file', accept: '.mp3,.wav,.ogg,.oga,audio/mpeg,audio/wav,audio/ogg' },
@@ -705,16 +912,21 @@ export class SongSelector {
     const status = h('div', { class: 'status-line', attrs: { 'aria-live': 'polite' } });
     const titleIn = h('input', { class: 'ps1-input', attrs: { type: 'text' } });
     const genreSlot = h('div');
-    const chips = new SubgenreChips([]);
+    const autoBadges = new AutoSubgenreBadges([]);
+    const syncAuto = (): void => {
+      autoBadges.set(autoPickSubgenres(titleIn.value.trim() || st.title, st.artist, st.parent, [], st.bpm));
+    };
+    titleIn.addEventListener('input', () => syncAuto());
     const bpm = bpmInput(st.bpm, (v) => {
       st.bpm = v;
+      syncAuto();
     });
     const dropBtn = button('▶ DROP THE BEAT', () => go(), 'ps1-btn--go drop-beat');
     const details = h(
       'div',
       { class: 'tab-panel', style: 'display:none' },
       h('div', { class: 'form-grid' }, field('Title', titleIn), field('Parent Genre', genreSlot), field('BPM (auto-detected)', bpm)),
-      group(`Subgenre Modifiers (max ${MAX_SUBGENRES})`, chips.el),
+      group('AUTO-PICKED MODIFIERS', autoBadges.el),
       h('div', { class: 'launch-row' }, dropBtn),
     );
 
@@ -736,19 +948,19 @@ export class SongSelector {
       this.localUrl = URL.createObjectURL(file);
       const name = file.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ');
       const [maybeArtist, maybeTitle] = name.includes(' - ') ? name.split(' - ', 2) : ['', name];
+      st.artist = maybeArtist.trim();
       st.title = maybeTitle.trim();
       titleIn.value = st.title;
-      const c = classify(st.title, maybeArtist.trim());
+      const c = classify(st.title, st.artist);
       st.parent = c.parentGenre;
       clear(genreSlot);
       genreSlot.appendChild(
         genreSelect(st.parent, (g) => {
           st.parent = g;
-          chips.setParent(g);
+          syncAuto();
         }),
       );
-      chips.setParent(st.parent);
-      chips.set(c.subgenres);
+      syncAuto();
       details.style.display = '';
       dropBtn.disabled = true;
       status.textContent = 'Detecting BPM';
@@ -759,11 +971,13 @@ export class SongSelector {
         st.offsetMs = r.offsetMs;
         st.duration = r.durationSec;
         bpm.value = String(r.bpm);
+        syncAuto();
         status.textContent = `Detected ${r.bpm} BPM (${Math.round(r.confidence * 100)}% confidence). Press T in-game to correct.`;
         status.className = 'status-line is-ok';
       } catch {
         st.bpm = c.bpm ?? getGenre(st.parent).defaultBpm;
         bpm.value = String(st.bpm);
+        syncAuto();
         status.textContent = 'Could not decode audio for BPM — set it manually.';
         status.className = 'status-line is-error';
       }
@@ -776,13 +990,13 @@ export class SongSelector {
         {
           id: uid('local'),
           title: titleIn.value.trim() || st.title || 'Local Track',
-          artist: 'Local File',
+          artist: st.artist || 'Local File',
           source: 'local',
           bpm: st.bpm,
           beatOffsetMs: st.offsetMs,
           durationSec: st.duration,
           parentGenre: st.parent,
-          subgenres: chips.get(),
+          subgenres: autoBadges.get(),
         },
         this.localUrl,
       );

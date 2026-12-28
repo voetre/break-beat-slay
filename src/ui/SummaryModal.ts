@@ -30,6 +30,20 @@ export interface TourProgress {
   tourScore?: number;
 }
 
+/** Playlist run progress line shown on the summary. */
+export interface PlaylistProgress {
+  name: string;
+  /** 1-based index of the song that just ended. */
+  track: number;
+  total: number;
+  /** Running score across the playlist. */
+  playlistScore: number;
+  /** All songs cleared. */
+  complete?: boolean;
+  /** The playlist run ended on a loss. */
+  failed?: boolean;
+}
+
 export interface SummaryExtras {
   /** Trophies unlocked by this run. */
   newTrophies?: TrophyDef[];
@@ -41,6 +55,8 @@ export interface SummaryExtras {
   dailyBadge?: string;
   /** Phase F: Album Tour progress (`TRACK 1/3`, `NEXT TRACK →`, `TOUR COMPLETE +200¢!`). */
   tourProgress?: TourProgress;
+  /** Playlist run progress (`SONG 1/5 CLEARED`, `PLAYLIST COMPLETE!`). */
+  playlistProgress?: PlaylistProgress;
   /** Optional shareable challenge URL for copying this run configuration. */
   challengeUrl?: string;
 }
@@ -49,6 +65,12 @@ function tourLine(t: TourProgress): string {
   if (t.complete) return `TOUR COMPLETE${t.bonus ? ` +${fmtNum(t.bonus)}¢` : ''}!`;
   if (t.failed) return `TOUR ENDED ON TRACK ${t.track}/${t.total}`;
   return `TRACK ${t.track}/${t.total} CLEARED`;
+}
+
+function playlistLine(p: PlaylistProgress): string {
+  if (p.complete) return 'PLAYLIST COMPLETE!';
+  if (p.failed) return `PLAYLIST ENDED ON SONG ${p.track}/${p.total}`;
+  return `SONG ${p.track}/${p.total} CLEARED`;
 }
 
 function grade(acc: number, victory: boolean): string {
@@ -65,7 +87,10 @@ export class SummaryModal {
   constructor(run: RunSummary, isNewBest: boolean, private readonly handlers: SummaryHandlers, extras: SummaryExtras = {}) {
     this.victory = run.victory;
     const tour = extras.tourProgress;
-    this.canAdvance = !!(run.victory && handlers.onNextTrack && tour && !tour.complete && !tour.failed);
+    const playlist = extras.playlistProgress;
+    const isPlaylistAdvance = !!(run.victory && handlers.onNextTrack && playlist && !playlist.complete && !playlist.failed);
+    const isTourAdvance = !!(run.victory && handlers.onNextTrack && tour && !tour.complete && !tour.failed);
+    this.canAdvance = isPlaylistAdvance || isTourAdvance;
     const credits = extras.creditsPaid ?? run.creditsEarned;
     const synergies = (run.synergies ?? []).map((id) => SYNERGIES.find((s) => s.id === id)).filter((s) => s !== undefined);
     const trophies = extras.newTrophies ?? [];
@@ -79,7 +104,7 @@ export class SummaryModal {
         'div',
         { class: 'ps1-win', style: 'width:min(100%,640px)' },
         h('div', { class: `summary-banner ${run.victory ? 'is-win' : 'is-loss'}` }, run.victory ? 'TRACK CLEARED!' : 'GAME OVER'),
-        extras.dailyBadge || tour
+        extras.dailyBadge || tour || playlist
           ? h(
               'div',
               { class: 'mode-badges' },
@@ -92,6 +117,14 @@ export class SummaryModal {
                   )
                 : null,
               tour?.tourScore !== undefined ? h('span', { class: 'mode-badge is-sub' }, `TOUR SCORE ${fmtNum(tour.tourScore)}`) : null,
+              playlist
+                ? h(
+                    'span',
+                    { class: `mode-badge is-playlist${playlist.complete ? ' is-complete' : ''}${playlist.failed ? ' is-failed' : ''}` },
+                    `🎧 ${playlist.name} · ${playlistLine(playlist)}`,
+                  )
+                : null,
+              playlist ? h('span', { class: 'mode-badge is-sub' }, `PLAYLIST SCORE ${fmtNum(playlist.playlistScore)}`) : null,
             )
           : null,
         h(
@@ -165,7 +198,13 @@ export class SummaryModal {
           run.victory && handlers.onEncore ? button(['Encore ', kbd('E')], () => handlers.onEncore?.(), 'ps1-btn--danger') : null,
           button(['New Track ', kbd('N')], () => handlers.onNewTrack(), this.canAdvance ? '' : 'ps1-btn--primary'),
           button(['Replay ', kbd('R')], () => handlers.onReplay(), this.canAdvance ? '' : 'ps1-btn--go'),
-          this.canAdvance ? button(['NEXT TRACK → ', kbd('→')], () => handlers.onNextTrack?.(), 'ps1-btn--go ps1-btn--next') : null,
+          this.canAdvance
+            ? button(
+                isPlaylistAdvance ? ['⏭️ NEXT SONG (KEEP BUILD) ', kbd('→')] : ['NEXT TRACK → ', kbd('→')],
+                () => handlers.onNextTrack?.(),
+                'ps1-btn--go ps1-btn--next',
+              )
+            : null,
         ),
       ),
     );

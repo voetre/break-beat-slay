@@ -3,6 +3,7 @@ import type {
   GameSettings,
   GameStateSnapshot,
   ParentGenreId,
+  RunCarryOver,
   RunSummary,
   SongPhase,
   SongTrack,
@@ -60,6 +61,7 @@ type RunMode =
   | { kind: 'free' }
   | { kind: 'daily'; daily: DailyChallenge }
   | { kind: 'tour'; tour: AlbumTour; /** 0-based track index. */ index: number; /** Score banked from earlier tracks. */ tourScore: number }
+  | { kind: 'playlist'; name: string; tracks: SongTrack[]; index: number; playlistScore: number; carryOver?: RunCarryOver }
   | { kind: 'seeded'; characterId: PlayableCharacterId; mutators: MutatorId[]; seed: number; label?: string };
 
 const FREE_MODE: RunMode = { kind: 'free' };
@@ -125,6 +127,7 @@ if (touch) {
 }
 
 deck.onFallback = (reason) => toast(uiRoot, `Audio unavailable (${reason}) — PS1 Synth takes over.`, 3200);
+deck.onYouTubeEnded = () => toast(uiRoot, '🎵 SONG ENDED — SYNTH ENCORE KEEPING THE BEAT!', 3200);
 
 /* -------------------------------------------------------------------------- */
 /* Settings                                                                   */
@@ -330,6 +333,9 @@ function showSelector(tab: SongSelectorTab): void {
     save.getCustomTracks(),
     {
       onLaunch: (track, localUrl) => void startRun(track, localUrl),
+      onLaunchPlaylist: (name, tracks) => startPlaylist(name, tracks),
+      youtubeApiKey: settings().youtubeApiKey,
+      onSaveApiKey: (k) => updateSettings({ youtubeApiKey: k || undefined }),
       onBack: () => showTitle(),
     },
     {
@@ -372,6 +378,8 @@ interface Loadout {
   metaLevels: Record<string, number>;
   /** Deterministic RNG seed (Daily Challenge / Challenge link / Surprise Me). Forwarded to the engine via GameView's loadout spread. */
   seed?: number;
+  /** Carry-over build state between playlist tracks. */
+  carryOver?: RunCarryOver;
 }
 
 /** Pre-run loadout: the memory card's picks, or the fixed Daily / Seeded Challenge rules. */
@@ -392,6 +400,14 @@ function loadout(mode: RunMode = FREE_MODE): Loadout {
       mutators: mode.mutators.filter((id): id is MutatorId => id in MUTATOR_MAP),
       metaLevels,
       seed: mode.seed >>> 0,
+    };
+  }
+  if (mode.kind === 'playlist') {
+    return {
+      characterId: save.getSelectedCharacter() as PlayableCharacterId,
+      mutators: save.getSelectedMutators() as MutatorId[],
+      metaLevels,
+      carryOver: mode.carryOver,
     };
   }
   return {
@@ -525,6 +541,12 @@ function startTour(tourId: string): void {
   void startRun(tour.tracks[0], undefined, { kind: 'tour', tour, index: 0, tourScore: 0 });
 }
 
+/** Multi-song playlist run carrying player build across tracks. */
+function startPlaylist(name: string, tracks: SongTrack[]): void {
+  if (tracks.length === 0) return;
+  void startRun(tracks[0], undefined, { kind: 'playlist', name, tracks, index: 0, playlistScore: 0 });
+}
+
 function pick<T>(list: readonly T[]): T {
   return list[Math.floor(Math.random() * list.length)];
 }
@@ -604,6 +626,7 @@ async function startRun(requested: SongTrack, localUrl?: string, mode: RunMode =
   view.engine.start();
   if (mode.kind === 'daily') toast(uiRoot, `📅 DAILY CHALLENGE · ${mode.daily.title}`, 2200);
   else if (mode.kind === 'tour') toast(uiRoot, `${mode.tour.icon} ${mode.tour.name} · TRACK ${mode.index + 1}/${mode.tour.tracks.length}`, 2200);
+  else if (mode.kind === 'playlist') toast(uiRoot, `🎶 ${mode.name} · SONG ${mode.index + 1}/${mode.tracks.length}`, 2200);
   else if (mode.kind === 'seeded' && mode.label) toast(uiRoot, mode.label, 2200);
 }
 
@@ -662,11 +685,28 @@ function pauseRun(): void {
   r.view.engine.togglePause();
   deck.pause();
   r.hud.setPlaying(false);
+  const m = r.mode;
+  const onSkipTrack =
+    m.kind === 'playlist' && m.index + 1 < m.tracks.length
+      ? () => {
+          const carryOver = r.view.engine.exportCarryOver();
+          const nextIndex = m.index + 1;
+          void startRun(m.tracks[nextIndex], undefined, {
+            kind: 'playlist',
+            name: m.name,
+            tracks: m.tracks,
+            index: nextIndex,
+            playlistScore: m.playlistScore + carryOver.score,
+            carryOver,
+          });
+        }
+      : undefined;
   openModal(
     new PauseModal(settings(), r.track, {
       onResume: () => resumeRun(),
       onRestart: () => void startRun(r.requested, r.localUrl, r.mode),
       onQuit: () => showTitle(),
+      onSkipTrack,
       onSettingsChange: updateSettings,
       onExportSave: () => save.exportSaveJson(),
       onImportSave: (raw) => importSave(raw),
@@ -779,6 +819,7 @@ function finishRun(r: Run, summary: RunSummary): void {
       totalCredits: save.getCredits(),
       dailyBadge: modeResult.dailyBadge,
       tourProgress: modeResult.tourProgress,
+      playlistProgress: modeResult.playlistProgress,
       challengeUrl: encodeChallengeUrl(window.location.origin + window.location.pathname, {
         parentGenre: summary.parentGenre,
         subgenres: summary.subgenres,
@@ -793,11 +834,17 @@ function finishRun(r: Run, summary: RunSummary): void {
   );
 }
 
-/** Phase F: Daily Challenge / Album Tour bookkeeping + one-time credit bonuses. */
+/** Phase F: Daily Challenge / Album Tour / Playlist bookkeeping + one-time credit bonuses. */
 function settleMode(
   r: Run,
   summary: RunSummary,
-): { bonusPaid: number; dailyBadge?: string; tourProgress?: TourProgress; onNextTrack?: () => void } {
+): {
+  bonusPaid: number;
+  dailyBadge?: string;
+  tourProgress?: TourProgress;
+  playlistProgress?: { name: string; track: number; total: number; playlistScore: number; complete?: boolean; failed?: boolean };
+  onNextTrack?: () => void;
+} {
   const m = r.mode;
   const won = r.wonOnce;
   if (m.kind === 'daily') {
@@ -829,6 +876,30 @@ function settleMode(
       bonusPaid = bonus;
     }
     return { bonusPaid, tourProgress: { ...base, complete: true, bonus } };
+  }
+  if (m.kind === 'playlist') {
+    const total = m.tracks.length;
+    const playlistScore = m.playlistScore + summary.score;
+    const base = { name: m.name, track: m.index + 1, total, playlistScore };
+    if (!won) return { bonusPaid: 0, playlistProgress: { ...base, failed: true } };
+    if (m.index + 1 < total) {
+      const carryOver = r.view.engine.exportCarryOver();
+      const nextIndex = m.index + 1;
+      return {
+        bonusPaid: 0,
+        playlistProgress: base,
+        onNextTrack: () =>
+          void startRun(m.tracks[nextIndex], undefined, {
+            kind: 'playlist',
+            name: m.name,
+            tracks: m.tracks,
+            index: nextIndex,
+            playlistScore,
+            carryOver,
+          }),
+      };
+    }
+    return { bonusPaid: 0, playlistProgress: { ...base, complete: true } };
   }
   return { bonusPaid: 0 };
 }

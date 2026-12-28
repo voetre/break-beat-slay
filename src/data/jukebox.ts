@@ -4474,6 +4474,75 @@ const DEFAULT_SUBGENRE_BY_PARENT: Record<ParentGenreId, SubgenreId[]> = {
   noise_rock: ['noise_rock'],
 };
 
+/** Simple deterministic FNV-1a-style 32-bit string hash. */
+function hashString(input: string): number {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+/**
+ * Deterministically picks 1–2 valid unique subgenre modifiers for a track.
+ */
+export function autoPickSubgenres(
+  title: string,
+  artist: string,
+  parentGenre: ParentGenreId,
+  extraTags: string[] = [],
+  bpm?: number,
+): SubgenreId[] {
+  const haystack = `${title} ${artist} ${extraTags.join(' ')}`.toLowerCase();
+
+  // Step 1: score keyword matches from SUBGENRE_LIST.
+  const subScores: Array<{ id: SubgenreId; score: number }> = [];
+  for (const sub of SUBGENRE_LIST) {
+    let score = 0;
+    for (const kw of sub.keywords) {
+      if (haystack.includes(kw.toLowerCase())) {
+        score += kw.includes(' ') ? 3 : 2;
+      }
+    }
+    if (score > 0) subScores.push({ id: sub.id, score });
+  }
+  subScores.sort((a, b) => b.score - a.score);
+
+  const picked: SubgenreId[] = [];
+  for (const entry of subScores) {
+    if (picked.length >= 2) break;
+    if (!picked.includes(entry.id)) picked.push(entry.id);
+  }
+
+  // Step 2: if < 2 matches, deterministically pick a complementary subgenre from parent hints.
+  if (picked.length < 2) {
+    const candidates = SUBGENRE_LIST.filter(
+      (s) => s.parentHints.includes(parentGenre) && !picked.includes(s.id),
+    );
+    if (candidates.length > 0) {
+      const seed = `${title}:${artist}:${parentGenre}:${bpm ?? ''}`;
+      let idx = hashString(seed) % candidates.length;
+      while (picked.length < 2 && candidates.length > 0) {
+        const chosen = candidates.splice(idx % candidates.length, 1)[0];
+        if (!picked.includes(chosen.id)) picked.push(chosen.id);
+        if (candidates.length > 0) idx = (idx + 1) % candidates.length;
+      }
+    }
+  }
+
+  // Step 3: fallback if still empty.
+  if (picked.length === 0) {
+    const fallback = DEFAULT_SUBGENRE_BY_PARENT[parentGenre] ?? ['acid'];
+    for (const id of fallback) {
+      if (picked.length >= 2) break;
+      if (!picked.includes(id)) picked.push(id);
+    }
+  }
+
+  return picked.length > 0 ? picked.slice(0, 2) : ['acid'];
+}
+
 /**
  * Classifies a song title/artist/tags into a primary parent genre, up to 2 subgenre
  * modifiers, and a suggested BPM using keyword scoring.
@@ -4527,9 +4596,7 @@ export function classifySongGenre(
     }
   }
 
-  const finalSubs: SubgenreId[] =
-    matchedSubs.length > 0 ? matchedSubs : DEFAULT_SUBGENRE_BY_PARENT[bestGenre];
-
+  const finalSubs: SubgenreId[] = autoPickSubgenres(title, artist, bestGenre, extraTags);
   const suggestedBpm = GENRES[bestGenre].defaultBpm;
 
   return {

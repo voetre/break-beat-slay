@@ -29,6 +29,7 @@ import type {
   Pickup,
   PlayerState,
   Projectile,
+  RunCarryOver,
   RunSummary,
   SongPhase,
   SongTrack,
@@ -396,6 +397,8 @@ export interface GameEngineOptions {
   mutators?: MutatorId[];
   /** Permanent Meta-Shop upgrade levels (from the save). */
   metaLevels?: Record<string, number>;
+  /** Optional carry-over state when chaining into the next song of a setlist/run. */
+  carryOver?: RunCarryOver;
 }
 
 // =====================================================================================
@@ -717,6 +720,7 @@ export class GameEngine {
   private mutatorIds: MutatorId[] = [];
   private mut: MutatorMultipliers = computeMutatorMultipliers([]);
   private meta: MetaBonuses = computeMetaBonuses({});
+  private readonly initialCarryOver?: RunCarryOver;
 
   // ---- Phase C: per-run state
   private synergies: SynergyDefinition[] = [];
@@ -759,6 +763,7 @@ export class GameEngine {
     this.mutatorIds = Array.from(new Set(options.mutators ?? [])).filter((id): id is MutatorId => id in MUTATOR_MAP);
     this.mut = computeMutatorMultipliers(this.mutatorIds);
     this.meta = computeMetaBonuses(options.metaLevels ?? {});
+    this.initialCarryOver = options.carryOver;
     this.track = { ...options.track };
     this.settings = {
       crtScanlines: true,
@@ -920,7 +925,44 @@ export class GameEngine {
     this.shrineTimer = SHRINE_RESPAWN_SEC;
     this.vampiricTimer = 0;
     this.bonusCredits = 0;
+    if (this.initialCarryOver) {
+      const co = this.initialCarryOver;
+      this.player.level = Math.max(1, co.level);
+      this.player.xp = Math.max(0, co.xp);
+      this.player.xpToNext = Math.max(10, co.xpToNext);
+      this.player.maxHp = Math.max(this.player.maxHp, co.maxHp);
+      this.player.hp = Math.min(this.player.maxHp, Math.max(1, Math.round(co.hp + this.player.maxHp * 0.25)));
+      this.activeUpgrades = { ...co.activeUpgrades };
+      this.score = Math.max(0, co.score);
+      this.kills = Math.max(0, co.kills);
+      this.maxCombo = Math.max(0, co.maxCombo);
+      this.parries = Math.max(0, co.parries);
+      this.rerollsLeft = Math.max(0, co.rerollsLeft) + 1;
+      this.banishesLeft = Math.max(0, co.banishesLeft);
+      this.banishedUpgrades = new Set(co.banishedUpgrades);
+      this.synergies = findActiveSynergies(this.activeUpgrades);
+      this.recomputeSynergyBonuses();
+    }
     this.updateCamera(1, true);
+  }
+
+  /** Returns a cloned snapshot of player progression for carrying into the next song. */
+  public exportCarryOver(): RunCarryOver {
+    return {
+      level: this.player.level,
+      xp: this.player.xp,
+      xpToNext: this.player.xpToNext,
+      hp: this.player.hp,
+      maxHp: this.player.maxHp,
+      activeUpgrades: { ...this.activeUpgrades },
+      score: this.score,
+      kills: this.kills,
+      maxCombo: this.maxCombo,
+      parries: this.parries,
+      rerollsLeft: this.rerollsLeft,
+      banishesLeft: this.banishesLeft,
+      banishedUpgrades: Array.from(this.banishedUpgrades),
+    };
   }
 
   /** Max HP at run start: DJ Class base (or classic 100) × Glass Cannon + Armor Chassis. */

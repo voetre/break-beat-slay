@@ -8,6 +8,8 @@ export interface PauseHandlers {
   onSettingsChange(patch: Partial<GameSettings>): void;
   onExportSave?: () => string;
   onImportSave?: (raw: string) => boolean;
+  /** Playlist mode: skip to the next song carrying the current build over. */
+  onSkipTrack?: () => void;
 }
 
 type BoolKey = 'crtScanlines' | 'screenShake' | 'strictBeatMode' | 'autoBeatAttack';
@@ -181,6 +183,7 @@ export class PauseModal {
           { class: 'modal-actions' },
           inRun ? button('Quit to Title', () => handlers.onQuit(), 'ps1-btn--danger') : null,
           inRun ? button('Restart', () => handlers.onRestart()) : null,
+          inRun && handlers.onSkipTrack ? button('⏭️ Skip to Next Playlist Song', () => handlers.onSkipTrack?.()) : null,
           button(inRun ? ['Resume ', kbd('ESC')] : ['Done ', kbd('ESC')], () => handlers.onResume(), 'ps1-btn--go'),
         ),
       ),
