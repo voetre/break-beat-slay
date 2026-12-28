@@ -1,17 +1,32 @@
-import { CHARACTER_LIST, type PlayableCharacter } from '../data/characters';
+import { CHARACTERS, CHARACTER_LIST, type PlayableCharacter, type PlayableCharacterId } from '../data/characters';
+import { GENRES, GENRE_LIST } from '../data/genres';
 import { META_UPGRADES, computeMetaBonuses, getMetaCost } from '../data/metaShop';
 import { TROPHIES, type TrophyTier } from '../data/trophies';
 import type { SaveManager } from '../game/SaveManager';
 import { awardTrophies } from '../game/TrophyChecker';
+import type { RunSummary, StyleRank } from '../types/game';
 import { button, clear, fmtNum, h, kbd } from './dom';
 
-export type ShopTab = 'upgrades' | 'classes' | 'trophies';
+export type ShopTab = 'upgrades' | 'classes' | 'trophies' | 'history';
 
 const TABS: { id: ShopTab; label: string }[] = [
   { id: 'upgrades', label: 'Permanent Upgrades' },
   { id: 'classes', label: 'DJ Classes' },
   { id: 'trophies', label: 'Trophies' },
+  { id: 'history', label: 'Run Log' },
 ];
+
+const MAX_DISPLAYED_RUNS = 20;
+
+const RANK_COLOR: Record<StyleRank, string> = {
+  D: '#a9a6cf',
+  C: '#4d7bff',
+  B: '#3ef2ff',
+  A: '#4dff8a',
+  S: '#ffe14d',
+  SS: '#ff9a2e',
+  SSS: '#ff4df0',
+};
 
 const TIER_COLOR: Record<TrophyTier, string> = {
   BRONZE: '#cd7f32',
@@ -70,7 +85,7 @@ export class ShopModal {
           this.creditsEl,
           button(['Close ', kbd('ESC')], () => handlers.onClose(), 'ps1-btn--small'),
         ),
-        h('p', { class: 'ps1-sub' }, 'Spend Beat Credits earned from every run. Keys ', kbd('1'), ' ', kbd('2'), ' ', kbd('3'), ' switch tabs.'),
+        h('p', { class: 'ps1-sub' }, 'Spend Beat Credits earned from every run. Keys ', kbd('1'), ' ', kbd('2'), ' ', kbd('3'), ' ', kbd('4'), ' switch tabs.'),
         this.tabBar,
         h('div', { class: 'ps1-inset shop-body' }, this.body),
       ),
@@ -99,7 +114,8 @@ export class ShopModal {
     clear(this.body);
     if (this.tab === 'upgrades') this.body.appendChild(this.upgradesTab());
     else if (this.tab === 'classes') this.body.appendChild(this.classesTab());
-    else this.body.appendChild(this.trophiesTab());
+    else if (this.tab === 'trophies') this.body.appendChild(this.trophiesTab());
+    else this.body.appendChild(this.runLogTab());
   }
 
   private setTab(t: ShopTab): void {
@@ -277,6 +293,138 @@ export class ShopModal {
     );
   }
 
+  private runLogTab(): HTMLElement {
+    const data = this.save.getData();
+    const career = this.save.getCareerStats();
+    const totalGenres = GENRE_LIST.length || 100;
+    const bestScore = Math.max(data.highScore, this.save.getHighScore());
+
+    const summaryGrid = h(
+      'div',
+      {
+        attrs: { 'aria-label': 'Career summary' },
+        style:
+          'display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin-bottom:12px;',
+      },
+      careerStatCard('RUNS', fmtNum(career.runs), 'var(--c-cyan)'),
+      careerStatCard('WINS', fmtNum(career.victories), 'var(--c-green)'),
+      careerStatCard('KILLS', fmtNum(career.kills), 'var(--c-red)'),
+      careerStatCard('BOSSES', fmtNum(career.bossesDefeated), 'var(--c-orange)'),
+      careerStatCard('GENRES CLEARED', `${career.genresCleared.length} / ${totalGenres}`, 'var(--c-magenta)'),
+      careerStatCard('BEST SCORE', fmtNum(bestScore), 'var(--c-yellow)'),
+    );
+
+    const recentRuns = [...data.runHistory]
+      .sort((a, b) => b.timestamp - a.timestamp)
+      .slice(0, MAX_DISPLAYED_RUNS);
+
+    const listEl =
+      recentRuns.length === 0
+        ? h(
+            'div',
+            {
+              class: 'ps1-win',
+              style:
+                'padding:20px 16px;text-align:center;background:#120f3a;display:flex;flex-direction:column;gap:8px;align-items:center;',
+            },
+            h('div', { style: 'font-size:20px;', attrs: { 'aria-hidden': 'true' } }, '💾'),
+            h(
+              'div',
+              { style: 'font-family:var(--font-pixel);font-size:10px;letter-spacing:1px;color:var(--c-cyan);' },
+              'NO RUN DATA RECORDED',
+            ),
+            h(
+              'div',
+              { style: 'font-family:var(--font-term);font-size:17px;color:var(--ink-dim);' },
+              'Finish a run to write your first entry to the Memory Card.',
+            ),
+          )
+        : h(
+            'div',
+            {
+              attrs: { role: 'list', 'aria-label': 'Recent runs' },
+              style:
+                'display:flex;flex-direction:column;gap:8px;max-height:330px;overflow-y:auto;padding-right:4px;',
+            },
+            recentRuns.map((run) => this.runRow(run)),
+          );
+
+    return h(
+      'div',
+      null,
+      h('div', { class: 'shop-label' }, 'CAREER SUMMARY'),
+      summaryGrid,
+      h(
+        'div',
+        { class: 'shop-label' },
+        `MEMORY CARD LOG: ${recentRuns.length} / ${Math.min(data.runHistory.length || 0, MAX_DISPLAYED_RUNS)} SHOWN${data.runHistory.length > MAX_DISPLAYED_RUNS ? ` (${data.runHistory.length} SAVED)` : ''}`,
+      ),
+      listEl,
+    );
+  }
+
+  private runRow(run: RunSummary): HTMLElement {
+    const genre = GENRES[run.parentGenre];
+    const genreLabel = genre ? genre.name : run.parentGenre;
+    const genreColor = genre ? genre.palette.accent : '#3ef2ff';
+    const djChar = run.characterId ? CHARACTERS[run.characterId as PlayableCharacterId] : undefined;
+    const djLabel = djChar ? `${djChar.icon} ${djChar.name}` : run.characterId;
+    const outcomeColor = run.victory ? 'var(--c-green)' : 'var(--c-red)';
+    const outcomeBg = run.victory ? 'rgba(77, 255, 138, 0.14)' : 'rgba(255, 59, 92, 0.14)';
+
+    return h(
+      'div',
+      {
+        attrs: { role: 'listitem' },
+        style:
+          `display:flex;flex-direction:column;gap:6px;padding:8px 10px;background:#120f3a;border:2px solid var(--win-edge-lo);border-left:4px solid ${outcomeColor};box-shadow:2px 2px 0 #000;`,
+      },
+      h(
+        'div',
+        { style: 'display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;' },
+        h(
+          'div',
+          { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0;' },
+          h(
+            'span',
+            {
+              style: `font-family:var(--font-pixel);font-size:7px;letter-spacing:0.5px;padding:3px 6px;color:${outcomeColor};background:${outcomeBg};border:1px solid ${outcomeColor};`,
+            },
+            run.victory ? 'VICTORY' : 'DEFEAT',
+          ),
+          h(
+            'span',
+            {
+              style:
+                'font-family:var(--font-pixel);font-size:9px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px;',
+            },
+            run.trackTitle || 'UNTITLED TRACK',
+          ),
+          pill(genreLabel, genreColor),
+          djLabel ? pill(djLabel, djChar?.accentColor ?? '#a9a6cf') : null,
+        ),
+        run.peakStyleRank
+          ? h(
+              'span',
+              {
+                attrs: { 'aria-label': `Peak style rank ${run.peakStyleRank}` },
+                style: `font-family:var(--font-pixel);font-size:8px;padding:2px 6px;color:${RANK_COLOR[run.peakStyleRank]};border:1px solid ${RANK_COLOR[run.peakStyleRank]};background:#0b0a33;`,
+              },
+              `RANK ${run.peakStyleRank}`,
+            )
+          : null,
+      ),
+      h(
+        'div',
+        { class: 'chip-row', style: 'gap:6px;' },
+        runMetric('SCORE', fmtNum(run.score), 'var(--c-yellow)'),
+        runMetric('ACC', `${Math.round(run.accuracyPct)}%`, 'var(--c-cyan)'),
+        runMetric('COMBO', `${fmtNum(run.maxCombo)}x`, 'var(--c-magenta)'),
+        run.creditsEarned !== undefined ? pill(`+¢${fmtNum(run.creditsEarned)}`, '#fbbf24') : null,
+      ),
+    );
+  }
+
   handleKey(e: KeyboardEvent): boolean {
     if (e.key === 'Escape') {
       this.handlers.onClose();
@@ -293,6 +441,34 @@ export class ShopModal {
 
 function pill(label: string, color: string): HTMLElement {
   return h('span', { class: 'pill', style: { '--pill-color': color } }, label);
+}
+
+function careerStatCard(label: string, value: string, color: string): HTMLElement {
+  return h(
+    'div',
+    {
+      style:
+        `display:flex;flex-direction:column;gap:4px;padding:8px 10px;background:#120f3a;border:2px solid var(--win-edge-lo);border-top:2px solid ${color};box-shadow:2px 2px 0 #000;`,
+    },
+    h(
+      'span',
+      { style: 'font-family:var(--font-pixel);font-size:6px;letter-spacing:0.6px;color:var(--ink-dim);' },
+      label,
+    ),
+    h('span', { style: `font-family:var(--font-pixel);font-size:10px;color:${color};` }, value),
+  );
+}
+
+function runMetric(label: string, value: string, color: string): HTMLElement {
+  return h(
+    'span',
+    {
+      style:
+        'display:inline-flex;align-items:baseline;gap:4px;padding:2px 6px;background:#0b0a33;border:1px solid var(--win-edge-lo);font-family:var(--font-pixel);font-size:7px;',
+    },
+    h('span', { style: 'color:var(--ink-mute);' }, label),
+    h('span', { style: `color:${color};` }, value),
+  );
 }
 
 /** Two-tone class color swatch (primary body + accent stripe + visor dot). */

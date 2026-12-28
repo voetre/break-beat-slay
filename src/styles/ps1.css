@@ -3878,3 +3878,603 @@ button.chip:hover {
     padding: 8px 10px;
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/* Instruction Manual & Quick Reference (HelpModal)                           */
+/* -------------------------------------------------------------------------- */
+
+.help-backdrop {
+  padding: 14px;
+  z-index: 60;
+}
+
+.help-win {
+  width: min(100%, 980px);
+  max-height: min(92vh, 760px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  overflow: hidden;
+  box-shadow:
+    inset 0 0 0 var(--px) rgba(62, 242, 255, 0.2),
+    0 12px 40px rgba(0, 0, 0, 0.78);
+}
+
+.help-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: var(--px) solid var(--win-edge-lo);
+  min-width: 0;
+}
+
+.help-head-left {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.help-jewel-tag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.help-slps {
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  padding: 2px 6px;
+  color: #05040f;
+  background: var(--c-cyan);
+  border: 1px solid var(--win-edge-hi);
+}
+
+.help-disc-label {
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  color: var(--c-yellow);
+  letter-spacing: 0.06em;
+}
+
+.help-title {
+  font-size: clamp(13px, 2.2vw, 18px);
+  margin: 0;
+  color: var(--ink);
+  text-shadow: 2px 2px 0 #000;
+  overflow-wrap: anywhere;
+}
+
+.help-subtitle {
+  margin: 0;
+  font-size: 16px;
+  color: var(--ink-dim);
+  letter-spacing: 0.04em;
+}
+
+.help-disc {
+  flex: 0 0 auto;
+}
+
+.help-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+}
+
+.help-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.help-section {
+  background: rgba(5, 4, 15, 0.56);
+  border: var(--px) solid;
+  border-color: var(--win-edge-mid) var(--win-edge-xlo) var(--win-edge-xlo) var(--win-edge-mid);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+}
+
+.help-section.is-cyan { border-top-color: var(--c-cyan); }
+.help-section.is-yellow { border-top-color: var(--c-yellow); }
+.help-section.is-green { border-top-color: var(--c-green); }
+.help-section.is-magenta { border-top-color: var(--c-magenta); }
+
+.help-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed rgba(155, 155, 184, 0.35);
+}
+
+.help-section-icon {
+  font-family: var(--font-pixel);
+  font-size: 11px;
+  color: var(--c-yellow);
+  flex: 0 0 auto;
+}
+
+.help-section-title {
+  margin: 0;
+  font-family: var(--font-pixel);
+  font-size: 10px;
+  color: var(--ink);
+  letter-spacing: 0.04em;
+  overflow-wrap: anywhere;
+}
+
+.help-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.help-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.help-list--compact {
+  gap: 6px;
+}
+
+.help-row {
+  display: grid;
+  grid-template-columns: minmax(98px, 134px) minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  padding: 5px 7px;
+  background: rgba(15, 13, 46, 0.55);
+  border: 1px solid rgba(58, 58, 88, 0.7);
+  min-width: 0;
+}
+
+.help-keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.help-keycap {
+  display: inline-block;
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  line-height: 1.25;
+  padding: 3px 5px;
+  color: #fff;
+  background: linear-gradient(180deg, #3f3c87 0%, #1d1a4f 100%);
+  border: var(--px) solid;
+  border-color: var(--win-edge-hi) var(--win-edge-xlo) var(--win-edge-xlo) var(--win-edge-hi);
+  box-shadow: 0 2px 0 #05040f;
+  white-space: nowrap;
+}
+
+.help-key-sep {
+  font-size: 14px;
+  color: var(--ink-mute);
+}
+
+.help-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.help-row-label {
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  color: var(--c-cyan);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.help-row-note {
+  font-size: 15px;
+  line-height: 1.1;
+  color: var(--ink-dim);
+  overflow-wrap: anywhere;
+}
+
+.help-timing-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.help-timing-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 7px;
+  background: rgba(0, 0, 0, 0.45);
+  border: var(--px) solid var(--win-edge-lo);
+  min-width: 0;
+}
+
+.help-timing-card.is-perfect { border-color: var(--c-green); }
+.help-timing-card.is-good { border-color: var(--c-cyan); }
+.help-timing-card.is-off { border-color: var(--c-red); }
+
+.help-timing-name {
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  color: var(--ink);
+}
+
+.help-timing-card.is-perfect .help-timing-name { color: var(--c-green); }
+.help-timing-card.is-good .help-timing-name { color: var(--c-cyan); }
+.help-timing-card.is-off .help-timing-name { color: var(--c-red); }
+
+.help-timing-mult {
+  font-family: var(--font-pixel);
+  font-size: 7px;
+  color: var(--c-yellow);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.help-timing-desc {
+  font-size: 14px;
+  line-height: 1.1;
+  color: var(--ink-dim);
+  overflow-wrap: anywhere;
+}
+
+.help-meter-note {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.help-bullet {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 7px;
+  background: rgba(15, 13, 46, 0.48);
+  border: 1px solid rgba(58, 58, 88, 0.65);
+  min-width: 0;
+}
+
+.help-pill {
+  flex: 0 0 auto;
+  min-width: 58px;
+  text-align: center;
+  font-family: var(--font-pixel);
+  font-size: 7px;
+  padding: 4px 5px;
+  line-height: 1.2;
+  color: #05040f;
+  background: var(--c-cyan);
+  border: 1px solid var(--win-edge-hi);
+}
+
+.help-pill.is-gold { background: var(--c-yellow); }
+.help-pill.is-magenta { background: var(--c-magenta); color: #fff; }
+.help-pill.is-orange { background: var(--c-orange); }
+.help-pill.is-green { background: var(--c-green); }
+.help-pill.is-cyan { background: var(--c-cyan); }
+
+.help-bullet-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.help-bullet-title {
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.help-bullet-desc {
+  font-size: 15px;
+  line-height: 1.12;
+  color: var(--ink-dim);
+  overflow-wrap: anywhere;
+}
+
+.help-pad-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.help-pad-box {
+  padding: 8px;
+  background: rgba(0, 0, 0, 0.36);
+  border: 1px solid rgba(155, 155, 184, 0.35);
+  min-width: 0;
+}
+
+.help-pad-title {
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  color: var(--c-yellow);
+  margin-bottom: 6px;
+}
+
+.help-mini-list {
+  margin: 0;
+  padding-left: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 15px;
+  line-height: 1.15;
+  color: var(--ink-dim);
+}
+
+.help-mini-list strong {
+  color: var(--ink);
+  font-weight: 400;
+}
+
+.help-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: var(--px) solid var(--win-edge-lo);
+}
+
+.help-footer-hint {
+  font-size: 16px;
+  color: var(--ink-dim);
+}
+
+.help-close-btn {
+  margin-left: auto;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Run Log / Memory-Card Career History (ShopModal tab 4)                     */
+/* -------------------------------------------------------------------------- */
+
+.runlog-root,
+.runlog-wrap,
+.runlog-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.runlog-summary,
+.runlog-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 6px;
+  min-width: 0;
+}
+
+.runlog-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 9px;
+  background: rgba(5, 4, 15, 0.65);
+  border: var(--px) solid;
+  border-color: var(--win-edge-xlo) var(--win-edge-mid) var(--win-edge-mid) var(--win-edge-xlo);
+  min-width: 0;
+}
+
+.runlog-stat-label {
+  font-family: var(--font-pixel);
+  font-size: 7px;
+  color: var(--ink-mute);
+  letter-spacing: 0.05em;
+  overflow-wrap: anywhere;
+}
+
+.runlog-stat-val {
+  font-family: var(--font-pixel);
+  font-size: 11px;
+  color: var(--c-yellow);
+  text-shadow: 2px 2px 0 #000;
+  overflow-wrap: anywhere;
+}
+
+.runlog-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: min(48vh, 380px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 4px;
+  min-width: 0;
+}
+
+.runlog-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 11px;
+  background: linear-gradient(180deg, rgba(35, 32, 106, 0.42) 0%, rgba(11, 10, 51, 0.72) 100%);
+  border: var(--px) solid;
+  border-color: var(--win-edge-mid) var(--win-edge-xlo) var(--win-edge-xlo) var(--win-edge-mid);
+  border-left: 4px solid var(--c-cyan);
+  min-width: 0;
+}
+
+.runlog-card.is-win,
+.runlog-card.is-victory {
+  border-left-color: var(--c-green);
+}
+
+.runlog-card.is-loss,
+.runlog-card.is-defeat {
+  border-left-color: var(--c-red);
+}
+
+.runlog-card-head,
+.runlog-card-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.runlog-badge {
+  display: inline-block;
+  flex: 0 0 auto;
+  font-family: var(--font-pixel);
+  font-size: 7px;
+  line-height: 1.2;
+  padding: 3px 6px;
+  border: 1px solid var(--win-edge-hi);
+  text-transform: uppercase;
+}
+
+.runlog-badge.is-win,
+.runlog-badge.is-victory {
+  background: var(--c-green);
+  color: #05040f;
+}
+
+.runlog-badge.is-loss,
+.runlog-badge.is-defeat {
+  background: var(--c-red);
+  color: #fff;
+}
+
+.runlog-title {
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  color: var(--ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.runlog-genre {
+  display: inline-block;
+  font-family: var(--font-pixel);
+  font-size: 7px;
+  padding: 2px 6px;
+  color: var(--c-cyan);
+  background: rgba(62, 242, 255, 0.12);
+  border: 1px solid rgba(62, 242, 255, 0.55);
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+}
+
+.runlog-dj {
+  font-size: 16px;
+  color: var(--c-magenta);
+  overflow-wrap: anywhere;
+}
+
+.runlog-card-meta,
+.runlog-card-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 16px;
+  color: var(--ink-dim);
+  min-width: 0;
+}
+
+.runlog-card-meta strong,
+.runlog-card-stats strong {
+  color: var(--ink);
+  font-weight: 400;
+}
+
+.runlog-rank {
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  color: var(--c-yellow);
+  padding: 2px 5px;
+  background: rgba(255, 225, 77, 0.14);
+  border: 1px solid rgba(255, 225, 77, 0.55);
+}
+
+.runlog-credits {
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  color: var(--c-green);
+}
+
+.runlog-empty {
+  padding: 22px 14px;
+  text-align: center;
+  background: rgba(5, 4, 15, 0.52);
+  border: var(--px) dashed var(--win-edge-lo);
+  color: var(--ink-dim);
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+/* Responsive clamping: zero horizontal overflow at 1280×800 and 390×844 */
+@media (max-width: 820px) {
+  .help-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .help-backdrop {
+    padding: 8px;
+  }
+  .help-win {
+    width: calc(100vw - 16px);
+    max-height: 94vh;
+    padding: 11px;
+    gap: 9px;
+  }
+  .help-disc {
+    display: none;
+  }
+  .help-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .help-timing-grid,
+  .help-pad-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .help-footer-hint {
+    font-size: 14px;
+  }
+  .help-close-btn {
+    width: 100%;
+    margin-left: 0;
+  }
+  .runlog-summary,
+  .runlog-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .runlog-card {
+    padding: 8px 9px;
+  }
+}

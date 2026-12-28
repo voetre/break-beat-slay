@@ -2909,6 +2909,8 @@ export class SynthEngine {
   private musicBus: GainNode | null = null;
   private sfxBus: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private analyser: AnalyserNode | null = null;
+  private spectrumBuf: Uint8Array<ArrayBuffer> | null = null;
 
   private genre: ParentGenreId = 'electronic';
   private musicEnabled = true;
@@ -2977,6 +2979,8 @@ export class SynthEngine {
     this.musicBus = null;
     this.sfxBus = null;
     this.noiseBuffer = null;
+    this.analyser = null;
+    this.spectrumBuf = null;
   }
 
   private buildGraph(ctx: AudioContext): void {
@@ -3038,6 +3042,25 @@ export class SynthEngine {
     this.musicBus = musicBus;
     this.sfxBus = sfxBus;
     this.noiseBuffer = noise;
+
+    if (typeof ctx.createAnalyser === 'function') {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 64;
+      analyser.smoothingTimeConstant = 0.78;
+      master.connect(analyser);
+      this.analyser = analyser;
+      this.spectrumBuf = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+    } else {
+      this.analyser = null;
+      this.spectrumBuf = null;
+    }
+  }
+
+  /** Return real-time FFT magnitude bins (0..255, length 32), or null when unavailable/uninitialized. */
+  public getSpectrum(): Uint8Array | null {
+    if (!this.analyser || !this.spectrumBuf) return null;
+    this.analyser.getByteFrequencyData(this.spectrumBuf);
+    return this.spectrumBuf;
   }
 
   // ---------------------------------------------------------------- settings

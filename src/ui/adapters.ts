@@ -362,7 +362,7 @@ export class GameView {
   }
 
   /** Draws the current engine state and returns the snapshot used. */
-  render(settings: GameSettings): GameStateSnapshot {
+  render(settings: GameSettings, spectrum?: Uint8Array | null): GameStateSnapshot {
     const snap = this.engine.getSnapshot();
     const w = this.engine.getRenderWorld();
     const cam = w.camera;
@@ -396,7 +396,7 @@ export class GameView {
           }
         : undefined,
     };
-    this.renderer.render(this.bctx, snap, world, this.genre, this.subgenres, settings.crtScanlines);
+    this.renderer.render(this.bctx, snap, world, this.genre, this.subgenres, settings.crtScanlines, spectrum);
 
     const ctx = this.canvas.getContext('2d');
     if (ctx) {

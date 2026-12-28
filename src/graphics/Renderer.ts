@@ -146,6 +146,38 @@ interface SkylineMonolith {
   ledRows: number;
 }
 
+interface BossShatterSpark {
+  angle: number;
+  speed: number;
+  size: number;
+  color: string;
+  phase: number;
+  tumbleSpeed: number;
+}
+
+interface BossShatterHalo {
+  x: number;
+  y: number;
+  age: number;
+  duration: number;
+  accent: string;
+  sparks: BossShatterSpark[];
+}
+
+interface VictoryConfettiPiece {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  w: number;
+  h: number;
+  color: string;
+  phase: number;
+  swayAmp: number;
+  swayFreq: number;
+  tumbleSpeed: number;
+}
+
 const MAX_AFTERIMAGES = 14;
 const MAX_DECALS = 48;
 const MAX_GLOW_CACHE = 64;
@@ -154,6 +186,18 @@ const VOID_STAR_COUNT = 72;
 const SKYLINE_STRIP_WIDTH = 576;
 const SKYLINE_COL_WIDTH = 16;
 const BOSS_WARNING_DURATION = 1.8;
+const BOSS_SHATTER_DURATION = 1.1;
+const BOSS_SHATTER_SPARK_COUNT = 28;
+const VICTORY_CONFETTI_COUNT = 64;
+const VICTORY_CONFETTI_COLORS = [
+  '#ffd84d',
+  '#ff4d9a',
+  '#00f0ff',
+  '#a6ff00',
+  '#ffffff',
+  '#ff9b42',
+  '#9d6bff',
+];
 const SYNERGY_BANNER_DURATION = 2.0;
 const COMBO_CALLOUT_DURATION = 1.6;
 const COMBO_MILESTONES: ReadonlyArray<{ threshold: number; text: string; color: string }> = [
@@ -181,8 +225,12 @@ export class Renderer {
   private chromaFlashTimer = 0;
   private lastKillCount = 0;
   private lastBossUid: number | null = null;
+  private lastBossAlivePos: { x: number; y: number; uid: number } | null = null;
+  private bossShatterHalos: BossShatterHalo[] = [];
   private bossWarningTimer = 0;
   private bossWarningName = '';
+  private victoryConfetti: VictoryConfettiPiece[] = [];
+  private victoryAnimTime = 0;
   private lastSynergyCount = 0;
   private lastSynergyIds = new Set<string>();
   private synergyBannerTimer = 0;
@@ -202,8 +250,12 @@ export class Renderer {
     this.chromaFlashTimer = 0;
     this.lastKillCount = 0;
     this.lastBossUid = null;
+    this.lastBossAlivePos = null;
+    this.bossShatterHalos.length = 0;
     this.bossWarningTimer = 0;
     this.bossWarningName = '';
+    this.victoryConfetti.length = 0;
+    this.victoryAnimTime = 0;
     this.lastSynergyCount = 0;
     this.lastSynergyIds.clear();
     this.synergyBannerTimer = 0;
@@ -296,8 +348,12 @@ export class Renderer {
       this.lastKillCount = state.kills;
       this.ghostTimer = 0;
       this.lastBossUid = null;
+      this.lastBossAlivePos = null;
+      this.bossShatterHalos.length = 0;
       this.bossWarningTimer = 0;
       this.bossWarningName = '';
+      this.victoryConfetti.length = 0;
+      this.victoryAnimTime = 0;
       this.lastSynergyCount = 0;
       this.lastSynergyIds.clear();
       this.synergyBannerTimer = 0;
@@ -309,18 +365,65 @@ export class Renderer {
       this.ensureDustMotes();
     }
 
-    // Track boss spawn for PS1 BOSS WARNING splash banner
-    if (state.elapsedSec < 1 || !state.activeBoss) {
+    // Track boss spawn for PS1 BOSS WARNING splash banner & Boss Shatter Halo on defeat
+    if (state.elapsedSec < 1) {
+      this.lastBossUid = null;
+      this.lastBossAlivePos = null;
+      this.bossShatterHalos.length = 0;
+      this.bossWarningTimer = 0;
+      this.bossWarningName = '';
+    } else if (state.activeBoss && state.activeBoss.hp > 0) {
+      this.lastBossAlivePos = {
+        x: state.activeBoss.x,
+        y: state.activeBoss.y,
+        uid: state.activeBoss.uid,
+      };
+      if (state.activeBoss.uid !== this.lastBossUid) {
+        this.lastBossUid = state.activeBoss.uid;
+        this.bossWarningTimer = BOSS_WARNING_DURATION;
+        this.bossWarningName = state.activeBoss.name.toUpperCase();
+      }
+    } else {
+      if (!isReset && this.lastBossAlivePos !== null && state.kills > this.lastKillCount) {
+        this.spawnBossShatterHalo(this.lastBossAlivePos.x, this.lastBossAlivePos.y, palette.accent);
+        this.chromaFlashTimer = Math.max(this.chromaFlashTimer, 0.22);
+        this.speedLineTimer = Math.max(this.speedLineTimer, 0.25);
+      }
+      this.lastBossAlivePos = null;
       this.lastBossUid = null;
       this.bossWarningTimer = 0;
       this.bossWarningName = '';
-    } else if (state.activeBoss.hp > 0 && state.activeBoss.uid !== this.lastBossUid) {
-      this.lastBossUid = state.activeBoss.uid;
-      this.bossWarningTimer = BOSS_WARNING_DURATION;
-      this.bossWarningName = state.activeBoss.name.toUpperCase();
     }
     if (this.bossWarningTimer > 0) {
       this.bossWarningTimer = Math.max(0, this.bossWarningTimer - dt);
+    }
+
+    // Advance Boss Shatter Halos
+    for (let i = this.bossShatterHalos.length - 1; i >= 0; i--) {
+      this.bossShatterHalos[i].age += dt;
+      if (this.bossShatterHalos[i].age >= this.bossShatterHalos[i].duration) {
+        this.bossShatterHalos.splice(i, 1);
+      }
+    }
+
+    // Update PS1 Victory Confetti Shower
+    if (state.status === 'VICTORY' && state.elapsedSec >= 1) {
+      const confettiDt = dt > 0.0005 ? dt : 1 / 60;
+      this.victoryAnimTime += confettiDt;
+      this.ensureVictoryConfetti();
+      for (const c of this.victoryConfetti) {
+        c.x += (c.vx + Math.sin(this.victoryAnimTime * c.swayFreq + c.phase) * c.swayAmp) * confettiDt;
+        c.y += c.vy * confettiDt;
+        if (c.y > INTERNAL_HEIGHT + 8) {
+          c.y = -6 - Math.random() * 14;
+          c.x = Math.random() * INTERNAL_WIDTH;
+        }
+        if (c.x < -8) c.x = INTERNAL_WIDTH + 6;
+        if (c.x > INTERNAL_WIDTH + 8) c.x = -6;
+      }
+    } else if (this.victoryConfetti.length > 0 || this.victoryAnimTime > 0) {
+      this.victoryConfetti.length = 0;
+      this.victoryAnimTime = 0;
     }
 
     // Track newly unlocked Overclock Synergies for PS1 splash ribbon banner
@@ -882,7 +985,8 @@ export class Renderer {
     world: RenderWorld,
     genre: GenreDefinition,
     subgenres: SubgenreModifier[],
-    crtScanlines: boolean
+    crtScanlines: boolean,
+    spectrum?: Uint8Array | null
   ): void {
     ctx.save();
     ctx.imageSmoothingEnabled = false;
@@ -1014,6 +1118,11 @@ export class Renderer {
       this.drawParticle(ctx, pt);
     }
 
+    // 10b. Boss Shatter Radiant Halo (triple expanding rings + 28 pixel confetti sparks)
+    if (this.bossShatterHalos.length > 0) {
+      this.drawBossShatterHalos(ctx);
+    }
+
     // 11. Floating text
     for (const ft of world.floatingTexts) {
       const alpha = Math.max(0, Math.min(1, ft.life / Math.max(0.01, ft.maxLife)));
@@ -1032,8 +1141,8 @@ export class Renderer {
     // 11b. Ambient drifting dust motes / music notes
     this.drawAmbientDust(ctx, palette, beatPulse);
 
-    // 11c. Perimeter beat spectrum equalizer
-    this.drawPerimeterEqualizer(ctx, state, palette, beatPulse);
+    // 11c. Perimeter beat spectrum equalizer (live Web Audio FFT when available)
+    this.drawPerimeterEqualizer(ctx, state, palette, beatPulse, spectrum);
 
     // 12. Chromatic edge flash & Katana ZERO radial speed lines on big hits / Groove 100
     if (this.speedLineTimer > 0) {
@@ -1067,6 +1176,11 @@ export class Renderer {
     // 13d. PS1 Arcade Combo Milestone stamp callout
     if (this.comboCalloutTimer > 0 && this.comboCalloutText.length > 0) {
       this.drawComboMilestoneCallout(ctx, state.elapsedSec, beatPulse);
+    }
+
+    // 13e. PS1 Victory Confetti Shower
+    if (state.status === 'VICTORY' && this.victoryConfetti.length > 0) {
+      this.drawVictoryConfetti(ctx);
     }
 
     // 14. Optional PS1 CRT scanlines, vignette & FEVER corner pulse
@@ -1458,39 +1572,216 @@ export class Renderer {
     ctx: CanvasRenderingContext2D,
     state: GameStateSnapshot,
     palette: GenreDefinition['palette'],
-    beatPulse: number
+    beatPulse: number,
+    spectrum?: Uint8Array | null
   ): void {
     const bars = 24;
     const barW = Math.floor(INTERNAL_WIDTH / bars);
-    const energy = 0.3 + beatPulse * 0.75 + Math.min(0.45, state.combo * 0.015);
+    const maxBarH = state.player.groove >= 100 ? 11 : 8;
     const t = state.elapsedSec;
 
+    // Detect live Web Audio FFT energy
+    let hasLiveFft = false;
+    if (spectrum && spectrum.length > 0) {
+      let energySum = 0;
+      const sampleEnd = Math.min(spectrum.length, 64);
+      for (let i = 0; i < sampleEnd; i++) {
+        energySum += spectrum[i];
+      }
+      hasLiveFft = energySum > 0;
+    }
+
     ctx.save();
+    const half = bars / 2;
+    const proceduralEnergy = 0.3 + beatPulse * 0.75 + Math.min(0.45, state.combo * 0.015);
+    const usableBins = spectrum ? Math.max(half, Math.floor(spectrum.length * 0.72)) : 0;
+
     for (let i = 0; i < bars; i++) {
-      const wave =
-        0.35 +
-        0.45 * Math.abs(Math.sin(t * 7.5 + i * 0.55)) +
-        0.2 * Math.abs(Math.cos(t * 11 - i * 0.38));
-      const h = Math.max(1, Math.round(wave * energy * (state.player.groove >= 100 ? 9 : 6)));
+      let h: number;
+      let peakNorm = beatPulse;
+
+      if (hasLiveFft && spectrum) {
+        // Mirror bass in the center, mids outward, treble at the left/right edges
+        const dist = i < half ? half - 1 - i : i - half;
+        const frac0 = Math.pow(dist / half, 1.25);
+        const frac1 = Math.pow((dist + 1) / half, 1.25);
+        const b0 = Math.min(spectrum.length - 1, Math.floor(frac0 * usableBins));
+        const b1 = Math.min(spectrum.length - 1, Math.max(b0, Math.floor(frac1 * usableBins)));
+        let sum = 0;
+        let count = 0;
+        for (let b = b0; b <= b1; b++) {
+          sum += spectrum[b];
+          count++;
+        }
+        const norm = Math.pow((count > 0 ? sum / count : 0) / 255, 0.85);
+        peakNorm = norm;
+        h = Math.max(1, Math.round(norm * (maxBarH + 3)));
+      } else {
+        const wave =
+          0.35 +
+          0.45 * Math.abs(Math.sin(t * 7.5 + i * 0.55)) +
+          0.2 * Math.abs(Math.cos(t * 11 - i * 0.38));
+        h = Math.max(1, Math.round(wave * proceduralEnergy * (state.player.groove >= 100 ? 9 : 6)));
+      }
+
       const x = i * barW + 1;
       const w = Math.max(2, barW - 3);
       const color = i % 2 === 0 ? palette.accent : palette.highlight;
 
       // Bottom edge bars
-      ctx.globalAlpha = 0.26 + beatPulse * 0.2;
+      ctx.globalAlpha = hasLiveFft ? 0.3 + peakNorm * 0.35 : 0.26 + beatPulse * 0.2;
       ctx.fillStyle = color;
       ctx.fillRect(x, INTERNAL_HEIGHT - h, w, h);
 
       // Crisp bright cap pixel
-      ctx.globalAlpha = 0.55 + beatPulse * 0.3;
+      ctx.globalAlpha = hasLiveFft ? 0.6 + peakNorm * 0.38 : 0.55 + beatPulse * 0.3;
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(x, INTERNAL_HEIGHT - h, w, 1);
 
       // Mirrored subtle top edge bars
       const th = Math.max(1, Math.round(h * 0.55));
-      ctx.globalAlpha = 0.14 + beatPulse * 0.12;
+      ctx.globalAlpha = hasLiveFft ? 0.16 + peakNorm * 0.2 : 0.14 + beatPulse * 0.12;
       ctx.fillStyle = color;
       ctx.fillRect(x, 0, w, th);
+    }
+    ctx.restore();
+  }
+
+  private spawnBossShatterHalo(x: number, y: number, accent: string): void {
+    const sparkPalette = ['#ffffff', '#ffd84d', '#fff6a8', accent, '#00f0ff'];
+    const sparks: BossShatterSpark[] = [];
+    for (let i = 0; i < BOSS_SHATTER_SPARK_COUNT; i++) {
+      const baseAngle = (i / BOSS_SHATTER_SPARK_COUNT) * Math.PI * 2;
+      sparks.push({
+        angle: baseAngle + (Math.random() - 0.5) * 0.22,
+        speed: 62 + Math.random() * 128,
+        size: i % 4 === 0 ? 4 : i % 2 === 0 ? 3 : 2,
+        color: sparkPalette[i % sparkPalette.length],
+        phase: Math.random() * Math.PI * 2,
+        tumbleSpeed: 10 + Math.random() * 14,
+      });
+    }
+    this.bossShatterHalos.push({
+      x,
+      y,
+      age: 0,
+      duration: BOSS_SHATTER_DURATION,
+      accent,
+      sparks,
+    });
+  }
+
+  private drawBossShatterHalos(ctx: CanvasRenderingContext2D): void {
+    const easeOutCubic = (v: number): number => 1 - Math.pow(1 - v, 3);
+    const easeOutQuad = (v: number): number => 1 - (1 - v) * (1 - v);
+
+    ctx.save();
+    for (const halo of this.bossShatterHalos) {
+      const t = Math.max(0, Math.min(1, halo.age / halo.duration));
+      const hx = Math.round(halo.x);
+      const hy = Math.round(halo.y);
+
+      // Early white-gold core flare
+      if (t < 0.32) {
+        const flashEnv = 1 - t / 0.32;
+        this.drawGlow(ctx, hx, hy, 26 + easeOutCubic(t / 0.32) * 48, '#ffffff', flashEnv * 0.65);
+        this.drawGlow(ctx, hx, hy, 18 + easeOutCubic(t / 0.32) * 32, '#ffd84d', flashEnv * 0.5);
+      }
+
+      // Triple expanding radiant shockwave rings: white, gold, accent
+      const rings: ReadonlyArray<{ delay: number; maxR: number; color: string; maxW: number }> = [
+        { delay: 0, maxR: 168, color: '#ffffff', maxW: 4 },
+        { delay: 0.06, maxR: 136, color: '#ffd84d', maxW: 3.5 },
+        { delay: 0.14, maxR: 108, color: halo.accent, maxW: 3 },
+      ];
+
+      ctx.globalCompositeOperation = 'lighter';
+      for (const ring of rings) {
+        if (t <= ring.delay) continue;
+        const rt = Math.max(0, Math.min(1, (t - ring.delay) / (1 - ring.delay)));
+        const r = Math.max(4, Math.round(8 + easeOutCubic(rt) * ring.maxR));
+        const alpha = Math.pow(1 - rt, 1.45) * 0.92;
+        if (alpha <= 0.01) continue;
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = ring.color;
+        ctx.lineWidth = Math.max(1, ring.maxW * (1 - rt * 0.72));
+        ctx.beginPath();
+        ctx.arc(hx, hy, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalCompositeOperation = 'source-over';
+
+      // 28 glowing pixel confetti sparks flying outward
+      const distEase = easeOutQuad(t);
+      const gravityDrop = t * t * 34;
+      const sparkAlpha = Math.max(0, Math.min(1, (1 - t) * 1.35));
+
+      for (const sp of halo.sparks) {
+        const dist = sp.speed * distEase * 0.92;
+        const sx = Math.round(hx + Math.cos(sp.angle) * dist);
+        const sy = Math.round(hy + Math.sin(sp.angle) * dist * 0.88 + gravityDrop);
+        const tumble = Math.cos(halo.age * sp.tumbleSpeed + sp.phase);
+        const w = Math.max(1, Math.round(sp.size * (0.45 + Math.abs(tumble) * 0.75)));
+        const h = Math.max(1, Math.round(sp.size * (tumble >= 0 ? 1 : 0.6)));
+
+        ctx.globalAlpha = sparkAlpha;
+        ctx.fillStyle = sp.color;
+        ctx.fillRect(sx - Math.floor(w / 2), sy - Math.floor(h / 2), w, h);
+
+        // Hot white core glint
+        if (t < 0.65 && Math.abs(tumble) > 0.55) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(sx, sy, 1, 1);
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  private ensureVictoryConfetti(): void {
+    if (this.victoryConfetti.length >= VICTORY_CONFETTI_COUNT) return;
+    while (this.victoryConfetti.length < VICTORY_CONFETTI_COUNT) {
+      const idx = this.victoryConfetti.length;
+      this.victoryConfetti.push({
+        x: Math.random() * INTERNAL_WIDTH,
+        y: Math.random() * (INTERNAL_HEIGHT + 24) - 24,
+        vx: (Math.random() - 0.5) * 14,
+        vy: 26 + Math.random() * 34,
+        w: idx % 3 === 0 ? 4 : 3,
+        h: idx % 4 === 0 ? 3 : 2,
+        color: VICTORY_CONFETTI_COLORS[idx % VICTORY_CONFETTI_COLORS.length],
+        phase: Math.random() * Math.PI * 2,
+        swayAmp: 12 + Math.random() * 18,
+        swayFreq: 2.2 + Math.random() * 2.6,
+        tumbleSpeed: 4 + Math.random() * 7,
+      });
+    }
+  }
+
+  private drawVictoryConfetti(ctx: CanvasRenderingContext2D): void {
+    ctx.save();
+    for (const c of this.victoryConfetti) {
+      const tumble = Math.cos(this.victoryAnimTime * c.tumbleSpeed + c.phase);
+      const cw = Math.max(1, Math.round(c.w * Math.abs(tumble)));
+      const ch = Math.max(1, Math.round(c.h * (0.65 + 0.35 * Math.abs(Math.sin(this.victoryAnimTime * c.tumbleSpeed + c.phase)))));
+      const rx = Math.round(c.x - cw / 2);
+      const ry = Math.round(c.y - ch / 2);
+
+      // Subtle dark pixel shadow for crisp PS1 contrast
+      ctx.globalAlpha = 0.45;
+      ctx.fillStyle = '#0d0a12';
+      ctx.fillRect(rx + 1, ry + 1, cw, ch);
+
+      // Celebratory strip body
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = c.color;
+      ctx.fillRect(rx, ry, cw, ch);
+
+      // Bright glint when flat side faces the camera
+      if (Math.abs(tumble) > 0.68 && c.color !== '#ffffff') {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(rx, ry, 1, 1);
+      }
     }
     ctx.restore();
   }

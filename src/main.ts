@@ -22,6 +22,7 @@ import { GamepadInput, TouchControls, type GamepadFrame } from './ui/GamepadInpu
 import { CodexModal } from './ui/CodexModal';
 import { CalibrationModal } from './ui/CalibrationModal';
 import { GameHUD } from './ui/GameHUD';
+import { HelpModal } from './ui/HelpModal';
 import { PauseModal } from './ui/PauseModal';
 import { SongSelector, type SongSelectorTab } from './ui/SongSelector';
 import { SummaryModal, type TourProgress } from './ui/SummaryModal';
@@ -189,6 +190,41 @@ function openCalibration(): void {
       onCancel: closeModal,
     }),
   );
+}
+
+function openHelp(): void {
+  if (modal instanceof HelpModal) {
+    closeHelp();
+    return;
+  }
+  const r = run;
+  let pausedForHelp = false;
+  if (r && !r.ended && screen === 'game' && r.view.engine.getStatus() === 'PLAYING') {
+    r.view.engine.togglePause();
+    deck.pause();
+    r.hud.setPlaying(false);
+    pausedForHelp = true;
+  }
+  openModal(
+    new HelpModal({
+      onClose: () => {
+        closeModal();
+        if (pausedForHelp && r && run === r && !r.ended && r.view.engine.getStatus() === 'PAUSED') {
+          r.view.engine.togglePause();
+          deck.resume();
+          r.hud.setPlaying(true);
+          input.keys.clear();
+        }
+      },
+    }),
+  );
+}
+
+function closeHelp(): void {
+  if (modal instanceof HelpModal) {
+    // Delegate to HelpModal's own close handler so any paused run resumes cleanly.
+    modal.handleKey(new KeyboardEvent('keydown', { key: 'Escape' }));
+  }
 }
 
 function showTitle(): void {
@@ -685,7 +721,7 @@ function frame(now: number): void {
 
     engine.update(dt, deck.externalTime());
     deck.tick();
-    const snap = r.view.render(settings());
+    const snap = r.view.render(settings(), deck.synth.getSpectrum?.() ?? null);
     r.hud.update(snap);
     driveIntensity(snap);
   }
@@ -716,6 +752,11 @@ window.addEventListener('keydown', (e) => {
 
   if (modal) {
     if (modal.handleKey(e)) e.preventDefault();
+    return;
+  }
+  if (!e.repeat && (key === 'h' || e.key === '?')) {
+    e.preventDefault();
+    openHelp();
     return;
   }
   if (screen === 'title') {

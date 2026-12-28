@@ -21,13 +21,13 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
   - *Hades / Vampire Survivors / Balatro* style evolutions highlighted on upgrade cards, announced with a **⚡ OVERCLOCK SYNERGY! ⚡** PS1 ribbon splash banner, plus **Relic Rerolls (`R`)**.
 - **Style Rank (`D → SSS`), Arcade Combo Callouts & FEVER OVERDRIVE**:
   - On-beat streaks trigger arcade stamp callouts (`25/50/100/150/200/300 HIT!`) and ignite Fever Overdrive: faster attacks, 2× score & XP, golden aura, corner vignette pulse, and radial speed lines.
-- **Beat Shop, 12 Remix Mutators & 36 PS1 Trophies**:
-  - Earn **Beat Credits (¢)** to buy 8 permanent upgrades and unlock classes. Toggle **12 Remix Mutators** (*Double-Time*, *Glass Cannon*, *Boss Rush*, *Chaos Mods*, *Iron Beat*, *Encore Horde*, *Turbo Bosses*, *Hyper Groove*, *Vampiric Arena*, *No Dash*, *Lucky Crates*, *Bullet Storm*) for score & credit multipliers. **36 PS1 Memory-Card Trophies** spanning Century milestones, bestiary discovery, combo mastery, and SSS clears.
+- **Beat Shop, Run Log, 12 Remix Mutators & 36 PS1 Trophies**:
+  - Earn **Beat Credits (¢)** to buy 8 permanent upgrades and unlock classes. Toggle **12 Remix Mutators** (*Double-Time*, *Glass Cannon*, *Boss Rush*, *Chaos Mods*, *Iron Beat*, *Encore Horde*, *Turbo Bosses*, *Hyper Groove*, *Vampiric Arena*, *No Dash*, *Lucky Crates*, *Bullet Storm*) for score & credit multipliers. **36 PS1 Memory-Card Trophies** spanning Century milestones, bestiary discovery, combo mastery, and SSS clears, plus a **`4: Run Log`** tab tracking career totals and your last 20 runs!
 - **Live PS1 Attract-Mode Title & Audio Calibration Wizard**:
   - The Title Screen features a live **480×270 pixelated Attract-Mode Canvas** cycling through 16 genres with scrolling floor patterns, spotlights, equalizer bars, and parading 2-frame pixel creatures (paused automatically during gameplay).
   - Built-in **8-Tap Audio/Visual Beat Calibration Wizard** plays a 120 BPM metronome click synced to a converging diamond reticle to auto-compute and persist your `globalBeatOffsetMs`.
 - **GOTY Pixel-Art Eye Candy & Interactive Arena**:
-  - Fixed `480×270` internal pixel-art canvas with a **PS1 Parallax Void & Distant Skyline Horizon**, **chunky beveled LED Arena Rim Walls**, **PS1 BOSS WARNING** caution-tape banners, **Boss HP phase notches (50%/25%) & crackling Enrage Lightning Arcs (<=35% HP)**, **OVERCLOCK SYNERGY** ribbon banners, **Arcade Combo Callouts**, **true glowing laser beams**, sweeping stage spotlight cones, genre-themed corner props, additive glow pools, perimeter beat equalizer, afterimages, squash-and-stretch, dust motes & pixel notes, chromatic/speed-line bursts, fading floor decals, and toggleable CRT scanlines.
+  - Fixed `480×270` internal pixel-art canvas with a **PS1 Parallax Void & Distant Skyline Horizon**, **chunky beveled LED Arena Rim Walls**, **real-time Web Audio FFT spectrum equalizer**, **PS1 BOSS WARNING** caution-tape banners, **Boss HP phase notches (50%/25%) & crackling Enrage Lightning Arcs (<=35% HP)**, **Boss Shatter Radiant Halo**, **PS1 Victory Confetti Shower**, **OVERCLOCK SYNERGY** ribbon banners, **Arcade Combo Callouts**, **true glowing laser beams**, sweeping stage spotlight cones, genre-themed corner props, additive glow pools, afterimages, squash-and-stretch, dust motes & pixel notes, chromatic/speed-line bursts, fading floor decals, and toggleable CRT scanlines.
   - **Build & Synergy Inspector Drawer (`Tab`)**: View active Relics, Overclocked Synergies, and **"1 RELIC AWAY!"** near-miss synergy hints mid-run.
   - **Destructible Vinyl Crates & Boomboxes**, **Risk/Reward Beat Shrines**, and **Spinning PS1 Memory-Card Boss Chests**.
 - **YouTube Music, 212-Track Curated Jukebox & Local Audio**:
@@ -50,6 +50,7 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 | `1` / `2` / `3` | Pick Level-Up Relic |
 | `R` | Reroll Level-Up Relics |
 | `Tab` | Toggle Build & Synergy Drawer |
+| `H` / `?` | PS1 Instruction Manual |
 | `/` (in Codex) | Search Creatures & Modifiers |
 | `M` | Mute / Unmute |
 | `Esc` / `Start` | Pause / Settings |
@@ -59,6 +60,6 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm test         # Vitest suite (60 tests across 10 suites)
+npm test         # Vitest suite (63 tests across 11 suites)
 npm run build    # Zero-warning code-split production build (5 lean chunks)
 ```
