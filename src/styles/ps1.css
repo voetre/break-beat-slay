@@ -2781,3 +2781,348 @@ button.chip:hover {
     animation: none !important;
   }
 }
+
+/* ========================================================================== */
+/* Phase F — Daily Challenge, Album Tour, mode badges, touch controls         */
+/* ========================================================================== */
+
+/* ---- Title: Daily Challenge -------------------------------------------- */
+.ps1-btn--daily {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 10px 12px;
+  text-align: left;
+  background: linear-gradient(180deg, #ff9a2e 0%, #a1361a 100%);
+  color: #fff;
+}
+
+.ps1-btn--daily:hover,
+.ps1-btn--daily:focus-visible {
+  background: linear-gradient(180deg, #ffb85c 0%, #c4471f 100%);
+  color: #fff;
+}
+
+.ps1-btn--daily.is-cleared {
+  background: linear-gradient(180deg, #3b7a5a 0%, #16382a 100%);
+}
+
+.daily-head,
+.tour-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.daily-title {
+  font-size: 12px;
+  color: var(--c-yellow);
+}
+
+.daily-name {
+  min-width: 0;
+  font-size: 8px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+
+.daily-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.daily-chips .pill {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.daily-best {
+  font-size: 7px;
+  color: var(--c-yellow);
+}
+
+.daily-badge {
+  flex: none;
+  padding: 2px 6px;
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  line-height: 1.6;
+  color: #241600;
+  background: var(--c-yellow);
+  border: 1px solid #000;
+  box-shadow: 2px 2px 0 #000;
+  text-shadow: none;
+  white-space: nowrap;
+}
+
+.daily-badge.is-cleared {
+  color: #001a0d;
+  background: var(--c-green);
+}
+
+/* ---- Title: Album Tour -------------------------------------------------- */
+.ps1-btn--tour {
+  flex-direction: column;
+  gap: 4px;
+  background: linear-gradient(180deg, #a04dff 0%, #3a1680 100%);
+  color: #fff;
+}
+
+.ps1-btn--tour:hover,
+.ps1-btn--tour:focus-visible {
+  background: linear-gradient(180deg, #bd7aff 0%, #5121a8 100%);
+  color: #fff;
+}
+
+.tour-btn-sub {
+  font-size: 7px;
+  letter-spacing: 0;
+  color: var(--ink-dim);
+}
+
+.tour-picker-win {
+  width: min(100%, 760px);
+  max-height: calc(100dvh - 32px);
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.tour-picker-hint {
+  margin: 4px 0 10px;
+}
+
+.tour-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 10px;
+}
+
+.tour-card {
+  --tour-accent: var(--c-cyan);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  text-align: left;
+  font-family: var(--font-pixel);
+  color: var(--ink);
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.6));
+  border: var(--px) solid var(--tour-accent);
+  box-shadow: 3px 3px 0 #000;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.tour-card:hover,
+.tour-card:focus-visible {
+  outline: none;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tour-accent) 30%, #000), rgba(0, 0, 0, 0.6));
+}
+
+.tour-card:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #000;
+}
+
+.tour-card-name {
+  min-width: 0;
+  font-size: 10px;
+  color: var(--tour-accent);
+  text-shadow: 1px 1px 0 #000;
+}
+
+.tour-card-desc {
+  font-family: var(--font-term);
+  font-size: 16px;
+  line-height: 1.1;
+  color: var(--ink-dim);
+}
+
+.tour-tracklist {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tour-track {
+  font-size: 7px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+
+/* ---- Summary: mode badges ---------------------------------------------- */
+.mode-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: -4px 0 12px;
+}
+
+.mode-badge {
+  max-width: 100%;
+  padding: 4px 8px;
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  line-height: 1.6;
+  text-align: center;
+  color: var(--c-yellow);
+  background: #000;
+  border: var(--px) solid currentColor;
+  box-shadow: 3px 3px 0 #000;
+  overflow-wrap: anywhere;
+}
+
+.mode-badge.is-daily { color: var(--c-orange); }
+.mode-badge.is-daily.is-win { color: var(--c-green); }
+.mode-badge.is-tour { color: var(--c-purple); }
+.mode-badge.is-tour.is-complete { color: var(--c-yellow); animation: mode-badge-pop 0.6s steps(3) 2; }
+.mode-badge.is-tour.is-failed { color: var(--c-red); }
+.mode-badge.is-sub { font-size: 8px; color: var(--ink-dim); }
+
+@keyframes mode-badge-pop {
+  50% { transform: scale(1.08); }
+}
+
+/* ---- Touch controls (coarse pointers only; mounted by main.ts) ---------- */
+.touch-controls {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40; /* above the HUD, below modals (50) and toasts */
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 calc(12px + env(safe-area-inset-right, 0px)) calc(14px + var(--safe-bot)) calc(12px + env(safe-area-inset-left, 0px));
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.touch-controls[hidden] { display: none; }
+
+.touch-dpad,
+.touch-btn {
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.touch-dpad {
+  position: relative;
+  flex: none;
+  width: 128px;
+  height: 128px;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.12)) center / 38px 100% no-repeat,
+    linear-gradient(rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.12)) center / 100% 38px no-repeat;
+  border: var(--px) solid rgba(232, 232, 244, 0.35);
+  border-radius: 50%;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.5);
+  opacity: 0.7;
+}
+
+.touch-dpad.is-active { opacity: 0.95; }
+
+.touch-dpad-arrow {
+  position: absolute;
+  font-size: 12px;
+  line-height: 1;
+  color: rgba(242, 240, 255, 0.75);
+  text-shadow: 1px 1px 0 #000;
+}
+
+.touch-dpad-arrow.is-up { top: 6px; left: 50%; transform: translateX(-50%); }
+.touch-dpad-arrow.is-down { bottom: 6px; left: 50%; transform: translateX(-50%); }
+.touch-dpad-arrow.is-left { left: 6px; top: 50%; transform: translateY(-50%); }
+.touch-dpad-arrow.is-right { right: 6px; top: 50%; transform: translateY(-50%); }
+
+.touch-dpad-label {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, 28px);
+  font-family: var(--font-pixel);
+  font-size: 6px;
+  color: rgba(242, 240, 255, 0.55);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.touch-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+  background: rgba(62, 242, 255, 0.35);
+  border: var(--px) solid rgba(62, 242, 255, 0.8);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.touch-actions {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(2, 64px);
+  grid-template-areas:
+    'brk dash'
+    'atk atk';
+  gap: 10px;
+}
+
+.touch-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 64px;
+  padding: 0;
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  color: #fff;
+  text-shadow: 1px 1px 0 #000;
+  background: rgba(42, 39, 102, 0.55);
+  border: var(--px) solid;
+  border-color: rgba(232, 232, 244, 0.6) rgba(18, 18, 31, 0.8) rgba(18, 18, 31, 0.8) rgba(232, 232, 244, 0.6);
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.5);
+  opacity: 0.8;
+}
+
+.touch-btn.is-down {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5);
+  opacity: 1;
+}
+
+.touch-btn.is-atk { grid-area: atk; background: rgba(255, 59, 92, 0.5); }
+.touch-btn.is-dash { grid-area: dash; background: rgba(77, 123, 255, 0.5); }
+.touch-btn.is-break {
+  grid-area: brk;
+  color: #241600;
+  text-shadow: 1px 1px 0 rgba(255, 255, 255, 0.4);
+  background: rgba(255, 225, 77, 0.45);
+}
+
+@media (max-width: 420px) {
+  .touch-dpad { width: 112px; height: 112px; }
+  .touch-actions { grid-template-columns: repeat(2, 56px); gap: 8px; }
+  .touch-btn { height: 56px; }
+}
+
+@media (max-height: 520px) {
+  .touch-dpad { width: 100px; height: 100px; }
+  .touch-btn { height: 48px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mode-badge.is-tour.is-complete { animation: none; }
+}

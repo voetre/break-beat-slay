@@ -1,18 +1,29 @@
 import './styles/ps1.css';
-import type { GameSettings, ParentGenreId, RunSummary, SongTrack, SubgenreId, UpgradeDefinition } from './types/game';
+import type {
+  GameSettings,
+  GameStateSnapshot,
+  ParentGenreId,
+  RunSummary,
+  SongPhase,
+  SongTrack,
+  SubgenreId,
+  UpgradeDefinition,
+} from './types/game';
 import type { GameEvent } from './game/GameEngine';
 import { SaveManager } from './game/SaveManager';
 import { awardTrophies } from './game/TrophyChecker';
-import type { MutatorId } from './data/mutators';
+import { MUTATOR_MAP, type MutatorId } from './data/mutators';
+import { ALBUM_TOURS, getDailyChallenge, type AlbumTour, type DailyChallenge } from './data/tours';
 import type { SynergyDefinition } from './data/synergies';
 import { ShopModal, type ShopTab } from './ui/ShopModal';
 import { GENRE_IDS, GameView, MusicDeck, getGenre, recordRun, subgenreList } from './ui/adapters';
-import { clamp, isTypingTarget, toast } from './ui/dom';
+import { clamp, fmtNum, isTypingTarget, toast } from './ui/dom';
+import { GamepadInput, TouchControls, type GamepadFrame } from './ui/GamepadInput';
 import { CodexModal } from './ui/CodexModal';
 import { GameHUD } from './ui/GameHUD';
 import { PauseModal } from './ui/PauseModal';
 import { SongSelector, type SongSelectorTab } from './ui/SongSelector';
-import { SummaryModal } from './ui/SummaryModal';
+import { SummaryModal, type TourProgress } from './ui/SummaryModal';
 import { TitleScreen } from './ui/TitleScreen';
 import { UpgradeModal } from './ui/UpgradeModal';
 
@@ -39,7 +50,19 @@ interface KeyModal {
   destroy?(): void;
 }
 
+/** Phase F: how the current run was launched. */
+type RunMode =
+  | { kind: 'free' }
+  | { kind: 'daily'; daily: DailyChallenge }
+  | { kind: 'tour'; tour: AlbumTour; /** 0-based track index. */ index: number; /** Score banked from earlier tracks. */ tourScore: number };
+
+const FREE_MODE: RunMode = { kind: 'free' };
+const DAILY_DEFAULT_BONUS = 100;
+
 interface Run {
+  mode: RunMode;
+  /** Set once the run reached victory (an encore death must not undo a clear). */
+  wonOnce: boolean;
   /** Track as launched (replay uses this so a synth fallback isn't sticky). */
   requested: SongTrack;
   track: SongTrack;
@@ -49,7 +72,7 @@ interface Run {
   unsubscribe: () => void;
   ended: boolean;
   /** Totals already paid out / recorded (an encore can end a run twice). */
-  paid: { credits: number; kills: number; bosses: number; fevers: number; recorded: boolean };
+  paid: { credits: number; kills: number; bosses: number; fevers: number; recorded: boolean; modeBonus: boolean };
 }
 
 type Screen = 'title' | 'select' | 'game';
@@ -71,7 +94,24 @@ const input = {
   keys: new Set<string>(),
   pointerX: Number.NaN,
   pointerY: Number.NaN,
+  /** Who aims: the mouse/tap position, or the gamepad / touch D-PAD direction. */
+  aimSource: 'pointer' as 'pointer' | 'pad',
+  /** Gamepad menu navigation: direction currently held (for edge detection). */
+  navHeld: 0,
 };
+
+const gamepad = new GamepadInput();
+const touch: TouchControls | null = TouchControls.shouldShow()
+  ? new TouchControls({
+      onAttack: () => run?.view.engine.triggerAttack(),
+      onDash: () => run?.view.engine.triggerDash(),
+      onBreak: () => triggerBreak(),
+    })
+  : null;
+if (touch) {
+  uiRoot.appendChild(touch.el);
+  document.body.classList.add('has-touch-controls');
+}
 
 deck.onFallback = (reason) => toast(uiRoot, `Audio unavailable (${reason}) — PS1 Synth takes over.`, 3200);
 
@@ -107,6 +147,8 @@ function setScreen(next: Screen, el: HTMLElement): void {
   screen = next;
   uiRoot.appendChild(el);
   canvas.style.visibility = next === 'game' ? 'visible' : 'hidden';
+  touch?.setVisible(next === 'game');
+  if (touch) uiRoot.appendChild(touch.el); // keep the overlay above the freshly mounted HUD
   applySettings(settings());
 }
 
@@ -138,6 +180,7 @@ function showTitle(): void {
   endRun();
   closeModal();
   const data = save.getData();
+  const daily = getDailyChallenge();
   const t = new TitleScreen(
     data.highScore,
     data.runHistory.length,
@@ -147,8 +190,16 @@ function showTitle(): void {
       onCodex: () => openModal(new CodexModal(save.getData(), closeModal)),
       onSettings: openSettings,
       onShop: () => openShop(),
+      onDaily: () => startDaily(),
+      onTour: (id) => startTour(id),
     },
     data.beatCredits,
+    {
+      daily,
+      dailyCleared: save.isDailyCompleted(daily.dateStr),
+      dailyBest: save.getDailyBest(daily.dateStr),
+      tours: ALBUM_TOURS,
+    },
   );
   setScreen('title', t.el);
   titleScreen = t;
@@ -200,13 +251,40 @@ function openShop(tab: ShopTab = 'upgrades'): void {
   );
 }
 
-/** Current pre-run loadout from the memory card. */
-function loadout(): { characterId: string; mutators: MutatorId[]; metaLevels: Record<string, number> } {
-  return {
-    characterId: save.getSelectedCharacter(),
-    mutators: save.getSelectedMutators() as MutatorId[],
-    metaLevels: save.getMetaLevels(),
-  };
+interface Loadout {
+  characterId: string;
+  mutators: MutatorId[];
+  metaLevels: Record<string, number>;
+  /** Deterministic RNG seed (Daily Challenge). Forwarded to the engine via GameView's loadout spread. */
+  seed?: number;
+}
+
+/** Pre-run loadout: the memory card's picks, or the fixed Daily Challenge rules. */
+function loadout(mode: RunMode = FREE_MODE): Loadout {
+  const metaLevels = save.getMetaLevels();
+  if (mode.kind === 'daily') {
+    const d = mode.daily;
+    return {
+      characterId: d.characterId,
+      mutators: d.mutators.filter((id): id is MutatorId => id in MUTATOR_MAP),
+      metaLevels,
+      seed: d.seed >>> 0,
+    };
+  }
+  return { characterId: save.getSelectedCharacter(), mutators: save.getSelectedMutators() as MutatorId[], metaLevels };
+}
+
+/** Phase F: today's deterministic Daily Challenge (same genre, DJ, mutators & seed for everyone). */
+function startDaily(): void {
+  const daily = getDailyChallenge();
+  void startRun(daily.track, undefined, { kind: 'daily', daily });
+}
+
+/** Phase F: Album Tour — a 3-track medley played back-to-back. */
+function startTour(tourId: string): void {
+  const tour = ALBUM_TOURS.find((t) => t.id === tourId);
+  if (!tour || tour.tracks.length === 0) return;
+  void startRun(tour.tracks[0], undefined, { kind: 'tour', tour, index: 0, tourScore: 0 });
 }
 
 function pick<T>(list: readonly T[]): T {
@@ -235,20 +313,21 @@ function quickJam(): void {
 /* Run lifecycle                                                              */
 /* -------------------------------------------------------------------------- */
 
-async function startRun(requested: SongTrack, localUrl?: string): Promise<void> {
+async function startRun(requested: SongTrack, localUrl?: string, mode: RunMode = FREE_MODE): Promise<void> {
   endRun();
   closeModal();
   const token = ++runToken;
   if (lastLocalUrl && localUrl !== lastLocalUrl) URL.revokeObjectURL(lastLocalUrl);
   lastLocalUrl = localUrl;
-  if (requested.source === 'youtube') save.addCustomTrack(requested);
+  // Mode tracks are curated; only player-picked YouTube links go into the custom list.
+  if (requested.source === 'youtube' && mode.kind === 'free') save.addCustomTrack(requested);
 
   applySettings(settings());
   const track = await deck.start(requested, localUrl); // falls back to synth internally on failure
   if (token !== runToken) return; // another run or screen was requested meanwhile
 
   resizeCanvas();
-  const view = new GameView(canvas, track, settings(), deck, loadout());
+  const view = new GameView(canvas, track, settings(), deck, loadout(mode));
   const hud = new GameHUD(track, settings().musicVolume, {
     onPause: () => pauseRun(),
     onTapBpm: () => tapBpm(),
@@ -257,6 +336,8 @@ async function startRun(requested: SongTrack, localUrl?: string): Promise<void> 
     onVolume: (v) => updateSettings({ musicVolume: v }),
   });
   const r: Run = {
+    mode,
+    wonOnce: false,
     requested,
     track,
     localUrl,
@@ -264,7 +345,7 @@ async function startRun(requested: SongTrack, localUrl?: string): Promise<void> 
     hud,
     unsubscribe: () => undefined,
     ended: false,
-    paid: { credits: 0, kills: 0, bosses: 0, fevers: 0, recorded: false },
+    paid: { credits: 0, kills: 0, bosses: 0, fevers: 0, recorded: false, modeBonus: false },
   };
   r.unsubscribe = view.engine.on((e) => onEngineEvent(r, e));
   run = r;
@@ -273,7 +354,10 @@ async function startRun(requested: SongTrack, localUrl?: string): Promise<void> 
   hud.setMuted(deck.isMuted());
   hud.setPlaying(true);
   input.keys.clear();
+  lastIntensityKey = '';
   view.engine.start();
+  if (mode.kind === 'daily') toast(uiRoot, `📅 DAILY CHALLENGE · ${mode.daily.title}`, 2200);
+  else if (mode.kind === 'tour') toast(uiRoot, `${mode.tour.icon} ${mode.tour.name} · TRACK ${mode.index + 1}/${mode.tour.tracks.length}`, 2200);
 }
 
 function endRun(): void {
@@ -329,7 +413,7 @@ function pauseRun(): void {
   openModal(
     new PauseModal(settings(), r.track, {
       onResume: () => resumeRun(),
-      onRestart: () => void startRun(r.requested, r.localUrl),
+      onRestart: () => void startRun(r.requested, r.localUrl, r.mode),
       onQuit: () => showTitle(),
       onSettingsChange: updateSettings,
     }),
@@ -409,13 +493,16 @@ function finishRun(r: Run, summary: RunSummary): void {
     { ...summary, kills: summary.kills - r.paid.kills, bossesDefeated: bosses - r.paid.bosses, feverCount: fevers - r.paid.fevers },
     !r.paid.recorded,
   );
-  r.paid = { credits: Math.max(r.paid.credits, earned), kills: summary.kills, bosses, fevers, recorded: true };
+  r.paid = { ...r.paid, credits: Math.max(r.paid.credits, earned), kills: summary.kills, bosses, fevers, recorded: true };
   const newTrophies = awardTrophies(save, summary);
+  if (summary.victory) r.wonOnce = true;
+  const modeResult = settleMode(r, summary);
 
   const backTab: SongSelectorTab = r.requested.source === 'synth' ? 'synth' : r.requested.source === 'local' ? 'local' : 'youtube';
   openModal(
     new SummaryModal(summary, isBest, {
-      onReplay: () => void startRun(r.requested, r.localUrl),
+      onReplay: () => void startRun(r.requested, r.localUrl, r.mode),
+      onNextTrack: modeResult.onNextTrack,
       onNewTrack: () => showSelector(backTab),
       onTitle: () => showTitle(),
       onEncore: summary.victory
@@ -427,8 +514,54 @@ function finishRun(r: Run, summary: RunSummary): void {
             }
           }
         : undefined,
-    }, { newTrophies, creditsPaid, totalCredits: save.getCredits() }),
+    }, {
+      newTrophies,
+      creditsPaid: creditsPaid + modeResult.bonusPaid,
+      totalCredits: save.getCredits(),
+      dailyBadge: modeResult.dailyBadge,
+      tourProgress: modeResult.tourProgress,
+    }),
   );
+}
+
+/** Phase F: Daily Challenge / Album Tour bookkeeping + one-time credit bonuses. */
+function settleMode(
+  r: Run,
+  summary: RunSummary,
+): { bonusPaid: number; dailyBadge?: string; tourProgress?: TourProgress; onNextTrack?: () => void } {
+  const m = r.mode;
+  const won = r.wonOnce;
+  if (m.kind === 'daily') {
+    const date = m.daily.dateStr;
+    const fresh = save.recordDailyResult(date, summary.score, won);
+    if (fresh && !r.paid.modeBonus) {
+      const bonus = Math.max(0, Math.floor(m.daily.creditBonus || DAILY_DEFAULT_BONUS));
+      save.addCredits(bonus);
+      r.paid.modeBonus = true;
+      return { bonusPaid: bonus, dailyBadge: `DAILY CLEARED +${fmtNum(bonus)}¢!` };
+    }
+    const best = fmtNum(save.getDailyBest(date));
+    return { bonusPaid: 0, dailyBadge: won ? `DAILY CLEARED · BEST ${best}` : `DAILY FAILED · BEST ${best}` };
+  }
+  if (m.kind === 'tour') {
+    const total = m.tour.tracks.length;
+    const tourScore = m.tourScore + summary.score;
+    const base: TourProgress = { tourName: m.tour.name, track: m.index + 1, total, tourScore };
+    if (!won) return { bonusPaid: 0, tourProgress: { ...base, failed: true } };
+    if (m.index < total - 1) {
+      const next: RunMode = { kind: 'tour', tour: m.tour, index: m.index + 1, tourScore };
+      return { bonusPaid: 0, tourProgress: base, onNextTrack: () => void startRun(m.tour.tracks[next.index], undefined, next) };
+    }
+    const bonus = Math.max(0, Math.floor(m.tour.creditBonus));
+    let bonusPaid = 0;
+    if (!r.paid.modeBonus) {
+      save.addCredits(bonus);
+      r.paid.modeBonus = true;
+      bonusPaid = bonus;
+    }
+    return { bonusPaid, tourProgress: { ...base, complete: true, bonus } };
+  }
+  return { bonusPaid: 0 };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -437,22 +570,106 @@ function finishRun(r: Run, summary: RunSummary): void {
 
 let lastFrame = performance.now();
 
+let lastIntensityKey = '';
+
+/** Phase F synth API (added concurrently to SynthEngine); called only when present. */
+interface IntensityDriver {
+  setIntensity?: (phase: SongPhase, feverActive: boolean) => void;
+}
+
+/** Dynamic Synth Intensity: push song phase + FEVER state to the synth when either changes. */
+function driveIntensity(snap: GameStateSnapshot): void {
+  const fever = !!snap.feverActive;
+  const key = `${snap.phase}|${fever}`;
+  if (key === lastIntensityKey) return;
+  lastIntensityKey = key;
+  (deck.synth as unknown as IntensityDriver).setIntensity?.(snap.phase, fever);
+}
+
+function triggerBreak(): void {
+  const engine = run?.view.engine;
+  if (!engine || modal) return;
+  if (!engine.triggerBreakBurst() && engine.getStatus() === 'PLAYING') toast(uiRoot, 'GROOVE NOT FULL', 600);
+}
+
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** Gamepad in menus: stick/D-pad moves focus, A clicks, B backs out (as Escape), Start resumes / quick-jams. */
+function padMenu(pad: GamepadFrame): void {
+  if (pad.pausePressed && modal instanceof PauseModal) {
+    resumeRun();
+    return;
+  }
+  const root = modal?.el ?? (screen !== 'game' ? screenEl : null);
+  if (!root) {
+    input.navHeld = 0;
+    return;
+  }
+  const scope = root.querySelector<HTMLElement>('.tour-picker') ?? root;
+  const focusables = Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null);
+
+  const strong = Math.hypot(pad.moveX, pad.moveY) > 0.5;
+  const step = !strong ? 0 : Math.abs(pad.moveY) >= Math.abs(pad.moveX) ? Math.sign(pad.moveY) : Math.sign(pad.moveX);
+  if (step !== 0 && step !== input.navHeld && focusables.length > 0) {
+    const i = focusables.indexOf(document.activeElement as HTMLElement);
+    const next = focusables[i < 0 ? 0 : (i + step + focusables.length) % focusables.length];
+    next.focus();
+    next.scrollIntoView({ block: 'nearest' });
+  }
+  input.navHeld = step;
+
+  if (pad.attackPressed) {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && scope.contains(active) && active !== scope) active.click();
+    else focusables[0]?.focus();
+  } else if (pad.dashPressed) {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  } else if (pad.pausePressed && screen === 'title' && !modal) {
+    quickJam();
+  }
+}
+
 function frame(now: number): void {
   const dt = clamp((now - lastFrame) / 1000, 0, 0.05);
   lastFrame = now;
+  const pad = gamepad.poll();
   const r = run;
+  const inPlay = !!r && !modal && screen === 'game';
+  if (!inPlay) padMenu(pad);
   if (r) {
     const engine = r.view.engine;
     const k = input.keys;
-    const mx = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0);
-    const my = (k.has('s') || k.has('arrowdown') ? 1 : 0) - (k.has('w') || k.has('arrowup') ? 1 : 0);
-    engine.move(mx, my);
-    // Re-aim every frame: the camera moves even when the mouse doesn't.
-    if (Number.isFinite(input.pointerX)) r.view.aimAtClient(input.pointerX, input.pointerY);
+    const tm = touch?.getMove() ?? { x: 0, y: 0 };
+    const kx = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0);
+    const ky = (k.has('s') || k.has('arrowdown') ? 1 : 0) - (k.has('w') || k.has('arrowup') ? 1 : 0);
+    engine.move(clamp(kx + pad.moveX + tm.x, -1, 1), clamp(ky + pad.moveY + tm.y, -1, 1));
+
+    // Aim priority: right stick > stick / touch D-PAD heading > mouse / last tap.
+    const hx = pad.moveX + tm.x;
+    const hy = pad.moveY + tm.y;
+    if (pad.aimAngle !== null) {
+      input.aimSource = 'pad';
+      engine.aim(pad.aimAngle);
+    } else if (Math.hypot(hx, hy) > 0.05) {
+      input.aimSource = 'pad';
+      engine.aim(Math.atan2(hy, hx));
+    } else if (input.aimSource === 'pointer' && Number.isFinite(input.pointerX)) {
+      // Re-aim every frame: the camera moves even when the mouse doesn't.
+      r.view.aimAtClient(input.pointerX, input.pointerY);
+    }
+
+    if (inPlay) {
+      if (pad.attackPressed) engine.triggerAttack();
+      if (pad.dashPressed) engine.triggerDash();
+      if (pad.breakPressed) triggerBreak();
+      if (pad.pausePressed) pauseRun();
+    }
+
     engine.update(dt, deck.externalTime());
     deck.tick();
     const snap = r.view.render(settings());
     r.hud.update(snap);
+    driveIntensity(snap);
   }
   requestAnimationFrame(frame);
 }
@@ -509,7 +726,7 @@ window.addEventListener('keydown', (e) => {
       break;
     case ' ':
       e.preventDefault();
-      if (!engine.triggerBreakBurst() && engine.getStatus() === 'PLAYING') toast(uiRoot, 'GROOVE NOT FULL', 600);
+      triggerBreak();
       break;
     case 'shift':
       engine.triggerDash();
@@ -546,6 +763,7 @@ document.addEventListener('visibilitychange', () => {
 canvas.addEventListener('pointermove', (e) => {
   input.pointerX = e.clientX;
   input.pointerY = e.clientY;
+  if (e.pointerType === 'mouse') input.aimSource = 'pointer';
 });
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -553,6 +771,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (!r || modal) return;
   input.pointerX = e.clientX;
   input.pointerY = e.clientY;
+  input.aimSource = 'pointer';
   r.view.aimAtClient(e.clientX, e.clientY);
   // Trigger immediately (not on the next frame) so beat judgment is as tight as possible.
   if (e.button === 0) r.view.engine.triggerAttack();
