@@ -220,7 +220,31 @@ export type SubgenreId =
   | 'trap_metal'
   | 'boom_trap'
   | 'desert_blues'
-  | 'neofolk';
+  | 'neofolk'
+  | 'witch_house'
+  | 'coldwave'
+  | 'synthpunk'
+  | 'noise_pop'
+  | 'dream_techno'
+  | 'acid_trance'
+  | 'hard_trance'
+  | 'progressive_house'
+  | 'tech_house'
+  | 'microhouse'
+  | 'drill_n_bass'
+  | 'ragga_jungle'
+  | 'horrorcore'
+  | 'memphis_rap'
+  | 'crunk'
+  | 'hyphy'
+  | 'boogie_woogie'
+  | 'gypsy_jazz'
+  | 'chamber_pop'
+  | 'folk_punk'
+  | 'celtic_punk'
+  | 'viking_metal'
+  | 'pirate_metal'
+  | 'djent';
 
 export type FloorPattern =
   | 'grid'
@@ -238,7 +262,11 @@ export type FloorPattern =
   | 'prism'
   | 'cyber_hex'
   | 'bamboo'
-  | 'vinyl_ring';
+  | 'vinyl_ring'
+  | 'stained_glass'
+  | 'circuit_gold'
+  | 'volcanic'
+  | 'starfield';
 
 export interface GenrePalette {
   bg: string;
@@ -366,7 +394,15 @@ export type SpriteShape =
   | 'cyclops'
   | 'chimera'
   | 'mantis'
-  | 'beetle';
+  | 'beetle'
+  | 'leviathan'
+  | 'behemoth'
+  | 'seraph'
+  | 'lichen'
+  | 'mimic'
+  | 'scorp'
+  | 'owl'
+  | 'manticore';
 
 export interface EnemyDefinition {
   id: string;
