@@ -41,6 +41,8 @@ export interface SummaryExtras {
   dailyBadge?: string;
   /** Phase F: Album Tour progress (`TRACK 1/3`, `NEXT TRACK →`, `TOUR COMPLETE +200¢!`). */
   tourProgress?: TourProgress;
+  /** Optional shareable challenge URL for copying this run configuration. */
+  challengeUrl?: string;
 }
 
 function tourLine(t: TourProgress): string {
@@ -58,6 +60,7 @@ export class SummaryModal {
   readonly el: HTMLElement;
   private readonly victory: boolean;
   private readonly canAdvance: boolean;
+  private copyResetTimer = 0;
 
   constructor(run: RunSummary, isNewBest: boolean, private readonly handlers: SummaryHandlers, extras: SummaryExtras = {}) {
     this.victory = run.victory;
@@ -153,6 +156,7 @@ export class SummaryModal {
             )
           : null,
         isNewBest ? h('p', { class: 'press-start', style: 'text-align:center;margin:14px 0 0' }, '★ NEW HIGH SCORE SAVED TO MEMORY CARD ★') : null,
+        extras.challengeUrl ? this.buildShareButton(extras.challengeUrl) : null,
         h(
           'div',
           { class: 'modal-actions' },
@@ -165,6 +169,63 @@ export class SummaryModal {
       ),
     );
     window.setTimeout(() => this.el.querySelector<HTMLButtonElement>('.ps1-btn--go')?.focus({ preventScroll: true }), 400);
+  }
+
+  private buildShareButton(challengeUrl: string): HTMLElement {
+    const label = h('span', null, '🔗 COPY CHALLENGE LINK');
+    const btn = button(
+      [label],
+      () => {
+        void this.copyChallengeUrl(challengeUrl).then((ok) => {
+          if (!ok) return;
+          if (this.copyResetTimer) {
+            window.clearTimeout(this.copyResetTimer);
+          }
+          btn.classList.add('is-copied');
+          label.textContent = '✓ COPIED!';
+          this.copyResetTimer = window.setTimeout(() => {
+            this.copyResetTimer = 0;
+            btn.classList.remove('is-copied');
+            label.textContent = '🔗 COPY CHALLENGE LINK';
+          }, 1800);
+        });
+      },
+      'ps1-btn--share ps1-btn--block',
+      { 'aria-label': 'Copy challenge link to clipboard' },
+    );
+    return h('div', { class: 'summary-share-row' }, btn);
+  }
+
+  private async copyChallengeUrl(url: string): Promise<boolean> {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(url);
+        return true;
+      } catch {
+        // Fall back to hidden textarea copy below.
+      }
+    }
+    if (typeof document === 'undefined' || !document.body) return false;
+    const ta = document.createElement('textarea');
+    ta.value = url;
+    ta.setAttribute('readonly', 'true');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    ta.style.top = '0';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    let ok = false;
+    try {
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, url.length);
+      ok = typeof document.execCommand === 'function' ? document.execCommand('copy') : false;
+    } catch {
+      ok = false;
+    } finally {
+      ta.remove();
+    }
+    return ok;
   }
 
   handleKey(e: KeyboardEvent): boolean {

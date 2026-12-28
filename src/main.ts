@@ -10,8 +10,10 @@ import type {
   UpgradeDefinition,
 } from './types/game';
 import type { GameEvent } from './game/GameEngine';
+import { decodeChallengeSearch, encodeChallengeUrl, rollRandomRun, type ChallengeConfig } from './game/RunShare';
 import { SaveManager } from './game/SaveManager';
 import { awardTrophies } from './game/TrophyChecker';
+import { CHARACTERS, type PlayableCharacterId } from './data/characters';
 import { MUTATOR_MAP, type MutatorId } from './data/mutators';
 import { ALBUM_TOURS, getDailyChallenge, type AlbumTour, type DailyChallenge } from './data/tours';
 import type { SynergyDefinition } from './data/synergies';
@@ -56,7 +58,8 @@ interface KeyModal {
 type RunMode =
   | { kind: 'free' }
   | { kind: 'daily'; daily: DailyChallenge }
-  | { kind: 'tour'; tour: AlbumTour; /** 0-based track index. */ index: number; /** Score banked from earlier tracks. */ tourScore: number };
+  | { kind: 'tour'; tour: AlbumTour; /** 0-based track index. */ index: number; /** Score banked from earlier tracks. */ tourScore: number }
+  | { kind: 'seeded'; characterId: PlayableCharacterId; mutators: MutatorId[]; seed: number; label?: string };
 
 const FREE_MODE: RunMode = { kind: 'free' };
 const DAILY_DEFAULT_BONUS = 100;
@@ -69,6 +72,10 @@ interface Run {
   requested: SongTrack;
   track: SongTrack;
   localUrl?: string;
+  /** Exact loadout used for this run (for deterministic challenge share URLs). */
+  characterId: PlayableCharacterId;
+  mutators: MutatorId[];
+  seed: number;
   view: GameView;
   hud: GameHUD;
   unsubscribe: () => void;
@@ -91,6 +98,7 @@ let run: Run | null = null;
 let runToken = 0;
 let lastLocalUrl: string | undefined;
 let lastSelectorTab: SongSelectorTab = 'youtube';
+let challengeBannerEl: HTMLElement | null = null;
 
 const input = {
   keys: new Set<string>(),
@@ -167,13 +175,34 @@ function closeModal(): void {
   modal = null;
 }
 
+function importSave(raw: string): boolean {
+  const ok = save.importSaveJson(raw);
+  if (!ok) return false;
+  applySettings(settings());
+  titleScreen?.setCredits(save.getCredits());
+  if (run) {
+    run.hud.setMuted(deck.isMuted());
+  }
+  return true;
+}
+
 function openSettings(): void {
+  let imported = false;
   openModal(
     new PauseModal(settings(), null, {
-      onResume: closeModal,
+      onResume: () => {
+        if (imported && screen === 'title') showTitle();
+        else closeModal();
+      },
       onRestart: closeModal,
       onQuit: closeModal,
       onSettingsChange: updateSettings,
+      onExportSave: () => save.exportSaveJson(),
+      onImportSave: (raw) => {
+        const ok = importSave(raw);
+        if (ok) imported = true;
+        return ok;
+      },
     }),
   );
 }
@@ -238,6 +267,7 @@ function showTitle(): void {
     {
       onPlay: (tab) => showSelector(tab),
       onQuickJam: () => quickJam(),
+      onSurpriseMe: () => surpriseMe(),
       onCodex: () => openModal(new CodexModal(save.getData(), closeModal)),
       onSettings: openSettings,
       onOpenCalibration: openCalibration,
@@ -304,26 +334,138 @@ function openShop(tab: ShopTab = 'upgrades'): void {
 }
 
 interface Loadout {
-  characterId: string;
+  characterId: PlayableCharacterId;
   mutators: MutatorId[];
   metaLevels: Record<string, number>;
-  /** Deterministic RNG seed (Daily Challenge). Forwarded to the engine via GameView's loadout spread. */
+  /** Deterministic RNG seed (Daily Challenge / Challenge link / Surprise Me). Forwarded to the engine via GameView's loadout spread. */
   seed?: number;
 }
 
-/** Pre-run loadout: the memory card's picks, or the fixed Daily Challenge rules. */
+/** Pre-run loadout: the memory card's picks, or the fixed Daily / Seeded Challenge rules. */
 function loadout(mode: RunMode = FREE_MODE): Loadout {
   const metaLevels = save.getMetaLevels();
   if (mode.kind === 'daily') {
     const d = mode.daily;
     return {
-      characterId: d.characterId,
+      characterId: d.characterId as PlayableCharacterId,
       mutators: d.mutators.filter((id): id is MutatorId => id in MUTATOR_MAP),
       metaLevels,
       seed: d.seed >>> 0,
     };
   }
-  return { characterId: save.getSelectedCharacter(), mutators: save.getSelectedMutators() as MutatorId[], metaLevels };
+  if (mode.kind === 'seeded') {
+    return {
+      characterId: mode.characterId,
+      mutators: mode.mutators.filter((id): id is MutatorId => id in MUTATOR_MAP),
+      metaLevels,
+      seed: mode.seed >>> 0,
+    };
+  }
+  return {
+    characterId: save.getSelectedCharacter() as PlayableCharacterId,
+    mutators: save.getSelectedMutators() as MutatorId[],
+    metaLevels,
+  };
+}
+
+function surpriseMe(): void {
+  const rolled = rollRandomRun();
+  void startRun(rolled.track, undefined, {
+    kind: 'seeded',
+    characterId: rolled.characterId,
+    mutators: [],
+    seed: rolled.seed,
+    label: `🎲 SURPRISE ME! · ${getGenre(rolled.track.parentGenre).name}`,
+  });
+}
+
+function dismissChallengeBanner(): void {
+  challengeBannerEl?.remove();
+  challengeBannerEl = null;
+  try {
+    window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+  } catch {
+    // Ignore history API restrictions in sandboxed iframes.
+  }
+}
+
+function acceptChallenge(cfg: ChallengeConfig): void {
+  dismissChallengeBanner();
+  const g = getGenre(cfg.parentGenre);
+  const track: SongTrack = {
+    id: cfg.youtubeId ? `yt-challenge-${cfg.youtubeId}-${cfg.seed}` : `synth-challenge-${cfg.parentGenre}-${cfg.seed}`,
+    title: cfg.title ?? `${g.name} Challenge`,
+    artist: 'Challenge Link',
+    source: cfg.youtubeId ? 'youtube' : 'synth',
+    youtubeId: cfg.youtubeId,
+    bpm: cfg.bpm ?? g.defaultBpm,
+    beatOffsetMs: 0,
+    durationSec: 180,
+    parentGenre: cfg.parentGenre,
+    subgenres: cfg.subgenres,
+  };
+  void startRun(track, undefined, {
+    kind: 'seeded',
+    characterId: cfg.characterId,
+    mutators: cfg.mutators,
+    seed: cfg.seed,
+    label: `⚔ CHALLENGE ACCEPTED · ${g.name}`,
+  });
+}
+
+function showChallengeBanner(cfg: ChallengeConfig): void {
+  challengeBannerEl?.remove();
+  const g = getGenre(cfg.parentGenre);
+  const djName = CHARACTERS[cfg.characterId]?.name ?? cfg.characterId;
+  const subNames = cfg.subgenres
+    .map((id) => subgenreList().find((s) => s.id === id)?.name ?? id)
+    .filter(Boolean);
+  const mutNames = cfg.mutators
+    .map((id) => MUTATOR_MAP[id]?.name ?? id)
+    .filter(Boolean);
+  const modParts = [...subNames, ...mutNames];
+
+  const acceptBtn = document.createElement('button');
+  acceptBtn.type = 'button';
+  acceptBtn.className = 'ps1-btn ps1-btn--go';
+  acceptBtn.textContent = 'ACCEPT CHALLENGE!';
+  acceptBtn.addEventListener('click', () => acceptChallenge(cfg));
+
+  const dismissBtn = document.createElement('button');
+  dismissBtn.type = 'button';
+  dismissBtn.className = 'ps1-btn';
+  dismissBtn.setAttribute('aria-label', 'Dismiss challenge');
+  dismissBtn.textContent = '✕';
+  dismissBtn.addEventListener('click', () => dismissChallengeBanner());
+
+  const info = document.createElement('div');
+  info.className = 'challenge-banner__info';
+
+  const titleEl = document.createElement('strong');
+  titleEl.textContent = `⚔ CHALLENGE: ${cfg.title ? `${cfg.title} · ` : ''}${g.name}`;
+  info.appendChild(titleEl);
+
+  const metaEl = document.createElement('span');
+  metaEl.className = 'challenge-banner__meta';
+  const details = [`DJ: ${djName}`, `SEED #${cfg.seed}`];
+  if (modParts.length > 0) details.push(`MODS: ${modParts.join(', ')}`);
+  metaEl.textContent = details.join(' · ');
+  info.appendChild(metaEl);
+
+  const actions = document.createElement('div');
+  actions.className = 'challenge-banner__actions';
+  actions.appendChild(acceptBtn);
+  actions.appendChild(dismissBtn);
+
+  const banner = document.createElement('div');
+  banner.className = 'challenge-banner';
+  banner.setAttribute('role', 'status');
+  banner.setAttribute('aria-live', 'polite');
+  banner.appendChild(info);
+  banner.appendChild(actions);
+
+  challengeBannerEl = banner;
+  uiRoot.appendChild(banner);
 }
 
 /** Phase F: today's deterministic Daily Challenge (same genre, DJ, mutators & seed for everyone). */
@@ -381,7 +523,10 @@ async function startRun(requested: SongTrack, localUrl?: string, mode: RunMode =
   if (token !== runToken) return; // another run or screen was requested meanwhile
 
   resizeCanvas();
-  const view = new GameView(canvas, track, settings(), deck, loadout(mode));
+  const resolvedLoadout = loadout(mode);
+  const runSeed = resolvedLoadout.seed ?? ((Math.floor(Math.random() * 99999999) + 1) >>> 0);
+  const engineLoadout: Loadout = { ...resolvedLoadout, seed: runSeed };
+  const view = new GameView(canvas, track, settings(), deck, engineLoadout);
   const hud = new GameHUD(track, settings().musicVolume, {
     onPause: () => pauseRun(),
     onTapBpm: () => tapBpm(),
@@ -395,6 +540,9 @@ async function startRun(requested: SongTrack, localUrl?: string, mode: RunMode =
     requested,
     track,
     localUrl,
+    characterId: resolvedLoadout.characterId,
+    mutators: resolvedLoadout.mutators,
+    seed: runSeed,
     view,
     hud,
     unsubscribe: () => undefined,
@@ -412,6 +560,7 @@ async function startRun(requested: SongTrack, localUrl?: string, mode: RunMode =
   view.engine.start();
   if (mode.kind === 'daily') toast(uiRoot, `📅 DAILY CHALLENGE · ${mode.daily.title}`, 2200);
   else if (mode.kind === 'tour') toast(uiRoot, `${mode.tour.icon} ${mode.tour.name} · TRACK ${mode.index + 1}/${mode.tour.tracks.length}`, 2200);
+  else if (mode.kind === 'seeded' && mode.label) toast(uiRoot, mode.label, 2200);
 }
 
 function endRun(): void {
@@ -470,6 +619,8 @@ function pauseRun(): void {
       onRestart: () => void startRun(r.requested, r.localUrl, r.mode),
       onQuit: () => showTitle(),
       onSettingsChange: updateSettings,
+      onExportSave: () => save.exportSaveJson(),
+      onImportSave: (raw) => importSave(raw),
     }),
   );
 }
@@ -574,6 +725,16 @@ function finishRun(r: Run, summary: RunSummary): void {
       totalCredits: save.getCredits(),
       dailyBadge: modeResult.dailyBadge,
       tourProgress: modeResult.tourProgress,
+      challengeUrl: encodeChallengeUrl(window.location.origin + window.location.pathname, {
+        parentGenre: summary.parentGenre,
+        subgenres: summary.subgenres,
+        characterId: r.characterId,
+        mutators: r.mutators,
+        seed: r.seed,
+        youtubeId: r.requested.youtubeId,
+        bpm: Math.round(r.track.bpm),
+        title: r.requested.title,
+      }),
     }),
   );
 }
@@ -845,4 +1006,6 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 resizeCanvas();
 showTitle();
+const initialChallenge = decodeChallengeSearch(window.location.search);
+if (initialChallenge) showChallengeBanner(initialChallenge);
 requestAnimationFrame(frame);

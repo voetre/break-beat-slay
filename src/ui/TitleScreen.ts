@@ -54,6 +54,8 @@ export interface TitleScreenHandlers {
   onDaily?(): void;
   /** Phase F: launch an Album Tour (3-track medley) by id. */
   onTour?(tourId: string): void;
+  /** Roll a random genre/subgenres/DJ class run (optional for backward compatibility). */
+  onSurpriseMe?(): void;
 }
 
 /** Phase F game-mode data shown on the title screen. */
@@ -146,6 +148,9 @@ export class TitleScreen {
       button('Curated Jukebox', () => handlers.onPlay('jukebox'), 'ps1-btn--block'),
       h('hr', { class: 'ps1-divider' }),
       button(['⚡ Quick Synth Jam'], () => handlers.onQuickJam(), 'ps1-btn--go ps1-btn--block'),
+      handlers.onSurpriseMe
+        ? button(['🎲 SURPRISE ME! ', kbd('S')], () => handlers.onSurpriseMe?.(), 'ps1-btn--surprise ps1-btn--block')
+        : null,
       handlers.onShop ? button(['💾 Beat Shop & Classes'], () => handlers.onShop?.(), 'ps1-btn--shop ps1-btn--block') : null,
       handlers.onOpenCalibration
         ? button(['🎯 Calibrate Beat'], () => handlers.onOpenCalibration?.(), 'ps1-btn--calibrate ps1-btn--block')
@@ -449,11 +454,24 @@ export class TitleScreen {
       }
       return false; // let Tab/Enter/Space drive the picker buttons natively
     }
-    if (e.key.toLowerCase() === 'd' && this.handlers.onDaily && this.modes.daily) {
+    if (
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLTextAreaElement ||
+      e.target instanceof HTMLSelectElement ||
+      (e.target instanceof HTMLElement && e.target.isContentEditable)
+    ) {
+      return false;
+    }
+    const key = e.key.toLowerCase();
+    if (key === 's' && !e.metaKey && !e.ctrlKey && !e.altKey && this.handlers.onSurpriseMe) {
+      this.handlers.onSurpriseMe();
+      return true;
+    }
+    if (key === 'd' && this.handlers.onDaily && this.modes.daily) {
       this.handlers.onDaily();
       return true;
     }
-    if (e.key.toLowerCase() === 'a' && this.handlers.onTour && this.modes.tours?.length) {
+    if (key === 'a' && this.handlers.onTour && this.modes.tours?.length) {
       this.openTourPicker();
       return true;
     }

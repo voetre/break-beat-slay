@@ -4478,3 +4478,139 @@ button.chip:hover {
     padding: 8px 9px;
   }
 }
+
+/* ==========================================================================
+   RUN SHARING, SURPRISE ME, MEMORY CARD I/O & CHALLENGE BANNER
+   ========================================================================== */
+.ps1-btn--surprise {
+  background: linear-gradient(180deg, #ff9a2e 0%, #c83e82 55%, #5a1f7a 100%);
+  color: #fffbe6;
+  border-color: #ffe89e #2a0a3a #2a0a3a #ffe89e;
+  text-shadow: 1px 1px 0 #000;
+}
+
+.ps1-btn--surprise:hover,
+.ps1-btn--surprise:focus-visible {
+  background: linear-gradient(180deg, #ffbe5e 0%, #e4559c 55%, #782ca3 100%);
+  color: #fff;
+}
+
+.summary-share-row {
+  margin-top: 12px;
+  min-width: 0;
+}
+
+.ps1-btn--share {
+  background: linear-gradient(180deg, #2780c2 0%, #133f7a 100%);
+  color: #e6f9ff;
+  border-color: #8eeeff #061830 #061830 #8eeeff;
+  text-shadow: 1px 1px 0 #000;
+}
+
+.ps1-btn--share:hover,
+.ps1-btn--share:focus-visible {
+  background: linear-gradient(180deg, #3ba0e8 0%, #1a57a6 100%);
+  color: #fff;
+}
+
+.ps1-btn--share.is-copied {
+  background: linear-gradient(180deg, #2cff9a 0%, #0d7a4a 100%);
+  color: #001a0d;
+  border-color: #c2ffe0 #053320 #053320 #c2ffe0;
+  text-shadow: 1px 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.memcard-io {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: rgba(5, 4, 15, 0.58);
+  border: var(--px) solid;
+  border-color: var(--win-edge-xlo) var(--win-edge-mid) var(--win-edge-mid) var(--win-edge-xlo);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.memcard-io .ps1-btn,
+.memcard-io-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.memcard-io-actions > .ps1-btn {
+  flex: 1 1 130px;
+}
+
+.memcard-status {
+  display: block;
+  min-height: 1.4em;
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  color: var(--c-cyan);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.memcard-status.is-ok,
+.memcard-status.is-success {
+  color: var(--c-green);
+}
+
+.memcard-status.is-err,
+.memcard-status.is-error {
+  color: var(--c-red);
+}
+
+.challenge-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  width: min(100%, 720px);
+  max-width: 100%;
+  margin: 0 auto 10px;
+  padding: 10px 12px;
+  background: linear-gradient(90deg, rgba(255, 77, 240, 0.22) 0%, rgba(11, 10, 51, 0.92) 50%, rgba(62, 242, 255, 0.22) 100%);
+  border: var(--px) solid;
+  border-color: var(--c-cyan) var(--c-magenta) var(--c-magenta) var(--c-cyan);
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.6),
+    4px 4px 0 0 rgba(0, 0, 0, 0.65);
+  color: var(--ink);
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  line-height: 1.5;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .ps1-btn--surprise,
+  .ps1-btn--share {
+    font-size: 10px;
+    padding: 8px 10px;
+  }
+
+  .memcard-io {
+    padding: 8px 9px;
+  }
+
+  .memcard-io-actions > .ps1-btn {
+    flex: 1 1 100%;
+  }
+
+  .challenge-banner {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+    font-size: 8px;
+    padding: 8px 10px;
+  }
+}

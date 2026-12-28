@@ -12,9 +12,12 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
   - Stack up to 3 modifiers per run (from **Acid** corrosive puddles, **Dubstep** wobble rings, **Gabber** stomps, **Breakcore** teleports, **Vaporwave** hazy drifts, **Cyberpunk** glowing core lasers, **Eurobeat** flame drifts, and **Taiko** shockwaves to **Melodic Techno**, **Future Funk**, **Hard Bop**, **Cool Jazz**, **Thrash Punk**, **Skate Punk**, **Power Pop**, **Art Pop**, **Trap Metal**, **Boom Trap**, **Desert Blues**, **Neofolk**, and 100 more!).
 - **Dynamic Phase Synth Layering (100 Unique Loops)**:
   - Built-in Web Audio synth evolves live: sparse drums & bass (`INTRO`) → +chords/pads (`VERSE`) → +full lead (`CHORUS`/`BRIDGE`) → +driving overdrive kick/16th hats/octave pulse (`MINIBOSS`/`FINAL_BOSS`/`ENCORE`) → +shimmering high-octave sparkle arp (`FEVER OVERDRIVE`)!
-- **Game Modes — Daily Challenge & 12 Album Tours**:
+- **Game Modes — Daily Challenge, 12 Album Tours, Surprise Me & Challenge Links**:
   - **Daily Challenge (`D`)**: Deterministic date-seeded run with curated genre, modifiers, DJ class, and mutator — `+100¢` daily clear bonus!
   - **Album Tours (`A`)**: **12 themed 3-track medleys** (including *Century World Odyssey* and *Rave Millennium 2000*) with `+200¢` tour completion bonus!
+  - **Surprise Me! (`S`)**: Instant 100-genre / 120-subgenre / 12-class randomizer.
+  - **Shareable Run Challenge Links**: Copy your exact run seed, genre, subgenres, DJ class, and mutators from the Summary screen (`🔗 COPY CHALLENGE LINK`) and challenge friends with one-click **ACCEPT CHALLENGE!** on load.
+  - **Memory-Card Save Backup**: Export & Import `.json` saves (`break-beat-slay-memcard.json`) directly from Pause / Settings.
 - **12 Playable DJ Classes with Distinct Pixel-Art Sprites**:
   - `Vinyl Knight`, `Bass Crusher`, `Tempo Assassin`, `Synth Mage`, `Scratch Necro`, `808 Bomber`, `Turntable Monk`, `Cyber Shredder`, `Dub Alchemist`, `Clockwork Maestro`, `Pixel Paladin`, and `Neon Ronin` — unique armor/visor colorways & weapon silhouettes (`blade`, `hammer`, `daggers`, `laser`, `orbital`, `bomb`) including matching dash/combo afterimages!
 - **80 Vinyl/Memory-Card Upgrades & 28 Overclocked Relic Synergies**:
@@ -45,6 +48,7 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 | `Space` / `E` / `Y` | Break Beat Burst (at 100% Groove) |
 | `D` (Title) | Launch Today's Daily Challenge |
 | `A` (Title) | Open Album Tour Picker |
+| `S` (Title) | Surprise Me! (Random Run) |
 | `T` | Tap BPM |
 | `[` / `]` | Nudge Beat Offset (-/+ 10ms) |
 | `1` / `2` / `3` | Pick Level-Up Relic |
@@ -60,6 +64,6 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm test         # Vitest suite (63 tests across 11 suites)
+npm test         # Vitest suite (67 tests across 12 suites)
 npm run build    # Zero-warning code-split production build (5 lean chunks)
 ```

@@ -6,6 +6,8 @@ export interface PauseHandlers {
   onRestart(): void;
   onQuit(): void;
   onSettingsChange(patch: Partial<GameSettings>): void;
+  onExportSave?: () => string;
+  onImportSave?: (raw: string) => boolean;
 }
 
 type BoolKey = 'crtScanlines' | 'screenShake' | 'strictBeatMode' | 'autoBeatAttack';
@@ -65,6 +67,91 @@ export function settingsForm(settings: GameSettings, onChange: (patch: Partial<G
   return list;
 }
 
+function downloadJson(filename: string, content: string): void {
+  const blob = new Blob([content], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function memcardBackupRow(handlers: PauseHandlers): HTMLElement | null {
+  const { onExportSave, onImportSave } = handlers;
+  if (!onExportSave && !onImportSave) return null;
+
+  let feedbackTimer = 0;
+  const feedback = h('span', {
+    class: 'memcard-io__feedback',
+    attrs: { role: 'status', 'aria-live': 'polite' },
+    style: 'font-size:12px;letter-spacing:0.06em;font-weight:700;min-height:1em;margin-left:auto',
+  });
+
+  const showFeedback = (text: string, ok: boolean): void => {
+    window.clearTimeout(feedbackTimer);
+    feedback.textContent = text;
+    feedback.style.color = ok ? '#7ef0a8' : '#ff6f87';
+    feedbackTimer = window.setTimeout(() => {
+      feedback.textContent = '';
+    }, 2500);
+  };
+
+  let fileInput: HTMLInputElement | null = null;
+  if (onImportSave) {
+    fileInput = h('input', {
+      attrs: {
+        type: 'file',
+        accept: '.json,application/json',
+        'aria-label': 'Import memory card JSON',
+      },
+      style: 'display:none',
+      on: {
+        change: () => {
+          const file = fileInput?.files?.[0];
+          if (!file) return;
+          void file
+            .text()
+            .then((raw) => {
+              const ok = onImportSave(raw);
+              showFeedback(ok ? '✓ MEMORY CARD LOADED!' : '✗ INVALID FILE', ok);
+            })
+            .catch(() => {
+              showFeedback('✗ INVALID FILE', false);
+            });
+        },
+      },
+    });
+  }
+
+  return h(
+    'div',
+    {
+      class: 'memcard-io',
+      style:
+        'display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.14)',
+    },
+    h('span', { class: 'ps1-label', style: 'margin-right:4px' }, 'MEMORY CARD BACKUP'),
+    onExportSave
+      ? button('EXPORT .JSON', () => {
+          downloadJson('break-beat-slay-memcard.json', onExportSave());
+        })
+      : null,
+    onImportSave
+      ? button('IMPORT .JSON', () => {
+          if (!fileInput) return;
+          fileInput.value = '';
+          fileInput.click();
+        })
+      : null,
+    fileInput,
+    feedback,
+  );
+}
+
 export class PauseModal {
   readonly el: HTMLElement;
 
@@ -88,6 +175,7 @@ export class PauseModal {
         ),
         inRun && track ? h('p', { class: 'ps1-sub' }, `${track.title} — ${track.artist}`) : null,
         settingsForm(settings, (p) => handlers.onSettingsChange(p)),
+        memcardBackupRow(handlers),
         h(
           'div',
           { class: 'modal-actions' },

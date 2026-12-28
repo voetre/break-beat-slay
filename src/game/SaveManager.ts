@@ -13,6 +13,7 @@ import { MUTATOR_MAP } from '../data/mutators';
 import { TROPHY_MAP } from '../data/trophies';
 
 export const SAVE_KEY = 'break_beat_slay_save_v1';
+export const MEMCARD_FORMAT = 'break-beat-slay-memcard-v1';
 const MAX_RUN_HISTORY = 50;
 /** Daily history is capped so the memory card can't grow unbounded. */
 const MAX_DAILY_HISTORY = 366;
@@ -558,5 +559,40 @@ export class SaveManager {
     } catch {
       return false;
     }
+  }
+
+  public exportSaveJson(): string {
+    return JSON.stringify(
+      {
+        format: MEMCARD_FORMAT,
+        exportedAt: Date.now(),
+        data: this.getData(),
+      },
+      null,
+      2,
+    );
+  }
+
+  public importSaveJson(raw: string): boolean {
+    if (typeof raw !== 'string') return false;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return false;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+
+    const record = parsed as Record<string, unknown>;
+    let payload: unknown = parsed;
+    if ('format' in record) {
+      if (record.format !== MEMCARD_FORMAT) return false;
+      payload = record.data;
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false;
+    }
+
+    this.data = sanitizeSave(payload);
+    this.save();
+    return true;
   }
 }
