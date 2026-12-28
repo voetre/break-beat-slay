@@ -5,9 +5,9 @@ import { ENEMIES, ENEMIES_BY_GENRE, BOSSES_BY_GENRE, ENEMY_MAP } from '../src/da
 import { UPGRADES } from '../src/data/upgrades';
 import { CURATED_TRACKS } from '../src/data/jukebox';
 
-describe('Break Beat Slay — Phase Q Data Integrity (120 Genres / 1,440 Creatures)', () => {
-  it('defines exactly 120 parent genres with valid palettes, floor patterns, and BPM ranges', () => {
-    expect(GENRE_LIST.length).toBe(120);
+describe('Break Beat Slay — Phase S Data Integrity (140 Genres / 1,680 Creatures)', () => {
+  it('defines exactly 140 parent genres with valid palettes, floor patterns, and BPM ranges', () => {
+    expect(GENRE_LIST.length).toBe(140);
     const floorPatterns = new Set(GENRE_LIST.map((g) => g.floorPattern));
     expect(floorPatterns.size).toBe(20);
     for (const genre of GENRE_LIST) {
@@ -36,7 +36,7 @@ describe('Break Beat Slay — Phase Q Data Integrity (120 Genres / 1,440 Creatur
     }
   });
 
-  it('defines exactly 8 base enemies and 4 bosses per parent genre (1,440 unique total)', () => {
+  it('defines exactly 8 base enemies and 4 bosses per parent genre (1,680 unique total)', () => {
     const seenIds = new Set<string>();
     const seenSeeds = new Set<number>();
     const seenShapes = new Set<string>();
@@ -71,8 +71,8 @@ describe('Break Beat Slay — Phase Q Data Integrity (120 Genres / 1,440 Creatur
         expect(ENEMY_MAP[b.id]).toBe(b);
       }
     }
-    expect(ENEMIES.length).toBe(1440);
-    expect(seenIds.size).toBe(1440);
+    expect(ENEMIES.length).toBe(1680);
+    expect(seenIds.size).toBe(1680);
     expect(seenShapes.size).toBe(48);
     expect(seenArchetypes.size).toBe(10);
     expect(seenSeeds.size).toBeGreaterThanOrEqual(400);
@@ -86,8 +86,8 @@ describe('Break Beat Slay — Phase Q Data Integrity (120 Genres / 1,440 Creatur
     expect(effects.size).toBe(16);
   });
 
-  it('curated jukebox has 252+ tracks covering all 120 parent genres with valid YouTube IDs', () => {
-    expect(CURATED_TRACKS.length).toBeGreaterThanOrEqual(252);
+  it('curated jukebox has 292+ tracks covering all 140 parent genres with valid YouTube IDs', () => {
+    expect(CURATED_TRACKS.length).toBeGreaterThanOrEqual(292);
     const covered = new Set(CURATED_TRACKS.map((t) => t.parentGenre));
     for (const genre of GENRE_LIST) {
       expect(covered.has(genre.id)).toBe(true);

@@ -2927,7 +2927,7 @@ export class GameEngine {
     const tier1 = this.enemyPool.filter((d) => d.tier === 1);
     const pool = tier1.length ? tier1 : this.enemyPool;
     for (let i = 0; i < count; i++) {
-      if (this.enemies.length >= 60) break;
+      if (this.enemies.length >= 45) break;
       const a = (i / count) * Math.PI * 2 + this.rng();
       const at = {
         x: clamp(e.x + Math.cos(a) * (e.radius + 30), 20, WORLD_WIDTH - 20),

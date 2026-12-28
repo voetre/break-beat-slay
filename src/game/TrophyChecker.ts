@@ -9,7 +9,7 @@ type TrophyTest = (data: Readonly<SaveData>, run: RunSummary | null) => boolean;
 const won = (run: RunSummary | null): run is RunSummary => !!run && run.victory;
 const hasMut = (run: RunSummary | null, id: string): boolean => !!run?.mutators?.includes(id);
 
-/** Unlock condition for each of the 42 trophies. */
+/** Unlock condition for each of the 48 trophies. */
 const TESTS: Record<string, TrophyTest> = {
   first_blood: (d) => career(d).kills >= 1,
   crowd_control: (d) => career(d).kills >= 500,
@@ -53,6 +53,12 @@ const TESTS: Record<string, TrophyTest> = {
   class_collector_16: (d) => (d.unlockedCharacters ?? []).filter((id) => CHARACTER_LIST.some((c) => c.id === id)).length >= 16,
   boss_titan_500: (d) => career(d).bossesDefeated >= 500,
   sound_deity: (d, r) => won(r) && ((d.discoveredGenres ?? []).length >= 120 || (d.discoveredEnemies ?? []).length >= 1200),
+  parry_first: (_d, r) => (r?.parries ?? 0) >= 1,
+  parry_master: (_d, r) => (r?.parries ?? 0) >= 5,
+  genres_explored_140: (d) => (d.discoveredGenres ?? []).length >= 140,
+  bestiary_1600: (d) => (d.discoveredEnemies ?? []).length >= 1600,
+  tour_champion_20: (d) => career(d).victories >= 20,
+  immortal_rhythm: (_d, r) => (r?.maxCombo ?? 0) >= 250,
 };
 
 function career(d: Readonly<SaveData>) {
