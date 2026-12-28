@@ -20,6 +20,8 @@ export interface UpgradeModalExtras {
  * Keys 1/2/3 choose; the modal ignores input for a short grace period so a
  * held attack click doesn't instantly pick a card.
  */
+const UNLOCK_DELAY_MS = 750;
+
 export class UpgradeModal {
   readonly el: HTMLElement;
   private readonly openedAt = performance.now();
@@ -27,6 +29,7 @@ export class UpgradeModal {
   private banishMode = false;
   private readonly gridEl: HTMLElement | null;
   private readonly banishBtn: HTMLButtonElement | null;
+  private readonly subEl: HTMLElement;
 
   constructor(
     private readonly choices: UpgradeDefinition[],
@@ -63,7 +66,12 @@ export class UpgradeModal {
       return card;
     });
 
-    this.gridEl = cards.length > 0 ? h('div', { class: 'upgrade-grid' }, cards) : null;
+    this.gridEl = cards.length > 0 ? h('div', { class: 'upgrade-grid is-arming' }, cards) : null;
+    this.subEl = h(
+      'p',
+      { class: 'ps1-sub', style: 'text-align:center' },
+      cards.length > 0 ? 'HOLD ON — READING RELICS…' : 'ALL RELICS MAXED.',
+    );
     const banishesLeft = Math.max(0, extras.banishesLeft ?? 0);
     this.banishBtn =
       extras.onBanish && cards.length > 0
@@ -88,7 +96,7 @@ export class UpgradeModal {
         'div',
         { class: 'ps1-win' },
         h('h2', { class: 'ps1-title', style: 'text-align:center;font-size:16px' }, `★ LEVEL ${level} ★`),
-        h('p', { class: 'ps1-sub', style: 'text-align:center' }, 'Slot a relic into your memory card. Press ', kbd('1'), ' ', kbd('2'), ' or ', kbd('3'), '.'),
+        this.subEl,
         this.gridEl
           ? this.gridEl
           : h('div', { class: 'empty-state' }, 'ALL RELICS MAXED. +SCORE!', h('br'), h('button', { class: 'ps1-btn', attrs: { type: 'button' }, on: { click: () => this.skip() } }, 'Continue')),
@@ -109,7 +117,14 @@ export class UpgradeModal {
           : null,
       ),
     );
-    window.setTimeout(() => cards[0]?.focus({ preventScroll: true }), 260);
+    if (cards.length > 0) {
+      window.setTimeout(() => {
+        if (this.done) return;
+        this.gridEl?.classList.remove('is-arming');
+        this.subEl.replaceChildren('Slot a relic into your memory card. Press ', kbd('1'), ' ', kbd('2'), ' or ', kbd('3'), '.');
+        cards[0]?.focus({ preventScroll: true });
+      }, UNLOCK_DELAY_MS);
+    }
   }
 
   private toggleBanishMode(): void {
@@ -124,13 +139,13 @@ export class UpgradeModal {
 
   private reroll(): void {
     if (this.done || (this.extras.rerollsLeft ?? 0) <= 0 || !this.extras.onReroll) return;
-    if (performance.now() - this.openedAt < 150) return;
+    if (performance.now() - this.openedAt < UNLOCK_DELAY_MS) return;
     this.done = true;
     this.extras.onReroll();
   }
 
   private pick(i: number): void {
-    if (this.done || performance.now() - this.openedAt < 250) return;
+    if (this.done || performance.now() - this.openedAt < UNLOCK_DELAY_MS) return;
     const up = this.choices[i];
     if (!up) return;
     this.done = true;

@@ -727,8 +727,9 @@ function nudgeOffset(deltaMs: number): void {
 }
 
 function showUpgrade(r: Run, choices: UpgradeDefinition[], level: number): void {
-  // Music keeps playing during level-up (the engine freezes the sim, not the clock).
   const engine = r.view.engine;
+  deck.pause();
+  r.hud.setPlaying(false);
   const stacks = engine.getSnapshot().activeUpgrades;
   const synergyHints: Record<string, SynergyDefinition[]> = {};
   for (const c of choices) {
@@ -744,6 +745,10 @@ function showUpgrade(r: Run, choices: UpgradeDefinition[], level: number): void 
         // Close first: choosing may immediately emit the next queued level_up.
         closeModal();
         if (up) engine.chooseUpgrade(up.id);
+        if (engine.getStatus() === 'PLAYING') {
+          deck.resume();
+          r.hud.setPlaying(true);
+        }
       },
       {
         rerollsLeft: engine.getRerollsLeft(),

@@ -279,6 +279,7 @@ export class MusicDeck {
   pause(): void {
     if (this.paused) return;
     this.paused = true;
+    this.clock.pause();
     this.yt?.pause();
     this.audioEl?.pause();
   }
@@ -286,6 +287,7 @@ export class MusicDeck {
   resume(): void {
     if (!this.paused) return;
     this.paused = false;
+    this.clock.resume();
     void this.synth.resume();
     this.yt?.play();
     void this.audioEl?.play().catch(() => undefined);

@@ -1242,6 +1242,7 @@ export class GameEngine {
     } else {
       this.pendingLevelUps = 0;
       this.status = 'PLAYING';
+      this.clock.resume();
     }
     return true;
   }
@@ -2276,6 +2277,7 @@ export class GameEngine {
     }
     this.pendingChoices = choices;
     this.status = 'LEVEL_UP';
+    this.clock.pause();
     this.moveX = 0;
     this.moveY = 0;
     this.emit({ type: 'level_up', level: this.player.level, choices: [...choices] });
@@ -4045,6 +4047,7 @@ export class GameEngine {
     this.pendingLevelUps++;
     this.pendingChoices = choices;
     this.status = 'LEVEL_UP';
+    this.clock.pause();
     this.moveX = 0;
     this.moveY = 0;
     this.emit({ type: 'level_up', level: this.player.level, choices: [...choices] });
