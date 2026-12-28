@@ -141,7 +141,7 @@ export const GENRES: Record<ParentGenreId, GenreDefinition> = {
       highlight: '#3ef0b4',
       outline: '#0a0408',
     },
-    floorPattern: 'stripes',
+    floorPattern: 'vinyl_ring',
     synthStyle: 'slap_clav',
     description:
       'Groove-soaked roller rinks shimmering with chrome disco beams, wah-filtered clavinet, and brass hits.',
@@ -865,7 +865,7 @@ export const GENRES: Record<ParentGenreId, GenreDefinition> = {
       highlight: '#f5d08a',
       outline: '#05040b',
     },
-    floorPattern: 'tatami',
+    floorPattern: 'bamboo',
     synthStyle: 'shamisen_koto',
     description:
       'Snow-dusted harbor stages glowing with paper lanterns, weeping shakuhachi flutes, and woven tatami mats.',
@@ -1533,7 +1533,7 @@ export const GENRES: Record<ParentGenreId, GenreDefinition> = {
       highlight: '#fda4af',
       outline: '#080512',
     },
-    floorPattern: 'mosaic',
+    floorPattern: 'prism',
     synthStyle: 'chorus_pad_wash',
     description:
       'Velvet cloud terraces soaked in shimmering chorus haze, pastel prism glass, and weightless reverberant sighs.',
@@ -1569,7 +1569,7 @@ export const GENRES: Record<ParentGenreId, GenreDefinition> = {
       highlight: '#c026d3',
       outline: '#040205',
     },
-    floorPattern: 'neon_tile',
+    floorPattern: 'cyber_hex',
     synthStyle: 'horror_bass_saw',
     description:
       'Rain-slicked midnight overpasses stalked by chainsaw arpeggios, crimson headlights, and VHS static.',
@@ -1587,7 +1587,7 @@ export const GENRES: Record<ParentGenreId, GenreDefinition> = {
       highlight: '#ec4899',
       outline: '#050612',
     },
-    floorPattern: 'checker',
+    floorPattern: 'vinyl_ring',
     synthStyle: 'filtered_disco_loop',
     description:
       'Gilded Parisian discotheques pulsing with low-pass filter sweeps, mirrorball gold, and chrome vocoders.',
@@ -1623,7 +1623,7 @@ export const GENRES: Record<ParentGenreId, GenreDefinition> = {
       highlight: '#22d3ee',
       outline: '#04030e',
     },
-    floorPattern: 'hex',
+    floorPattern: 'prism',
     synthStyle: 'rolling_goa_arp',
     description:
       'Sacred geometry desert domes ignited by ultraviolet fractals, acid lime laser grids, and rolling triplets.',
@@ -1641,7 +1641,7 @@ export const GENRES: Record<ParentGenreId, GenreDefinition> = {
       highlight: '#06b6d4',
       outline: '#030708',
     },
-    floorPattern: 'circuit',
+    floorPattern: 'cyber_hex',
     synthStyle: 'reese_filter_bass',
     description:
       'Bio-mechanical foundry labs wired with twisting Reese basslines, sharp hydraulic snares, and phosphor mist.',
@@ -1713,7 +1713,7 @@ export const GENRES: Record<ParentGenreId, GenreDefinition> = {
       highlight: '#a3e635',
       outline: '#04090a',
     },
-    floorPattern: 'wood',
+    floorPattern: 'vinyl_ring',
     synthStyle: 'funky_rhodes_break',
     description:
       'Smoky Soho basements bouncing with wah-wah guitars, dusty breakbeats, and neon-lit Rhodes progressions.',
@@ -1767,7 +1767,7 @@ export const GENRES: Record<ParentGenreId, GenreDefinition> = {
       highlight: '#10b981',
       outline: '#090603',
     },
-    floorPattern: 'tatami',
+    floorPattern: 'bamboo',
     synthStyle: 'interlocking_bronze_gong',
     description:
       'Lantern-lit volcanic courtyards shimmering with interlocking bronze metallophones, jade incense, and deep gongs.',

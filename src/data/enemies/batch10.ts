@@ -53,7 +53,7 @@ export const BATCH10_ENEMIES: EnemyDefinition[] = [
     beatCadence: 1,
     attackPattern: 'Ricochets off art-deco pillars while clicking patent-leather wings in 4/4.',
     spriteSeed: 95103,
-    spriteShape: 'bat',
+    spriteShape: 'vampire',
     lore: 'Nests in the rafters of abandoned ballrooms waiting for someone to drop a 78 RPM shellac disc.',
   },
   {
@@ -289,7 +289,7 @@ export const BATCH10_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Vanishes behind inked sheet music and reappears for a slicing chord.',
     spriteSeed: 95204,
-    spriteShape: 'wraith',
+    spriteShape: 'reaper',
     lore: 'Woven from unfinished sonatas left burning in a candlelit garret.',
   },
   {
@@ -1397,7 +1397,7 @@ export const BATCH10_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Marches steadily wielding a bent guitar-neck scimitar.',
     spriteSeed: 95705,
-    spriteShape: 'knight',
+    spriteShape: 'sphinx',
     lore: 'Guards the ancient salt-road amplifier shrines beneath relentless Saharan stars.',
   },
   {
@@ -1451,7 +1451,7 @@ export const BATCH10_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Twirls indigo robes in a cloud of sparks and blinks behind the player.',
     spriteSeed: 95708,
-    spriteShape: 'jester',
+    spriteShape: 'scarecrow',
     lore: 'Spins beside desert fires leading hypnotic handclaps deep into the night.',
   },
   {
@@ -1505,7 +1505,7 @@ export const BATCH10_ENEMIES: EnemyDefinition[] = [
     beatCadence: 4,
     attackPattern: 'Resonates low fuzz drones to summon mirage slimes and caravan cacti.',
     spriteSeed: 95711,
-    spriteShape: 'monolith',
+    spriteShape: 'sphinx',
     lore: 'Carved sandstone tower engraved with glowing electric-guitar tablature.',
   },
   {
@@ -1543,7 +1543,7 @@ export const BATCH10_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Hovers in glowing choir arcs projecting radiant soprano rings.',
     spriteSeed: 95801,
-    spriteShape: 'angel',
+    spriteShape: 'valkyrie',
     lore: 'Six low-poly golden wings beat in unison to keep four-part harmony suspended in air.',
   },
   {
@@ -1579,7 +1579,7 @@ export const BATCH10_ENEMIES: EnemyDefinition[] = [
     beatCadence: 1,
     attackPattern: 'Glides off vaulted arches singing echoing falsetto chirps.',
     spriteSeed: 95803,
-    spriteShape: 'bat',
+    spriteShape: 'gargoyle',
     lore: 'Roosts inside the towering bronze bell cavity, waking at every golden cadence.',
   },
   {
@@ -1669,7 +1669,7 @@ export const BATCH10_ENEMIES: EnemyDefinition[] = [
     beatCadence: 3,
     attackPattern: 'Swings a massive bronze clapper sending detonating chime waves forward.',
     spriteSeed: 95808,
-    spriteShape: 'oni',
+    spriteShape: 'gargoyle',
     lore: 'Crowned with iron candle spikes, it defends the sanctuary of the grand organ.',
   },
   {

@@ -133,6 +133,10 @@ const PROP_KINDS_BY_FLOOR: Record<FloorPattern, [StagePropKind, StagePropKind]> 
   wood: ['lantern', 'speaker_stack'],
   tatami: ['lantern', 'obelisk'],
   cobble: ['lantern', 'amp_wall'],
+  prism: ['obelisk', 'lantern'],
+  cyber_hex: ['amp_wall', 'speaker_stack'],
+  bamboo: ['lantern', 'obelisk'],
+  vinyl_ring: ['speaker_stack', 'amp_wall'],
 };
 
 function hashString(str: string): number {

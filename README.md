@@ -7,7 +7,7 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 ## Century Edition Highlights
 
 - **100 Parent Genres & 1,200 Unique Creatures** (`800 base enemies + 400 bosses`):
-  - Spanning electronic, rock, metal, hip-hop, pop, R&B, jazz, blues, classical, funk, reggae, punk, folk, world, Japanese, Latin, African, retro VGM, and experimental music — **8 unique base enemies + 4 unique bosses per genre** across **24 procedural PS1 pixel-art silhouettes** and **12 beat-reactive floor patterns**.
+  - Spanning electronic, rock, metal, hip-hop, pop, R&B, jazz, blues, classical, funk, reggae, punk, folk, world, Japanese, Latin, African, retro VGM, and experimental music — **8 unique base enemies + 4 unique bosses per genre** across **32 procedural PS1 pixel-art silhouettes** (including `sphinx`, `hydra`, `vampire`, `reaper`, `gargoyle`, `scarecrow`, `valkyrie`, `ufo`) and **16 beat-reactive floor patterns** (including `prism`, `cyber_hex`, `bamboo`, `vinyl_ring`).
 - **120 Subgenre Modifiers** (36 distinct runtime combat behaviors):
   - Stack up to 3 modifiers per run (from **Acid** corrosive puddles, **Dubstep** wobble rings, **Gabber** stomps, **Breakcore** teleports, **Vaporwave** hazy drifts, **Cyberpunk** glowing core lasers, **Eurobeat** flame drifts, and **Taiko** shockwaves to **Melodic Techno**, **Future Funk**, **Hard Bop**, **Cool Jazz**, **Thrash Punk**, **Skate Punk**, **Power Pop**, **Art Pop**, **Trap Metal**, **Boom Trap**, **Desert Blues**, **Neofolk**, and 100 more!).
 - **Dynamic Phase Synth Layering (100 Unique Loops)**:
@@ -24,7 +24,8 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 - **Beat Shop, 6 Remix Mutators & 36 PS1 Trophies**:
   - Earn **Beat Credits (¢)** to buy 8 permanent upgrades and unlock classes. Toggle Remix Mutators (*Double-Time*, *Glass Cannon*, *Boss Rush*, *Chaos Mods*, *Iron Beat*, *Encore Horde*) for score & credit multipliers. **36 PS1 Memory-Card Trophies** spanning Century milestones, bestiary discovery, combo mastery, and SSS clears.
 - **GOTY Pixel-Art Eye Candy & Interactive Arena**:
-  - Fixed `480×270` internal pixel-art canvas with **PS1 BOSS WARNING** caution-tape banners, **Boss HP phase notches (50%/25%) & crackling Enrage Lightning Arcs (<=35% HP)**, **OVERCLOCK SYNERGY** ribbon banners, **Arcade Combo Callouts**, **true glowing laser beams**, sweeping stage spotlight cones, genre-themed corner props, additive glow pools, perimeter beat equalizer, afterimages, squash-and-stretch, dust motes & pixel notes, chromatic/speed-line bursts, fading floor decals, and toggleable CRT scanlines.
+  - Fixed `480×270` internal pixel-art canvas with a **PS1 Parallax Void & Distant Skyline Horizon**, **chunky beveled LED Arena Rim Walls**, **PS1 BOSS WARNING** caution-tape banners, **Boss HP phase notches (50%/25%) & crackling Enrage Lightning Arcs (<=35% HP)**, **OVERCLOCK SYNERGY** ribbon banners, **Arcade Combo Callouts**, **true glowing laser beams**, sweeping stage spotlight cones, genre-themed corner props, additive glow pools, perimeter beat equalizer, afterimages, squash-and-stretch, dust motes & pixel notes, chromatic/speed-line bursts, fading floor decals, and toggleable CRT scanlines.
+  - **Build & Synergy Inspector Drawer (`Tab`)**: View active Relics, Overclocked Synergies, and **"1 RELIC AWAY!"** near-miss synergy hints mid-run.
   - **Destructible Vinyl Crates & Boomboxes**, **Risk/Reward Beat Shrines**, and **Spinning PS1 Memory-Card Boss Chests**.
 - **YouTube Music, 212-Track Curated Jukebox & Local Audio**:
   - Paste any YouTube Music / YouTube URL for auto-detected metadata, genre, subgenres, thumbnail, and BPM (graceful fallback to the 100-genre synth if blocked), plus `MP3`/`WAV`/`OGG` local BPM detection.
@@ -45,6 +46,7 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 | `[` / `]` | Nudge Beat Offset (-/+ 10ms) |
 | `1` / `2` / `3` | Pick Level-Up Relic |
 | `R` | Reroll Level-Up Relics |
+| `Tab` | Toggle Build & Synergy Drawer |
 | `/` (in Codex) | Search Creatures & Modifiers |
 | `M` | Mute / Unmute |
 | `Esc` / `Start` | Pause / Settings |
@@ -54,6 +56,6 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm test         # Vitest suite (52 tests across 8 suites)
+npm test         # Vitest suite (56 tests across 9 suites)
 npm run build    # Zero-warning code-split production build (5 lean chunks)
 ```

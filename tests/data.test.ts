@@ -9,7 +9,7 @@ describe('Break Beat Slay — Century Edition Data Integrity (100 Genres / 1,200
   it('defines exactly 100 parent genres with valid palettes, floor patterns, and BPM ranges', () => {
     expect(GENRE_LIST.length).toBe(100);
     const floorPatterns = new Set(GENRE_LIST.map((g) => g.floorPattern));
-    expect(floorPatterns.size).toBe(12);
+    expect(floorPatterns.size).toBe(16);
     for (const genre of GENRE_LIST) {
       expect(GENRES[genre.id]).toBeDefined();
       expect(genre.bpmRange[0]).toBeLessThanOrEqual(genre.defaultBpm);
@@ -73,7 +73,7 @@ describe('Break Beat Slay — Century Edition Data Integrity (100 Genres / 1,200
     }
     expect(ENEMIES.length).toBe(1200);
     expect(seenIds.size).toBe(1200);
-    expect(seenShapes.size).toBe(24);
+    expect(seenShapes.size).toBe(32);
     expect(seenArchetypes.size).toBe(10);
     expect(seenSeeds.size).toBeGreaterThanOrEqual(400);
   });

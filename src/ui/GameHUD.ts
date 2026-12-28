@@ -1,4 +1,6 @@
-import type { BeatJudgment, GameStateSnapshot, SongPhase, SongTrack } from '../types/game';
+import { findActiveSynergies, SYNERGIES, type SynergyDefinition } from '../data/synergies';
+import { UPGRADES } from '../data/upgrades';
+import type { BeatJudgment, GameStateSnapshot, SongPhase, SongTrack, UpgradeDefinition, UpgradeRarity } from '../types/game';
 import { getGenre, getSubgenre } from './adapters';
 import { button, fmtNum, h, kbd } from './dom';
 
@@ -22,6 +24,14 @@ const PHASE_LABEL: Record<SongPhase, string> = {
 
 const JUDGE_TEXT: Record<BeatJudgment, string> = { PERFECT: 'PERFECT!', GOOD: 'GOOD', OFF: 'OFF BEAT' };
 const JUDGE_CLASS: Record<BeatJudgment, string> = { PERFECT: 'j-perfect', GOOD: 'j-good', OFF: 'j-off' };
+
+const UPGRADE_MAP = new Map<string, UpgradeDefinition>(UPGRADES.map((u) => [u.id, u]));
+const RARITY_ORDER: Record<UpgradeRarity, number> = { LEGENDARY: 0, RARE: 1, COMMON: 2 };
+const RARITY_CLASS: Record<UpgradeRarity, string> = {
+  COMMON: 'r-common',
+  RARE: 'r-rare',
+  LEGENDARY: 'r-legendary',
+};
 
 /** How many beats are visible on each side of the center diamond. */
 const BEATS_VISIBLE = 2;
@@ -52,9 +62,32 @@ export class GameHUD {
   private readonly styleCell: HTMLElement;
   private readonly styleBadge: HTMLElement;
   private readonly feverTag: HTMLElement;
-  private readonly synergyPill: HTMLElement;
+  private readonly synergyCell: HTMLElement;
+  private readonly synergyPill: HTMLButtonElement;
+  private readonly drawer: HTMLElement;
+  private readonly drawerSummary: HTMLElement;
+  private readonly drawerBody: HTMLElement;
 
-  private last = { hp: -1, maxHp: -1, level: -1, score: -1, kills: -1, combo: -1, phase: '', rank: '', fever: false, synergies: -1 };
+  private drawerOpen = false;
+  private lastStatus: GameStateSnapshot['status'] = 'PLAYING';
+  private judgeStreak = 0;
+  private lastJudge: BeatJudgment | null = null;
+  private readonly onKeyDown: (e: KeyboardEvent) => void;
+
+  private last = {
+    hp: -1,
+    maxHp: -1,
+    level: -1,
+    score: -1,
+    kills: -1,
+    combo: -1,
+    phase: '',
+    rank: '',
+    fever: false,
+    synergies: -1,
+    relicStacks: -1,
+    buildKey: '',
+  };
 
   constructor(track: SongTrack, volume: number, handlers: HUDHandlers) {
     /* --- top bar --- */
@@ -73,7 +106,27 @@ export class GameHUD {
     this.feverTag = h('span', { class: 'fever-tag' }, 'FEVER!');
     this.styleCell = cell('STYLE', h('span', { class: 'style-wrap' }, this.styleBadge, this.feverTag));
     this.styleCell.classList.add('style-cell');
-    this.synergyPill = h('span', { class: 'synergy-pill', attrs: { title: 'Active Overclocked Relic Synergies' } }, '🧬 0');
+    this.synergyPill = h(
+      'button',
+      {
+        class: 'synergy-pill interactive',
+        attrs: {
+          type: 'button',
+          title: 'Inspect Build & Synergies (TAB)',
+          'aria-expanded': 'false',
+          'aria-controls': 'hud-build-drawer',
+        },
+        on: { click: () => this.toggleDrawer() },
+      },
+      '🧬 0',
+    );
+    this.synergyCell = cell('SYNERGY', this.synergyPill);
+    this.synergyCell.classList.add('synergy-cell', 'interactive');
+    this.synergyCell.addEventListener('click', (e) => {
+      if (e.target !== this.synergyPill && !this.synergyPill.contains(e.target as Node)) {
+        this.toggleDrawer();
+      }
+    });
 
     const top = h(
       'div',
@@ -86,10 +139,34 @@ export class GameHUD {
       cell('COMBO', this.comboVal),
       cell('PHASE', this.phaseVal),
       this.styleCell,
-      cell('SYNERGY', this.synergyPill),
+      this.synergyCell,
       h('div', { class: 'hud-spacer' }),
       button(['❚❚ ', kbd('ESC')], () => handlers.onPause(), 'hud-pause ps1-btn--small', { 'aria-label': 'Pause' }),
     );
+
+    /* --- build & synergy inspector drawer --- */
+    this.drawerSummary = h('span', { class: 'bd-summary' }, '0 SYN · 0 REL');
+    this.drawerBody = h('div', { class: 'bd-body' });
+    this.drawer = h(
+      'aside',
+      {
+        class: 'build-drawer ps1-win interactive',
+        attrs: {
+          id: 'hud-build-drawer',
+          'aria-label': 'Build and synergy inspector',
+          'aria-hidden': 'true',
+        },
+      },
+      h(
+        'div',
+        { class: 'bd-head' },
+        h('div', { class: 'bd-title-wrap' }, h('h2', { class: 'bd-title' }, 'BUILD & SYNERGIES'), this.drawerSummary),
+        button('×', () => this.toggleDrawer(false), 'ps1-btn--small bd-close', { 'aria-label': 'Close build inspector' }),
+      ),
+      this.drawerBody,
+      h('div', { class: 'bd-foot' }, kbd('TAB'), ' TOGGLE  ·  CLICK ', kbd('SYNERGY')),
+    );
+    this.renderDrawer({}, []);
 
     /* --- beat bar --- */
     this.judgeEl = h('div', { class: 'judgment', attrs: { 'aria-live': 'polite' } });
@@ -106,7 +183,7 @@ export class GameHUD {
       { class: 'beatbar-wrap' },
       this.judgeEl,
       this.beatbar,
-      h('div', { class: 'beat-legend' }, kbd('CLICK'), ' ON THE DIAMOND  ', kbd('SHIFT'), ' DASH  ', kbd('SPACE'), ' BREAK'),
+      h('div', { class: 'beat-legend' }, kbd('CLICK'), ' ON THE DIAMOND  ', kbd('SHIFT'), ' DASH  ', kbd('SPACE'), ' BREAK  ', kbd('TAB'), ' BUILD'),
     );
 
     /* --- mini deck --- */
@@ -154,7 +231,32 @@ export class GameHUD {
     );
     if (window.matchMedia('(max-width: 720px)').matches) this.toggleDeck();
 
-    this.el = h('div', { class: 'hud' }, top, beatWrap, this.deck);
+    this.el = h('div', { class: 'hud' }, top, this.drawer, beatWrap, this.deck);
+
+    this.onKeyDown = (e: KeyboardEvent) => {
+      if (!this.el.isConnected) {
+        window.removeEventListener('keydown', this.onKeyDown);
+        return;
+      }
+      if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (this.lastStatus !== 'PLAYING') return;
+      const cs = window.getComputedStyle(this.el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return;
+      e.preventDefault();
+      this.toggleDrawer();
+    };
+    window.addEventListener('keydown', this.onKeyDown);
+  }
+
+  private toggleDrawer(force?: boolean): void {
+    const next = force ?? !this.drawerOpen;
+    if (next === this.drawerOpen) return;
+    this.drawerOpen = next;
+    this.drawer.classList.toggle('is-open', next);
+    this.drawer.setAttribute('aria-hidden', next ? 'false' : 'true');
+    this.synergyPill.classList.toggle('is-open', next);
+    this.synergyPill.setAttribute('aria-expanded', next ? 'true' : 'false');
+    this.synergyCell.classList.toggle('is-open', next);
   }
 
   private toggleDeck(): void {
@@ -185,6 +287,7 @@ export class GameHUD {
 
   /** Called every frame. Uses dirty checks to keep DOM writes minimal. */
   update(s: GameStateSnapshot): void {
+    this.lastStatus = s.status;
     const p = s.player;
     const hp = Math.max(0, Math.ceil(p.hp));
     if (hp !== this.last.hp || p.maxHp !== this.last.maxHp) {
@@ -228,7 +331,7 @@ export class GameHUD {
     this.renderBeat(s.beatIndex, s.beatProgress);
   }
 
-  /** Style Rank badge (pulses on rank change) + FEVER glow + synergy count. */
+  /** Style Rank badge (pulses on rank change) + FEVER glow + synergy count + build drawer. */
   private renderStyle(s: GameStateSnapshot): void {
     const rank = s.styleRank ?? 'D';
     if (rank !== this.last.rank) {
@@ -245,23 +348,183 @@ export class GameHUD {
       this.el.classList.toggle('hud--fever', fever);
       this.last.fever = fever;
     }
-    const syn = s.activeSynergies?.length ?? 0;
-    if (syn !== this.last.synergies) {
-      this.synergyPill.textContent = `🧬 ${syn}`;
-      this.synergyPill.classList.toggle('is-on', syn > 0);
-      if (syn > this.last.synergies && this.last.synergies >= 0) {
+
+    const activeUpgrades = s.activeUpgrades ?? {};
+    const synIds = s.activeSynergies;
+    const activeSyns = synIds
+      ? SYNERGIES.filter((def) => synIds.includes(def.id))
+      : findActiveSynergies(activeUpgrades);
+    const synCount = activeSyns.length;
+
+    let relicStacks = 0;
+    const parts: string[] = [];
+    for (const id of Object.keys(activeUpgrades).sort()) {
+      const cnt = activeUpgrades[id] ?? 0;
+      if (cnt > 0) {
+        relicStacks += cnt;
+        parts.push(`${id}:${cnt}`);
+      }
+    }
+    const buildKey = `${activeSyns.map((x) => x.id).join(',')}|${parts.join(',')}`;
+
+    if (synCount !== this.last.synergies || relicStacks !== this.last.relicStacks) {
+      this.synergyPill.textContent = synCount > 0 ? `🧬 ${synCount}` : relicStacks > 0 ? `🧬 0 · ${relicStacks}` : '🧬 0';
+      this.synergyPill.classList.toggle('is-on', synCount > 0);
+      this.synergyPill.classList.toggle('has-relics', relicStacks > 0);
+      if (synCount > this.last.synergies && this.last.synergies >= 0) {
         this.synergyPill.classList.remove('is-pop');
         void this.synergyPill.offsetWidth;
         this.synergyPill.classList.add('is-pop');
       }
-      this.last.synergies = syn;
+      this.last.synergies = synCount;
+      this.last.relicStacks = relicStacks;
     }
+
+    if (buildKey !== this.last.buildKey) {
+      this.renderDrawer(activeUpgrades, activeSyns);
+      this.last.buildKey = buildKey;
+    }
+  }
+
+  /** Renders Active Overclocked Synergies, 1 RELIC AWAY! hints, and Active Relics. */
+  private renderDrawer(activeUpgrades: Record<string, number>, activeSyns: SynergyDefinition[]): void {
+    const ownedEntries: Array<{ def: UpgradeDefinition; count: number }> = [];
+    let totalStacks = 0;
+    for (const [id, rawCount] of Object.entries(activeUpgrades)) {
+      const count = rawCount ?? 0;
+      if (count <= 0) continue;
+      totalStacks += count;
+      const def = UPGRADE_MAP.get(id);
+      if (def) ownedEntries.push({ def, count });
+    }
+    ownedEntries.sort((a, b) => RARITY_ORDER[a.def.rarity] - RARITY_ORDER[b.def.rarity] || a.def.name.localeCompare(b.def.name));
+
+    const nearMisses: Array<{ syn: SynergyDefinition; owned: UpgradeDefinition | null; missing: UpgradeDefinition | null; missingId: string }> = [];
+    for (const syn of SYNERGIES) {
+      const [first, second] = syn.requiredUpgrades;
+      const hasFirst = (activeUpgrades[first] ?? 0) > 0;
+      const hasSecond = (activeUpgrades[second] ?? 0) > 0;
+      if (hasFirst !== hasSecond) {
+        const ownedId = hasFirst ? first : second;
+        const missingId = hasFirst ? second : first;
+        nearMisses.push({
+          syn,
+          owned: UPGRADE_MAP.get(ownedId) ?? null,
+          missing: UPGRADE_MAP.get(missingId) ?? null,
+          missingId,
+        });
+      }
+    }
+
+    this.drawerSummary.textContent = `${activeSyns.length} SYN · ${totalStacks} REL`;
+
+    const body = this.drawerBody;
+    body.textContent = '';
+
+    /* Section 1: Active Overclocked Synergies */
+    const activeSec = h(
+      'section',
+      { class: 'bd-section' },
+      h('div', { class: 'bd-sec-head bd-sec-head--gold' }, `⚡ OVERCLOCKED SYNERGIES (${activeSyns.length})`),
+      activeSyns.length > 0
+        ? h(
+            'div',
+            { class: 'bd-syn-list' },
+            activeSyns.map((syn) =>
+              h(
+                'div',
+                { class: 'bd-syn-card is-active', style: { '--syn-color': syn.color } },
+                h(
+                  'div',
+                  { class: 'bd-syn-top' },
+                  h('span', { class: 'bd-syn-icon' }, syn.icon),
+                  h('span', { class: 'bd-syn-name' }, syn.name),
+                  h('span', { class: 'bd-syn-tag' }, syn.effectTag),
+                ),
+                h('div', { class: 'bd-syn-desc' }, syn.bonusDescription),
+              ),
+            ),
+          )
+        : h('div', { class: 'bd-empty' }, 'No overclocked synergies yet.'),
+    );
+    body.appendChild(activeSec);
+
+    /* Section 2: 1 RELIC AWAY! near-miss hints */
+    const nearSec = h(
+      'section',
+      { class: 'bd-section' },
+      h('div', { class: 'bd-sec-head bd-sec-head--near' }, `🎯 1 RELIC AWAY! (${nearMisses.length})`),
+      nearMisses.length > 0
+        ? h(
+            'div',
+            { class: 'bd-syn-list' },
+            nearMisses.map(({ syn, owned, missing, missingId }) =>
+              h(
+                'div',
+                { class: 'bd-syn-card is-near', style: { '--syn-color': syn.color } },
+                h(
+                  'div',
+                  { class: 'bd-syn-top' },
+                  h('span', { class: 'bd-syn-icon' }, syn.icon),
+                  h('span', { class: 'bd-syn-name' }, syn.name),
+                  h('span', { class: 'bd-syn-tag bd-syn-tag--near' }, '1 AWAY'),
+                ),
+                h(
+                  'div',
+                  { class: 'bd-near-row' },
+                  h('span', { class: 'bd-near-lbl' }, 'NEED'),
+                  h('span', { class: 'bd-near-chip' }, `${missing ? `${missing.icon} ${missing.name}` : missingId}`),
+                ),
+                owned ? h('div', { class: 'bd-near-have' }, `HAVE: ${owned.icon} ${owned.name}`) : null,
+              ),
+            ),
+          )
+        : h('div', { class: 'bd-empty' }, 'Draft matching relics to unlock synergy hints.'),
+    );
+    body.appendChild(nearSec);
+
+    /* Section 3: Active Relics */
+    const relicSec = h(
+      'section',
+      { class: 'bd-section' },
+      h('div', { class: 'bd-sec-head' }, `🎒 ACTIVE RELICS (${ownedEntries.length})`),
+      ownedEntries.length > 0
+        ? h(
+            'div',
+            { class: 'bd-relic-grid' },
+            ownedEntries.map(({ def, count }) =>
+              h(
+                'div',
+                {
+                  class: `bd-relic ${RARITY_CLASS[def.rarity]}`,
+                  attrs: { title: `${def.name} (${def.rarity}) — ${def.description}` },
+                },
+                h('span', { class: 'bd-relic-icon' }, def.icon),
+                h('span', { class: 'bd-relic-name' }, def.name),
+                h('span', { class: `bd-relic-stack${count > 1 ? ' is-multi' : ''}` }, `x${count}`),
+              ),
+            ),
+          )
+        : h('div', { class: 'bd-empty' }, 'No relics drafted yet.'),
+    );
+    body.appendChild(relicSec);
   }
 
   /** Driven by the engine's `judgment` events so every hit flashes, even repeats. */
   flashJudgment(j: BeatJudgment): void {
+    if (j === 'OFF') {
+      this.judgeStreak = 0;
+    } else if (j === this.lastJudge) {
+      this.judgeStreak += 1;
+    } else {
+      this.judgeStreak = 1;
+    }
+    this.lastJudge = j;
+
+    const streakCls = j === 'PERFECT' && this.judgeStreak >= 3 ? ' is-streak' : j === 'GOOD' && this.judgeStreak >= 5 ? ' is-streak' : '';
+    const hotCls = j === 'PERFECT' && this.judgeStreak >= 8 ? ' is-hot' : '';
     this.judgeEl.textContent = JUDGE_TEXT[j];
-    this.judgeEl.className = `judgment ${JUDGE_CLASS[j]}`;
+    this.judgeEl.className = `judgment ${JUDGE_CLASS[j]}${streakCls}${hotCls}`;
     void this.judgeEl.offsetWidth;
     this.judgeEl.classList.add('is-show');
     this.beatbar.classList.remove('j-perfect', 'j-good', 'j-off');

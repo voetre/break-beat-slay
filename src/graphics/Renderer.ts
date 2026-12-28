@@ -126,10 +126,33 @@ interface TrackedEnemyPos {
   isBoss: boolean;
 }
 
+interface VoidStar {
+  x: number;
+  y: number;
+  size: number;
+  isWhite: boolean;
+  phase: number;
+  alpha: number;
+}
+
+interface SkylineMonolith {
+  x: number;
+  w: number;
+  baseH: number;
+  stepH: number;
+  stepW: number;
+  hasAntenna: boolean;
+  pulsePhase: number;
+  ledRows: number;
+}
+
 const MAX_AFTERIMAGES = 14;
 const MAX_DECALS = 48;
 const MAX_GLOW_CACHE = 64;
 const DUST_COUNT = 26;
+const VOID_STAR_COUNT = 72;
+const SKYLINE_STRIP_WIDTH = 576;
+const SKYLINE_COL_WIDTH = 16;
 const BOSS_WARNING_DURATION = 1.8;
 const SYNERGY_BANNER_DURATION = 2.0;
 const COMBO_CALLOUT_DURATION = 1.6;
@@ -149,6 +172,8 @@ export class Renderer {
   private afterimages: AfterimageGhost[] = [];
   private decals: FloorDecal[] = [];
   private dustMotes: DustMote[] = [];
+  private voidStars: VoidStar[] = [];
+  private skylineMonoliths: SkylineMonolith[] = [];
   private prevEnemies = new Map<number, TrackedEnemyPos>();
   private lastElapsedSec = -1;
   private ghostTimer = 0;
@@ -451,6 +476,373 @@ export class Renderer {
     }
   }
 
+  private ensureVoidBackdrop(): void {
+    if (this.voidStars.length > 0 && this.skylineMonoliths.length > 0) return;
+
+    // Deterministic PRNG so the distant concert skyline stays rock-steady across runs
+    let seed = 0x51a7f319;
+    const rand = (): number => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0xffffffff;
+    };
+
+    this.voidStars.length = 0;
+    for (let i = 0; i < VOID_STAR_COUNT; i++) {
+      this.voidStars.push({
+        x: rand() * INTERNAL_WIDTH,
+        y: rand() * INTERNAL_HEIGHT,
+        size: i % 11 === 0 ? 2 : 1,
+        isWhite: i % 3 === 0,
+        phase: rand() * Math.PI * 2,
+        alpha: 0.28 + rand() * 0.52,
+      });
+    }
+
+    this.skylineMonoliths.length = 0;
+    const cols = Math.floor(SKYLINE_STRIP_WIDTH / SKYLINE_COL_WIDTH);
+    for (let i = 0; i < cols; i++) {
+      const r = rand();
+      const baseH = Math.round(18 + r * 54);
+      const stepH = Math.round(6 + rand() * 14);
+      const stepW = Math.max(4, Math.round(6 + rand() * 6));
+      this.skylineMonoliths.push({
+        x: i * SKYLINE_COL_WIDTH,
+        w: SKYLINE_COL_WIDTH - 2,
+        baseH,
+        stepH: r > 0.35 ? stepH : 0,
+        stepW,
+        hasAntenna: i % 5 === 2 && r > 0.45,
+        pulsePhase: i * 0.58,
+        ledRows: 2 + Math.floor(rand() * 4),
+      });
+    }
+  }
+
+  private drawParallaxVoid(
+    ctx: CanvasRenderingContext2D,
+    state: GameStateSnapshot,
+    world: RenderWorld,
+    palette: GenreDefinition['palette'],
+    beatPulse: number,
+    camX: number,
+    camY: number
+  ): void {
+    // Skip if viewport is completely inside the arena floor
+    if (
+      camX >= 0 &&
+      camY >= 0 &&
+      camX + INTERNAL_WIDTH <= world.width &&
+      camY + INTERNAL_HEIGHT <= world.height
+    ) {
+      return;
+    }
+
+    this.ensureVoidBackdrop();
+    const W = INTERNAL_WIDTH;
+    const H = INTERNAL_HEIGHT;
+    const t = state.elapsedSec;
+    const scrollX = camX * 0.35;
+    const scrollY = camY * 0.35;
+
+    ctx.save();
+
+    // 1. Sleek dark atmospheric void gradient
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+    bgGrad.addColorStop(0, '#05030a');
+    bgGrad.addColorStop(0.58, palette.bg);
+    bgGrad.addColorStop(1, '#090612');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // 2. Soft horizon glow band in genre.palette.accent
+    const horizonY = Math.round(
+      Math.max(H * 0.36, Math.min(H * 0.78, H * 0.62 - ((scrollY * 0.22) % 44)))
+    );
+    const glowHalf = 46;
+    const hzGrad = ctx.createLinearGradient(0, horizonY - glowHalf, 0, horizonY + glowHalf);
+    hzGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    hzGrad.addColorStop(0.45, palette.accent);
+    hzGrad.addColorStop(0.5, palette.highlight);
+    hzGrad.addColorStop(0.58, palette.accent);
+    hzGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalAlpha = 0.14 + beatPulse * 0.09;
+    ctx.fillStyle = hzGrad;
+    ctx.fillRect(0, horizonY - glowHalf, W, glowHalf * 2);
+
+    // Crisp faint horizon line
+    ctx.globalAlpha = 0.24 + beatPulse * 0.18;
+    ctx.fillStyle = palette.highlight;
+    ctx.fillRect(0, horizonY, W, 1);
+
+    // 3. Subtle pixel starfield / drifting dust speckles at 0.35x camera speed
+    for (const s of this.voidStars) {
+      const sx = Math.round((((s.x - scrollX + t * 2.4) % W) + W) % W);
+      const sy = Math.round((((s.y - scrollY) % H) + H) % H);
+      const twinkle = 0.68 + 0.32 * Math.sin(t * 2.6 + s.phase);
+      ctx.globalAlpha = Math.min(0.9, s.alpha * twinkle * (0.85 + beatPulse * 0.35));
+      ctx.fillStyle = s.isWhite ? '#ffffff' : palette.highlight;
+      ctx.fillRect(sx, sy, s.size, s.size);
+    }
+
+    // 4. Distant stepped equalizer monolith skyline silhouettes pulsing subtly with beatProgress
+    const beatWave = Math.sin(state.beatProgress * Math.PI * 2);
+    const stripOffset = ((Math.round(scrollX) % SKYLINE_STRIP_WIDTH) + SKYLINE_STRIP_WIDTH) % SKYLINE_STRIP_WIDTH;
+    const skylineBaseY = horizonY + 18;
+
+    // Draw up to 2 wraps so the strip seamlessly fills 480px
+    for (let wrap = -1; wrap <= 1; wrap++) {
+      const baseX = wrap * SKYLINE_STRIP_WIDTH - stripOffset;
+      if (baseX > W || baseX + SKYLINE_STRIP_WIDTH < 0) continue;
+
+      for (const m of this.skylineMonoliths) {
+        const mx = baseX + m.x;
+        if (mx + m.w < 0 || mx > W) continue;
+
+        const eqMod =
+          0.5 +
+          0.5 * Math.sin(state.beatProgress * Math.PI * 2 + m.pulsePhase) * 0.7 +
+          beatPulse * 0.45 +
+          beatWave * 0.12;
+        const pulseH = Math.round(eqMod * 8);
+        const h = m.baseH + pulseH;
+        const topY = skylineBaseY - h;
+
+        // Monolith body silhouette
+        ctx.globalAlpha = 0.92;
+        ctx.fillStyle = '#090611';
+        ctx.fillRect(mx, topY, m.w, H - topY);
+
+        // Stepped upper crown silhouette
+        if (m.stepH > 0) {
+          const sx = mx + Math.floor((m.w - m.stepW) / 2);
+          ctx.fillRect(sx, topY - m.stepH, m.stepW, m.stepH);
+          // Accent cap pixel on crown
+          ctx.globalAlpha = 0.42 + beatPulse * 0.35;
+          ctx.fillStyle = palette.accent;
+          ctx.fillRect(sx, topY - m.stepH, m.stepW, 1);
+          if (m.hasAntenna) {
+            ctx.fillStyle = palette.highlight;
+            ctx.fillRect(sx + Math.floor(m.stepW / 2), topY - m.stepH - 5, 1, 5);
+          }
+        }
+
+        // Subtle equalizer top edge rim
+        ctx.globalAlpha = 0.35 + beatPulse * 0.3;
+        ctx.fillStyle = beatPulse > 0.45 ? palette.highlight : palette.accent;
+        ctx.fillRect(mx, topY, m.w, 1);
+
+        // Faint side edge depth
+        ctx.globalAlpha = 0.16;
+        ctx.fillStyle = palette.accent;
+        ctx.fillRect(mx, topY + 1, 1, Math.min(26, h));
+
+        // Subtle pulsed equalizer window slits
+        for (let r = 0; r < m.ledRows; r++) {
+          const ly = topY + 4 + r * 5;
+          if (ly >= skylineBaseY - 4) break;
+          ctx.globalAlpha = 0.14 + beatPulse * 0.22 * (1 - r / Math.max(1, m.ledRows));
+          ctx.fillStyle = r === 0 ? palette.highlight : palette.accent;
+          ctx.fillRect(mx + 3, ly, m.w - 6, 1);
+        }
+      }
+    }
+
+    // 5. Subtle receding horizon grid lines beneath the skyline
+    ctx.fillStyle = palette.accent;
+    for (let i = 1; i <= 4; i++) {
+      const gy = skylineBaseY + i * i * 3;
+      if (gy >= H) break;
+      ctx.globalAlpha = Math.max(0.05, 0.18 - i * 0.03 + beatPulse * 0.04);
+      ctx.fillRect(0, gy, W, 1);
+    }
+
+    ctx.restore();
+  }
+
+  private drawArenaRimWalls(
+    ctx: CanvasRenderingContext2D,
+    world: RenderWorld,
+    genre: GenreDefinition,
+    beatPulse: number,
+    beatProgress: number,
+    camX: number,
+    camY: number
+  ): void {
+    const p = genre.palette;
+    const w = world.width;
+    const h = world.height;
+    const rim = 8; // chunky beveled rail width around arena
+    const outerLip = 2;
+    const apron = 14; // deeper south floating stage lip
+
+    // Only draw if any edge is within view
+    if (
+      camX > 0 &&
+      camY > 0 &&
+      camX + INTERNAL_WIDTH < w &&
+      camY + INTERNAL_HEIGHT < h
+    ) {
+      return;
+    }
+
+    ctx.save();
+
+    // 1. Floating stage drop shadow & chunky dark outer slab lip (#0d0a12)
+    ctx.fillStyle = '#0d0a12';
+    // Outer border enclosure around beveled rim
+    ctx.fillRect(-rim - outerLip, -rim - outerLip, w + (rim + outerLip) * 2, rim + outerLip); // top
+    ctx.fillRect(-rim - outerLip, h, w + (rim + outerLip) * 2, rim + outerLip + apron); // bottom slab
+    ctx.fillRect(-rim - outerLip, -rim, rim + outerLip, h + rim * 2 + apron); // left
+    ctx.fillRect(w, -rim, rim + outerLip, h + rim * 2 + apron); // right
+
+    // South elevated stage fascia panels (gives thick floating platform depth)
+    const fasciaY = h + rim + outerLip;
+    ctx.fillStyle = '#181224';
+    ctx.fillRect(-rim, fasciaY, w + rim * 2, 4);
+    ctx.fillStyle = '#231b34';
+    ctx.fillRect(-rim, fasciaY, w + rim * 2, 1);
+    ctx.fillStyle = '#120d1b';
+    ctx.fillRect(-rim, fasciaY + 4, w + rim * 2, apron - 5);
+    ctx.fillStyle = '#06040a';
+    ctx.fillRect(-rim, fasciaY + apron - 1, w + rim * 2, 1);
+
+    // Vertical structural ribs along visible south fascia
+    const ribStart = Math.max(0, Math.floor(camX / 48) * 48);
+    const ribEnd = Math.min(w, camX + INTERNAL_WIDTH + 48);
+    ctx.fillStyle = '#2a213d';
+    for (let rx = ribStart; rx <= ribEnd; rx += 48) {
+      ctx.fillRect(rx - 3, fasciaY + 1, 6, apron - 3);
+      ctx.fillStyle = '#0d0a12';
+      ctx.fillRect(rx - 4, fasciaY + 1, 1, apron - 3);
+      ctx.fillRect(rx + 3, fasciaY + 1, 1, apron - 3);
+      ctx.fillStyle = '#2a213d';
+    }
+
+    // 2. Chunky beveled metal/stone perimeter rail
+    // Base body
+    ctx.fillStyle = '#241e32';
+    ctx.fillRect(-rim, -rim, w + rim * 2, rim); // top
+    ctx.fillRect(-rim, h, w + rim * 2, rim); // bottom
+    ctx.fillRect(-rim, 0, rim, h); // left
+    ctx.fillRect(w, 0, rim, h); // right
+
+    // Outer bevel highlight (top & left catch light)
+    ctx.fillStyle = '#4e4566';
+    ctx.fillRect(-rim, -rim, w + rim * 2, 1);
+    ctx.fillRect(-rim, -rim, 1, h + rim * 2);
+    // Outer bevel mid-shade
+    ctx.fillStyle = '#362f49';
+    ctx.fillRect(-rim + 1, -rim + 1, w + (rim - 1) * 2, 1);
+    ctx.fillRect(-rim + 1, -rim + 1, 1, h + (rim - 1) * 2);
+
+    // Outer bevel dark shadow (bottom & right)
+    ctx.fillStyle = '#15101f';
+    ctx.fillRect(-rim + 1, h + rim - 2, w + (rim - 1) * 2, 2);
+    ctx.fillRect(w + rim - 2, -rim + 1, 2, h + (rim - 1) * 2);
+
+    // Recessed LED channel trough (2px tall dark strip centered inside the 8px rim)
+    ctx.fillStyle = '#0d0a12';
+    ctx.fillRect(-5, -5, w + 10, 2); // top trough
+    ctx.fillRect(-5, h + 3, w + 10, 2); // bottom trough
+    ctx.fillRect(-5, -5, 2, h + 10); // left trough
+    ctx.fillRect(w + 3, -5, 2, h + 10); // right trough
+
+    // 3. Beat-reactive accent LED dashed strip along all 4 rails
+    const dashStep = 12;
+    const dashLen = 6;
+    const phaseShift = Math.floor(beatProgress * 2);
+    const ledBaseAlpha = 0.55 + beatPulse * 0.45;
+    const x0 = Math.max(0, Math.floor(camX / dashStep) * dashStep);
+    const x1 = Math.min(w - dashLen, camX + INTERNAL_WIDTH + dashStep);
+    const y0 = Math.max(0, Math.floor(camY / dashStep) * dashStep);
+    const y1 = Math.min(h - dashLen, camY + INTERNAL_HEIGHT + dashStep);
+
+    // Top & bottom LED strips
+    for (let dx = x0, idx = 0; dx <= x1; dx += dashStep, idx++) {
+      const lit = (idx + phaseShift) % 2 === 0;
+      ctx.globalAlpha = lit ? ledBaseAlpha : 0.25 + beatPulse * 0.2;
+      ctx.fillStyle = lit && beatPulse > 0.45 ? p.highlight : p.accent;
+      ctx.fillRect(dx, -5, dashLen, 2);
+      ctx.fillRect(dx, h + 3, dashLen, 2);
+    }
+    // Left & right LED strips
+    for (let dy = y0, idx = 0; dy <= y1; dy += dashStep, idx++) {
+      const lit = (idx + phaseShift) % 2 === 0;
+      ctx.globalAlpha = lit ? ledBaseAlpha : 0.25 + beatPulse * 0.2;
+      ctx.fillStyle = lit && beatPulse > 0.45 ? p.highlight : p.accent;
+      ctx.fillRect(-5, dy, 2, dashLen);
+      ctx.fillRect(w + 3, dy, 2, dashLen);
+    }
+    ctx.globalAlpha = 1;
+
+    // 4. Inner highlight rim separating the playable arena floor cleanly
+    ctx.fillStyle = '#0d0a12';
+    ctx.fillRect(-1, -1, w + 2, 1);
+    ctx.fillRect(-1, h, w + 2, 1);
+    ctx.fillRect(-1, 0, 1, h);
+    ctx.fillRect(w, 0, 1, h);
+
+    ctx.strokeStyle = beatPulse > 0.55 ? '#ffffff' : p.highlight;
+    ctx.globalAlpha = 0.65 + beatPulse * 0.35;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(0, 0, w, h);
+    ctx.globalAlpha = 1;
+
+    // 5. Small bolted metal plates along the rim every 96px
+    const boltStartX = Math.max(96, Math.floor(camX / 96) * 96);
+    const boltEndX = Math.min(w - 96, camX + INTERNAL_WIDTH + 96);
+    for (let bx = boltStartX; bx <= boltEndX; bx += 96) {
+      ctx.fillStyle = '#0d0a12';
+      ctx.fillRect(bx - 3, -7, 6, 6);
+      ctx.fillRect(bx - 3, h + 1, 6, 6);
+      ctx.fillStyle = '#5a5173';
+      ctx.fillRect(bx - 2, -6, 4, 4);
+      ctx.fillRect(bx - 2, h + 2, 4, 4);
+      ctx.fillStyle = p.highlight;
+      ctx.fillRect(bx - 1, -5, 2, 1);
+      ctx.fillRect(bx - 1, h + 3, 2, 1);
+    }
+
+    // 6. Chunky beveled corner stanchions with beat-reactive beacon studs
+    const corners: Array<[number, number]> = [
+      [-10, -10],
+      [w - 4, -10],
+      [-10, h - 4],
+      [w - 4, h - 4],
+    ];
+    for (const [cx, cy] of corners) {
+      if (cx + 16 < camX || cx - 2 > camX + INTERNAL_WIDTH || cy + 16 < camY || cy - 2 > camY + INTERNAL_HEIGHT) {
+        continue;
+      }
+      // Outer dark casing
+      ctx.fillStyle = '#0d0a12';
+      ctx.fillRect(cx - 1, cy - 1, 16, 16);
+      // Chunky steel block
+      ctx.fillStyle = '#2d263e';
+      ctx.fillRect(cx, cy, 14, 14);
+      // Bevel highlights (top-left)
+      ctx.fillStyle = '#6c628a';
+      ctx.fillRect(cx, cy, 14, 2);
+      ctx.fillRect(cx, cy, 2, 14);
+      // Bevel shadow (bottom-right)
+      ctx.fillStyle = '#171221';
+      ctx.fillRect(cx + 2, cy + 12, 12, 2);
+      ctx.fillRect(cx + 12, cy + 2, 2, 12);
+      // Inner recessed beacon socket
+      ctx.fillStyle = '#0d0a12';
+      ctx.fillRect(cx + 4, cy + 4, 6, 6);
+      // Glowing beat-reactive LED core
+      ctx.fillStyle = beatPulse > 0.4 ? '#ffffff' : p.highlight;
+      ctx.fillRect(cx + 5, cy + 5, 4, 4);
+      ctx.fillStyle = p.accent;
+      ctx.globalAlpha = 0.45 + beatPulse * 0.4;
+      ctx.fillRect(cx + 4, cy + 4, 6, 1);
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.restore();
+  }
+
   private ensureOverlays(): void {
     if (!this.scanlineCanvas) {
       const c = document.createElement('canvas');
@@ -513,11 +905,17 @@ export class Renderer {
     const camX = Math.round(world.cameraX - INTERNAL_WIDTH / 2) + shakeX;
     const camY = Math.round(world.cameraY - INTERNAL_HEIGHT / 2) + shakeY;
 
+    // 0. PS1 Parallax void & distant concert skyline horizon (behind the floating stage)
+    this.drawParallaxVoid(ctx, state, world, palette, beatPulse, camX, camY);
+
     ctx.save();
     ctx.translate(-camX, -camY);
 
     // 1. Tiled arena floor
     this.drawFloor(ctx, world, genre, beatPulse, camX, camY);
+
+    // 1a. Chunky beveled PS1 concert-stage rim walls
+    this.drawArenaRimWalls(ctx, world, genre, beatPulse, state.beatProgress, camX, camY);
 
     // 1b. Fading arena floor decals from defeated enemies
     this.drawDecals(ctx);
@@ -707,28 +1105,6 @@ export class Renderer {
         ctx.drawImage(tile, x, y);
       }
     }
-
-    // Arena boundary frame with beat-accented inner rail
-    const p = genre.palette;
-    ctx.strokeStyle = p.outline;
-    ctx.lineWidth = 4;
-    ctx.strokeRect(-2, -2, world.width + 4, world.height + 4);
-
-    ctx.strokeStyle = beatPulse > 0.5 ? p.highlight : p.accent;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(0, 0, world.width, world.height);
-
-    // Subtle corner markers
-    const m = 10;
-    ctx.fillStyle = p.highlight;
-    ctx.fillRect(0, 0, m, 2);
-    ctx.fillRect(0, 0, 2, m);
-    ctx.fillRect(world.width - m, 0, m, 2);
-    ctx.fillRect(world.width - 2, 0, 2, m);
-    ctx.fillRect(0, world.height - 2, m, 2);
-    ctx.fillRect(0, world.height - m, 2, m);
-    ctx.fillRect(world.width - m, world.height - 2, m, 2);
-    ctx.fillRect(world.width - 2, world.height - m, 2, m);
   }
 
   private drawBeatPulseRing(

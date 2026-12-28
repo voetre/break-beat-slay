@@ -125,7 +125,7 @@ export const BATCH9_ENEMIES: EnemyDefinition[] = [
     beatCadence: 4,
     attackPattern: 'Drops expanding soap-bubble mines that burst into harmonic rings.',
     spriteSeed: 90107,
-    spriteShape: 'jester',
+    spriteShape: 'scarecrow',
     lore: 'Its bells chime in major sevenths, lulling careless dancers right into the snare.',
   },
   {
@@ -179,7 +179,7 @@ export const BATCH9_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Channels shimmering pink beam lines across the arena between slow wingbeats.',
     spriteSeed: 90110,
-    spriteShape: 'angel',
+    spriteShape: 'valkyrie',
     lore: 'Six feathered polygons trailing endless tape echo, judging every off-beat footstep.',
   },
   {
@@ -271,7 +271,7 @@ export const BATCH9_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Strafes at golden-hour distance while blinking its red REC eye.',
     spriteSeed: 90203,
-    spriteShape: 'bot',
+    spriteShape: 'ufo',
     lore: 'A boxy tripod drone filming the same palm tree silhouette since 1997.',
   },
   {
@@ -453,7 +453,7 @@ export const BATCH9_ENEMIES: EnemyDefinition[] = [
     beatCadence: 1,
     attackPattern: 'Lunges relentlessly on every driving kick drum beat.',
     spriteSeed: 90301,
-    spriteShape: 'skull',
+    spriteShape: 'reaper',
     lore: 'Bleached phosphor grin flickering in crimson strobe light outside an abandoned theater.',
   },
   {
@@ -561,7 +561,7 @@ export const BATCH9_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Blinks through static bursts and slashes immediately on arrival.',
     spriteSeed: 90307,
-    spriteShape: 'wraith',
+    spriteShape: 'vampire',
     lore: 'Summoned when a forbidden horror soundtrack plays backward past midnight.',
   },
   {
@@ -1161,7 +1161,7 @@ export const BATCH9_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Fires symmetrical mandala bursts in six neon directions at once.',
     spriteSeed: 90604,
-    spriteShape: 'turret',
+    spriteShape: 'ufo',
     lore: 'A rotating quartz prism focusing blacklight beams into crisp geometric volleys.',
   },
   {
@@ -1269,7 +1269,7 @@ export const BATCH9_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Slithers rapidly in wide neon arcs while firing piercing magenta eye-beams.',
     spriteSeed: 90610,
-    spriteShape: 'serpent',
+    spriteShape: 'hydra',
     lore: 'Its luminous brow eye tracks the exact beat before your mind even hears the kick.',
   },
   {
@@ -1379,7 +1379,7 @@ export const BATCH9_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Ricochets violently across walls with jagged velocity spikes.',
     spriteSeed: 90704,
-    spriteShape: 'serpent',
+    spriteShape: 'hydra',
     lore: 'Coiled patch cables grown feral after absorbing hours of brutal notch filtering.',
   },
   {
