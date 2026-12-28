@@ -656,6 +656,9 @@ export interface GameStateSnapshot {
   /** Active Overclocked Relic Synergy ids. */
   activeSynergies?: string[];
   rerollsLeft?: number;
+  banishesLeft?: number;
+  parries?: number;
+  perfectChain?: number;
   characterId?: string;
   mutators?: string[];
   /** Beat Credits earned (final once the run has ended). */
@@ -762,6 +765,8 @@ export interface RunSummary {
   feverCount?: number;
   /** Longest streak of consecutive PERFECT strikes. */
   maxPerfectChain?: number;
+  /** Enemy projectiles deflected via on-beat Scratch Parry. */
+  parries?: number;
 }
 
 /** Lifetime counters used for career trophies. */

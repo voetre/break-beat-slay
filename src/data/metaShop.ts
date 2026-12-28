@@ -6,7 +6,9 @@ export type MetaUpgradeId =
   | 'magnet'
   | 'crit_perfect'
   | 'beat_window'
-  | 'credit_bonus';
+  | 'credit_bonus'
+  | 'parry_mastery'
+  | 'banish_seal';
 
 export interface MetaUpgradeDef {
   id: MetaUpgradeId;
@@ -29,6 +31,9 @@ export interface MetaBonuses {
   critPerfectBonus: number;
   beatWindowMs: number;
   creditMult: number;
+  parryRadiusMult: number;
+  parryGrooveBonus: number;
+  relicBanishes: number;
 }
 
 export const META_UPGRADES: MetaUpgradeDef[] = [
@@ -120,6 +125,28 @@ export const META_UPGRADES: MetaUpgradeDef[] = [
     costStep: 45,
     perLevelLabel: '+15% Beat Credits',
   },
+  {
+    id: 'parry_mastery',
+    name: 'Scratch Deflector',
+    icon: '🛡️',
+    color: '#38bdf8',
+    description: 'Widen on-beat dash parry range and amplify reflected Groove gain.',
+    maxLevel: 4,
+    baseCost: 60,
+    costStep: 55,
+    perLevelLabel: '+20% Parry Radius & +4 Groove',
+  },
+  {
+    id: 'banish_seal',
+    name: 'Dust Sleeve',
+    icon: '🚫',
+    color: '#f43f5e',
+    description: 'Seal unwanted relics out of the drop pool for the rest of each run.',
+    maxLevel: 3,
+    baseCost: 70,
+    costStep: 65,
+    perLevelLabel: '+1 Relic Banish',
+  },
 ];
 
 export const META_UPGRADE_MAP: Record<MetaUpgradeId, MetaUpgradeDef> = META_UPGRADES.reduce(
@@ -159,5 +186,8 @@ export function computeMetaBonuses(levels: Record<string, number>): MetaBonuses 
     critPerfectBonus: rank('crit_perfect') * 0.1,
     beatWindowMs: rank('beat_window') * 8,
     creditMult: 1 + rank('credit_bonus') * 0.15,
+    parryRadiusMult: 1 + rank('parry_mastery') * 0.2,
+    parryGrooveBonus: rank('parry_mastery') * 4,
+    relicBanishes: rank('banish_seal'),
   };
 }
