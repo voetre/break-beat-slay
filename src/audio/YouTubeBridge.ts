@@ -393,19 +393,48 @@ export function cleanSongTitle(title: string): string {
     .trim();
 }
 
+/**
+ * Ordered most-specific → most-generic: the first match wins, so e.g. "K-Pop" hits kpop before
+ * pop, "Dubstep" hits dubstep before reggae's "dub", "Prog-Rock" hits prog before rock.
+ * Covers every ParentGenreId and the common iTunes primaryGenreName values.
+ */
 const GENRE_KEYWORDS: Array<[ParentGenreId, RegExp]> = [
-  ['metal', /metal|hardcore|grindcore|djent/i],
-  ['punk', /punk|emo/i],
-  ['hiphop', /hip.?hop|rap|trap|drill|phonk/i],
-  ['electronic', /electro|dance|house|techno|trance|dubstep|drum|edm|dnb|jungle|idm|synth|garage|breakbeat/i],
-  ['jazz', /jazz|swing|bebop|bossa|blues/i],
-  ['classical', /classical|orchestra|opera|baroque|soundtrack|score|piano/i],
-  ['funk', /funk|disco|soul|r&b|rnb|motown/i],
-  ['reggae', /reggae|ska|dub|dancehall|afro/i],
-  ['folk', /folk|country|bluegrass|americana|acoustic|singer/i],
-  ['ambient', /ambient|new age|chill|lo.?fi|downtempo|meditation/i],
-  ['rock', /rock|grunge|indie|alternative|shoegaze/i],
-  ['pop', /pop|k-pop|j-pop|idol|latin/i],
+  ['lofi', /lo[\s.-]?fi|chill ?hop|jazz ?hop|study beats|beats to (?:study|relax)/i],
+  ['chiptune', /chip ?tune|chip ?music|8[\s-]?bit|bitpop|video ?game|\bvgm\b|game ?boy|nintendocore/i],
+  ['synthwave', /synth ?wave|retro ?wave|outrun|darksynth|vapou?rwave|synth[\s-]?pop|new wave|future ?funk/i],
+  ['dnb', /drum ?(?:&|and|n|'n'|’n’)? ?bass|\bdnb\b|\bd&b\b|jungle|neurofunk|liquid funk|breakcore/i],
+  ['dubstep', /dubstep|brostep|riddim|bass music|tearout/i],
+  ['trance', /trance|psy[\s-]?trance|\bgoa\b/i],
+  ['techno', /techno|\bminimal\b|schranz/i],
+  ['house', /\bhouse\b|uk garage|\bgarage\b(?! rock)|french touch/i],
+  ['disco', /disco|hi-?nrg|eurobeat|italo/i],
+  ['industrial', /industrial|\bebm\b|aggrotech|electro-?industrial|noise rock/i],
+  ['goth', /goth|darkwave|dark wave|deathrock|post-?punk|coldwave|cold wave/i],
+  ['kpop', /k-?pop|korean|k-?indie|k-?hip ?hop/i],
+  ['jpop', /j-?pop|j-?rock|anime|city ?pop|vocaloid|japanese|enka|kayōkyoku|kayokyoku|idol/i],
+  ['afrobeat', /afro ?beats?|afro-?pop|afro ?fusion|amapiano|highlife|afro/i],
+  ['bossa', /bossa|samba|\bmpb\b|brazil|lounge|easy listening/i],
+  ['latin', /latin|reggaet[oó]n|dembow|salsa|bachata|cumbia|merengue|tropical|mexican|mariachi|tango|flamenco|urbano/i],
+  ['ska', /\bska\b|rocksteady|two[\s-]?tone/i],
+  ['reggae', /reggae|\bdub\b|dancehall|roots/i],
+  ['celtic', /celtic|irish|scottish|gaelic|\bjig\b|\breel\b|bagpipe/i],
+  ['prog', /\bprog\b|prog[\s-]?rock|progressive|art rock|math ?rock|post[\s-]?rock|djent/i],
+  ['grunge', /grunge|sludge|stoner|seattle sound/i],
+  ['metal', /metal|hardcore|grindcore|deathcore|thrash/i],
+  ['punk', /punk|\bemo\b|screamo/i],
+  ['hiphop', /hip[\s-]?hop|\brap\b|\btrap\b|drill|phonk|grime|boom ?bap|g-?funk|cloud ?rap/i],
+  ['funk', /funk/i],
+  ['rnb', /r&b|r ?n ?b|rhythm (?:and|&) blues|\bsoul\b|neo[\s-]?soul|motown|gospel|quiet storm/i],
+  ['blues', /blues/i],
+  ['jazz', /jazz|swing|bebop|big band|fusion/i],
+  ['country', /country|bluegrass|americana|honky[\s-]?tonk|western|outlaw/i],
+  ['folk', /folk|singer|songwriter|acoustic/i],
+  ['classical', /classical|orchestra|opera|baroque|soundtrack|score|piano|symphon|chamber/i],
+  ['electronic', /electro|dance|edm|\bidm\b|breakbeat|hardstyle|gabber|big beat|synth/i],
+  ['ambient', /ambient|new age|chill|downtempo|meditation|drone|relax/i],
+  ['world', /^world$|world ?music|worldbeat|taiko|gamelan|sitar|bollywood|bhangra|indian|arabic|middle east|klezmer|balkan|african|asian/i],
+  ['rock', /rock|indie|alternative|shoegaze/i],
+  ['pop', /pop/i],
 ];
 
 /** Maps a free-form genre name (e.g. iTunes primaryGenreName) to a ParentGenreId. */
