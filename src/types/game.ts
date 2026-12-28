@@ -70,7 +70,19 @@ export type ParentGenreId =
   | 'doommetal'
   | 'drill'
   | 'ambient_dnb'
-  | 'klezmer';
+  | 'klezmer'
+  | 'glam'
+  | 'krautrock'
+  | 'mathrock'
+  | 'postrock'
+  | 'stoner'
+  | 'idm'
+  | 'boogie'
+  | 'calypso'
+  | 'salsa'
+  | 'mariachi'
+  | 'ragtime'
+  | 'gregorian';
 
 export type SubgenreId =
   | 'acid'
@@ -168,7 +180,19 @@ export type SubgenreId =
   | 'jazz_fusion'
   | 'acid_house'
   | 'chillwave'
-  | 'plunderphonics';
+  | 'plunderphonics'
+  | 'motorik'
+  | 'hyper_dnb'
+  | 'acid_breaks'
+  | 'electro_clash'
+  | 'gothic_metal'
+  | 'symphonic_metal'
+  | 'midwest_emo'
+  | 'surf_punk'
+  | 'jazz_rap'
+  | 'conscious_hiphop'
+  | 'dub_techno'
+  | 'ambient_house';
 
 export type FloorPattern =
   | 'grid'

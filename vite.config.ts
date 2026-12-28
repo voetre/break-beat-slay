@@ -12,8 +12,11 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          if (id.includes('/src/data/enemies/batch1') || id.includes('/src/data/enemies/batch2') || id.includes('/src/data/enemies/batch3') || id.includes('/src/data/enemies/batch4')) {
+            return 'bestiary-a';
+          }
           if (id.includes('/src/data/enemies/')) {
-            return 'bestiary-data';
+            return 'bestiary-b';
           }
           if (id.includes('/src/data/')) {
             return 'game-data';
