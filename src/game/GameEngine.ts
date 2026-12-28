@@ -738,6 +738,7 @@ export class GameEngine {
   private stageProps: StageProp[] = [];
   private crateTimer = CRATE_TRICKLE_SEC;
   private shrineTimer = SHRINE_RESPAWN_SEC;
+  private vampiricTimer = 0;
   /** Flat Beat Credit bonuses from shrines / boss chests (added to run credits). */
   private bonusCredits = 0;
 
@@ -899,8 +900,9 @@ export class GameEngine {
     this.shrines = [];
     this.chests = [];
     this.stageProps = buildStageProps(this.genre);
-    this.crateTimer = CRATE_TRICKLE_SEC;
+    this.crateTimer = CRATE_TRICKLE_SEC / Math.max(0.5, this.mut.crateSpawnMult ?? 1);
     this.shrineTimer = SHRINE_RESPAWN_SEC;
+    this.vampiricTimer = 0;
     this.bonusCredits = 0;
     this.updateCamera(1, true);
   }
@@ -1017,6 +1019,7 @@ export class GameEngine {
   }
 
   triggerDash(): boolean {
+    if (this.mut.noDash) return false;
     if (this.status !== 'PLAYING' || this.player.dashCooldown > 0 || this.dashTimer > 0) return false;
     let dx = this.moveX;
     let dy = this.moveY;
@@ -1073,14 +1076,16 @@ export class GameEngine {
     if (this.status !== 'PLAYING' || this.player.groove < BREAK_BURST_COST) return false;
     this.player.groove = 0;
     const p = this.player;
-    const dmg = 60 * this.damageMult() * (1 + Math.min(this.combo, 100) * 0.01);
+    const burstMult = this.mut.breakBurstMult ?? 1;
+    const burstRadius = BREAK_BURST_RADIUS * burstMult;
+    const dmg = 60 * this.damageMult() * burstMult * (1 + Math.min(this.combo, 100) * 0.01);
     this.addHazard({
       kind: 'nova',
       fromPlayer: true,
       x: p.x,
       y: p.y,
       radius: 20,
-      maxRadius: BREAK_BURST_RADIUS,
+      maxRadius: burstRadius,
       damagePerTick: 0,
       slowFactor: 1,
       life: 0.6,
@@ -1088,7 +1093,7 @@ export class GameEngine {
       ring: true,
       oneShot: true,
     });
-    const r2 = BREAK_BURST_RADIUS * BREAK_BURST_RADIUS;
+    const r2 = burstRadius * burstRadius;
     for (const e of this.enemies) {
       if (e.dead) continue;
       if (dist2(e.x, e.y, p.x, p.y) <= r2 + e.radius * e.radius) {
@@ -1434,7 +1439,12 @@ export class GameEngine {
   }
 
   private effectiveCadence(e: SimEnemy): number {
-    let c = Math.max(1, Math.round(e.beatCadence));
+    let raw = e.beatCadence;
+    if (e.isBoss) raw /= Math.max(0.5, this.mut.bossAttackRateMult ?? 1);
+    if (e.isBoss || e.archetype === 'shooter' || e.archetype === 'sniper' || e.archetype === 'bomber') {
+      raw /= Math.max(0.5, this.mut.enemyFireRateMult ?? 1);
+    }
+    let c = Math.max(1, Math.round(raw));
     if (e.enraged) c = Math.max(1, c - 1);
     return c;
   }
@@ -1582,7 +1592,8 @@ export class GameEngine {
     }
     const hp = def.hp * hpScale * clamp(hpMult, 0.5, 2.5);
     let speed = def.speed * clamp(speedMult, 0.6, 1.8) * clamp(this.mut.enemySpeedMult, 0.5, 2);
-    const damage = def.damage * clamp(damageMult, 0.6, 2.2);
+    if (def.isBoss) speed *= clamp(this.mut.bossSpeedMult ?? 1, 0.5, 2.5);
+    const damage = def.damage * clamp(damageMult, 0.6, 2.2) * clamp(this.mut.enemyDamageMult ?? 1, 0.5, 3);
     const radius = def.radius * clamp(sizeMult, 0.7, 1.6);
     let cadence = Math.max(1, def.beatCadence);
     if (behaviors.has('thrash_flurry')) {
@@ -1773,6 +1784,19 @@ export class GameEngine {
 
     // Groove decays if idle.
     if (this.time - this.lastGrooveGainTime > 3) p.groove = Math.max(0, p.groove - 2 * dt);
+
+    // Vampiric Arena mutator: drain 1 HP every 2.5s while playing.
+    if (this.mut.vampiricArena && this.victoryTimer < 0 && p.hp > 0) {
+      this.vampiricTimer += dt;
+      while (this.vampiricTimer >= 2.5 && p.hp > 0) {
+        this.vampiricTimer -= 2.5;
+        p.hp = Math.max(0, p.hp - 1);
+        if (p.hp <= 0) {
+          this.finishRun(false);
+          return;
+        }
+      }
+    }
 
     this.updateOrbitals();
   }
@@ -2172,7 +2196,7 @@ export class GameEngine {
   }
   private grooveGainMult(): number {
     const relics = Math.max(0, 1 + pct(this.upgradeTotal('groove_gain')) + this.syn.grooveGainPct);
-    return relics * (this.character?.grooveGainMult ?? 1);
+    return relics * (this.character?.grooveGainMult ?? 1) * (this.mut.grooveGainMult ?? 1);
   }
   private magnetRange(): number {
     const necro = this.character?.weaponStyle === 'orbital' ? 1.5 : 1; // Scratch Necro's spectral pull
@@ -2725,13 +2749,14 @@ export class GameEngine {
   private fireDragShot(e: SimEnemy, angle: number): void {
     if (this.projectiles.length > MAX_ENEMY_PROJECTILES) return;
     const life = 5.5;
+    const dragSpeed = 150 * Math.max(0.5, this.mut.enemyProjectileSpeedMult ?? 1);
     this.projectiles.push({
       uid: this.nextUid++,
       fromPlayer: false,
       x: e.x + Math.cos(angle) * e.radius,
       y: e.y + Math.sin(angle) * e.radius,
-      vx: Math.cos(angle) * 150,
-      vy: Math.sin(angle) * 150,
+      vx: Math.cos(angle) * dragSpeed,
+      vy: Math.sin(angle) * dragSpeed,
       radius: e.isBoss ? 13 : 10,
       damage: e.damage * 0.9,
       life,
@@ -2873,13 +2898,14 @@ export class GameEngine {
   ): void {
     if (this.projectiles.length > MAX_ENEMY_PROJECTILES) return;
     const life = 3.2;
+    const projSpeed = speed * Math.max(0.5, this.mut.enemyProjectileSpeedMult ?? 1);
     this.projectiles.push({
       uid: this.nextUid++,
       fromPlayer: false,
       x: e.x + Math.cos(angle) * e.radius,
       y: e.y + Math.sin(angle) * e.radius,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed,
+      vx: Math.cos(angle) * projSpeed,
+      vy: Math.sin(angle) * projSpeed,
       radius,
       damage: e.damage * dmgMult,
       life,
@@ -3236,10 +3262,10 @@ export class GameEngine {
       }
     }
 
-    if (e.hp <= 0) this.killEnemy(e, true);
+    if (e.hp <= 0) this.killEnemy(e, true, judgment === 'PERFECT');
   }
 
-  private killEnemy(e: SimEnemy, rewards: boolean): void {
+  private killEnemy(e: SimEnemy, rewards: boolean, wasPerfect = false): void {
     if (e.dead) return;
     e.dead = true;
     e.hp = 0;
@@ -3249,6 +3275,7 @@ export class GameEngine {
     if (rewards) {
       this.kills++;
       if (e.isBoss) this.bossesDefeated++;
+      if (wasPerfect && this.mut.vampiricArena && this.player.hp > 0) this.healPlayer(2);
       this.addScore(Math.round(e.xpValue * 10 * (1 + Math.min(this.combo, 100) * 0.05) * (e.isBoss ? 5 : 1)));
       const orbs = e.isBoss ? 12 : 1;
       for (let i = 0; i < orbs; i++) {
@@ -3585,12 +3612,14 @@ export class GameEngine {
   }
 
   private spawnInitialCrates(): void {
-    const n = CRATE_INITIAL_MIN + Math.floor(this.arenaRng() * (CRATE_INITIAL_MAX - CRATE_INITIAL_MIN + 1));
+    const mult = Math.max(0.5, this.mut.crateSpawnMult ?? 1);
+    const n = Math.round((CRATE_INITIAL_MIN + Math.floor(this.arenaRng() * (CRATE_INITIAL_MAX - CRATE_INITIAL_MIN + 1))) * mult);
     for (let i = 0; i < n; i++) this.spawnCrate();
   }
 
   private spawnCrate(): ArenaCrate | null {
-    if (this.crates.length >= CRATE_CAP) return null;
+    const cap = Math.round(CRATE_CAP * Math.max(0.5, this.mut.crateSpawnMult ?? 1));
+    if (this.crates.length >= cap) return null;
     const p = this.player;
     for (let attempt = 0; attempt < 16; attempt++) {
       const a = this.arenaRng() * Math.PI * 2;
@@ -3836,7 +3865,7 @@ export class GameEngine {
     if (this.crates.some((c) => c.hp <= 0)) this.crates = this.crates.filter((c) => c.hp > 0);
     this.crateTimer -= dt;
     if (this.crateTimer <= 0) {
-      this.crateTimer = CRATE_TRICKLE_SEC;
+      this.crateTimer = CRATE_TRICKLE_SEC / Math.max(0.5, this.mut.crateSpawnMult ?? 1);
       if (this.victoryTimer < 0) {
         const n = 1 + (this.arenaRng() < 0.5 ? 1 : 0);
         for (let i = 0; i < n; i++) this.spawnCrate();

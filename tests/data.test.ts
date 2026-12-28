@@ -73,7 +73,7 @@ describe('Break Beat Slay — Century Edition Data Integrity (100 Genres / 1,200
     }
     expect(ENEMIES.length).toBe(1200);
     expect(seenIds.size).toBe(1200);
-    expect(seenShapes.size).toBe(32);
+    expect(seenShapes.size).toBe(40);
     expect(seenArchetypes.size).toBe(10);
     expect(seenSeeds.size).toBeGreaterThanOrEqual(400);
   });

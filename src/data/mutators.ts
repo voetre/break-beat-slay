@@ -4,7 +4,13 @@ export type MutatorId =
   | 'boss_rush'
   | 'chaos_mods'
   | 'iron_beat'
-  | 'encore_horde';
+  | 'encore_horde'
+  | 'turbo_bosses'
+  | 'hyper_groove'
+  | 'vampiric_arena'
+  | 'no_dash'
+  | 'lucky_crates'
+  | 'bullet_storm';
 
 export interface MutatorDef {
   id: MutatorId;
@@ -22,6 +28,16 @@ export interface MutatorDef {
   xpMult?: number;
   strictBeatWindow?: boolean;
   extraChaosMods?: boolean;
+  bossAttackRateMult?: number;
+  bossSpeedMult?: number;
+  grooveGainMult?: number;
+  breakBurstMult?: number;
+  enemyDamageMult?: number;
+  vampiricArena?: boolean;
+  noDash?: boolean;
+  crateSpawnMult?: number;
+  enemyProjectileSpeedMult?: number;
+  enemyFireRateMult?: number;
 }
 
 export interface MutatorMultipliers {
@@ -37,6 +53,16 @@ export interface MutatorMultipliers {
   strictBeatWindow: boolean;
   extraChaosMods: boolean;
   totalBonusPct: number;
+  bossAttackRateMult?: number;
+  bossSpeedMult?: number;
+  grooveGainMult?: number;
+  breakBurstMult?: number;
+  enemyDamageMult?: number;
+  vampiricArena?: boolean;
+  noDash?: boolean;
+  crateSpawnMult?: number;
+  enemyProjectileSpeedMult?: number;
+  enemyFireRateMult?: number;
 }
 
 export const MUTATORS: MutatorDef[] = [
@@ -97,6 +123,64 @@ export const MUTATORS: MutatorDef[] = [
     spawnDensityMult: 2.0,
     xpMult: 1.35,
   },
+  {
+    id: 'turbo_bosses',
+    name: 'Turbo Bosses',
+    icon: '⚡',
+    color: '#fb923c',
+    description: 'Bosses attack 35% faster and move 20% faster across every phase.',
+    bonusPct: 35,
+    bossAttackRateMult: 1.35,
+    bossSpeedMult: 1.2,
+  },
+  {
+    id: 'hyper_groove',
+    name: 'Hyper Groove',
+    icon: '💥',
+    color: '#ec4899',
+    description: 'Groove charges 2x faster with a bigger Break Burst; enemies deal +25% dmg.',
+    bonusPct: 30,
+    grooveGainMult: 2.0,
+    breakBurstMult: 1.35,
+    enemyDamageMult: 1.25,
+  },
+  {
+    id: 'vampiric_arena',
+    name: 'Vampiric Arena',
+    icon: '🩸',
+    color: '#dc2626',
+    description: 'Drain 1 HP every 2.5s while playing; PERFECT kills heal +2 HP.',
+    bonusPct: 40,
+    vampiricArena: true,
+  },
+  {
+    id: 'no_dash',
+    name: 'No Dash',
+    icon: '🚫',
+    color: '#94a3b8',
+    description: 'Dash disabled — pure spacing and beat mastery only.',
+    bonusPct: 55,
+    noDash: true,
+  },
+  {
+    id: 'lucky_crates',
+    name: 'Lucky Crates',
+    icon: '📦',
+    color: '#facc15',
+    description: '2x Vinyl Crates and Boomboxes spawn around the arena.',
+    bonusPct: 15,
+    crateSpawnMult: 2.0,
+  },
+  {
+    id: 'bullet_storm',
+    name: 'Bullet Storm',
+    icon: '☄️',
+    color: '#06b6d4',
+    description: 'Enemy projectile speed +25% and tighter firing cadence.',
+    bonusPct: 45,
+    enemyProjectileSpeedMult: 1.25,
+    enemyFireRateMult: 1.35,
+  },
 ];
 
 export const MUTATOR_MAP: Record<MutatorId, MutatorDef> = MUTATORS.reduce(
@@ -123,6 +207,16 @@ export function computeMutatorMultipliers(ids: MutatorId[]): MutatorMultipliers 
   let xpMult = 1;
   let strictBeatWindow = false;
   let extraChaosMods = false;
+  let bossAttackRateMult = 1;
+  let bossSpeedMult = 1;
+  let grooveGainMult = 1;
+  let breakBurstMult = 1;
+  let enemyDamageMult = 1;
+  let vampiricArena = false;
+  let noDash = false;
+  let crateSpawnMult = 1;
+  let enemyProjectileSpeedMult = 1;
+  let enemyFireRateMult = 1;
 
   for (const id of uniqueIds) {
     const def = MUTATOR_MAP[id];
@@ -136,6 +230,16 @@ export function computeMutatorMultipliers(ids: MutatorId[]): MutatorMultipliers 
     if (def.xpMult !== undefined) xpMult *= def.xpMult;
     if (def.strictBeatWindow) strictBeatWindow = true;
     if (def.extraChaosMods) extraChaosMods = true;
+    if (def.bossAttackRateMult !== undefined) bossAttackRateMult *= def.bossAttackRateMult;
+    if (def.bossSpeedMult !== undefined) bossSpeedMult *= def.bossSpeedMult;
+    if (def.grooveGainMult !== undefined) grooveGainMult *= def.grooveGainMult;
+    if (def.breakBurstMult !== undefined) breakBurstMult *= def.breakBurstMult;
+    if (def.enemyDamageMult !== undefined) enemyDamageMult *= def.enemyDamageMult;
+    if (def.vampiricArena) vampiricArena = true;
+    if (def.noDash) noDash = true;
+    if (def.crateSpawnMult !== undefined) crateSpawnMult *= def.crateSpawnMult;
+    if (def.enemyProjectileSpeedMult !== undefined) enemyProjectileSpeedMult *= def.enemyProjectileSpeedMult;
+    if (def.enemyFireRateMult !== undefined) enemyFireRateMult *= def.enemyFireRateMult;
   }
 
   const rewardMult = 1 + totalBonusPct / 100;
@@ -153,5 +257,15 @@ export function computeMutatorMultipliers(ids: MutatorId[]): MutatorMultipliers 
     strictBeatWindow,
     extraChaosMods,
     totalBonusPct,
+    bossAttackRateMult,
+    bossSpeedMult,
+    grooveGainMult,
+    breakBurstMult,
+    enemyDamageMult,
+    vampiricArena,
+    noDash,
+    crateSpawnMult,
+    enemyProjectileSpeedMult,
+    enemyFireRateMult,
   };
 }

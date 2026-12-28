@@ -17,7 +17,7 @@ export const BATCH1_ENEMIES: EnemyDefinition[] = [
     beatCadence: 1,
     attackPattern: 'Swarms inward on every quarter-note pulse.',
     spriteSeed: 101,
-    spriteShape: 'slime',
+    spriteShape: 'beetle',
     lore: 'Condensate scraped off a humming oscilloscope tube, vibrating with pure low-end hunger.',
   },
   {
@@ -253,7 +253,7 @@ export const BATCH1_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Howls a brief warning glow before lunging across the pit.',
     spriteSeed: 202,
-    spriteShape: 'skull',
+    spriteShape: 'cerberus',
     lore: 'Born from a mic kissed too close to a monitor wedge during soundcheck.',
   },
   {
@@ -489,7 +489,7 @@ export const BATCH1_ENEMIES: EnemyDefinition[] = [
     beatCadence: 3,
     attackPattern: 'Absorbs heavy blows and slams the floor in tight blast-beats.',
     spriteSeed: 303,
-    spriteShape: 'golem',
+    spriteShape: 'cyclops',
     lore: 'Riveted from furnace grates, still glowing crimson between each jagged armor plate.',
   },
   {
@@ -525,7 +525,7 @@ export const BATCH1_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Whirls around the player flinging chains and ember crescents.',
     spriteSeed: 305,
-    spriteShape: 'knight',
+    spriteShape: 'mantis',
     lore: 'If you stop moving in the mosh ring, it claims your denim jacket as tribute.',
   },
   {
@@ -689,7 +689,7 @@ export const BATCH1_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Scratches sideways in zig-zag bursts across the pavement.',
     spriteSeed: 402,
-    spriteShape: 'vinyl',
+    spriteShape: 'mantis',
     lore: 'Edges honed from thousand-hour battle-scratch records.',
   },
   {
@@ -1305,7 +1305,7 @@ export const BATCH1_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Holds silent rests before slicing crisp golden crescent beams.',
     spriteSeed: 614,
-    spriteShape: 'samurai',
+    spriteShape: 'djinn',
     lore: 'Wanders neon rainy alleys cutting offbeat silences clean in half.',
   },
 
@@ -1779,7 +1779,7 @@ export const BATCH1_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Side-hops rhythmically on every upbeat chop.',
     spriteSeed: 902,
-    spriteShape: 'bot',
+    spriteShape: 'beetle',
     lore: 'Always steps sideways when the guitar snaps on beats two and four.',
   },
   {
@@ -1815,7 +1815,7 @@ export const BATCH1_ENEMIES: EnemyDefinition[] = [
     beatCadence: 3,
     attackPattern: 'Repeats its position in fading echoes before blinking closer.',
     spriteSeed: 904,
-    spriteShape: 'wraith',
+    spriteShape: 'djinn',
     lore: 'Sings a single note that bounces off the courtyard walls until sunrise.',
   },
   {
@@ -1923,7 +1923,7 @@ export const BATCH1_ENEMIES: EnemyDefinition[] = [
     beatCadence: 3,
     attackPattern: 'Roars concentric golden bass rings and summons Echo Jellies.',
     spriteSeed: 912,
-    spriteShape: 'golem',
+    spriteShape: 'chimera',
     lore: 'Twelve feet of cedar wood and sub-bass horns guarding the festival gates.',
   },
   {

@@ -125,7 +125,7 @@ export const BATCH2_ENEMIES: EnemyDefinition[] = [
     beatCadence: 4,
     attackPattern: 'Marches steadily and slams a studded shockwave every measure.',
     spriteSeed: 2107,
-    spriteShape: 'golem',
+    spriteShape: 'cyclops',
     lore: 'A hulking leather jacket animated by forty layers of dental-floss stitching and spite.',
   },
   {
@@ -433,7 +433,7 @@ export const BATCH2_ENEMIES: EnemyDefinition[] = [
     beatCadence: 3,
     attackPattern: 'Breathes swirling hearth embers and stomps crackling rune circles.',
     spriteSeed: 2212,
-    spriteShape: 'dragon',
+    spriteShape: 'chimera',
     lore: 'Born from the oldest midsummer blaze, its scales glint like hammered copper kettles.',
   },
 
@@ -1033,7 +1033,7 @@ export const BATCH2_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Prowls in heavy shuffles before lunging with blazing blue iron claws.',
     spriteSeed: 2509,
-    spriteShape: 'oni',
+    spriteShape: 'cerberus',
     lore: 'Bound to collect on every midnight tune ever played on an unblessed porch.',
   },
   {
@@ -1251,7 +1251,7 @@ export const BATCH2_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Snorts neon steam and charges end-to-end bouncing off barn walls.',
     spriteSeed: 2609,
-    spriteShape: 'mech',
+    spriteShape: 'minotaur',
     lore: 'Unplugged from the bar floor after throwing ten riders straight through the jukebox.',
   },
   {
@@ -1523,7 +1523,7 @@ export const BATCH2_ENEMIES: EnemyDefinition[] = [
     beatCadence: 3,
     attackPattern: 'Alternates thunderous bull charges with radial trumpet-flare shocks.',
     spriteSeed: 2712,
-    spriteShape: 'oni',
+    spriteShape: 'minotaur',
     lore: 'Carved horns capped in gold gleam bright beneath the stadium spotlights.',
   },
 
@@ -1615,7 +1615,7 @@ export const BATCH2_ENEMIES: EnemyDefinition[] = [
     beatCadence: 3,
     attackPattern: 'Blinks in a burst of emerald sparks and whips a sharp sonic arc.',
     spriteSeed: 2805,
-    spriteShape: 'wraith',
+    spriteShape: 'anubis',
     lore: 'Glides through warm night haze adorned in painted chalk lines and swirling cloth.',
   },
   {
@@ -1687,7 +1687,7 @@ export const BATCH2_ENEMIES: EnemyDefinition[] = [
     beatCadence: 2,
     attackPattern: 'Commands interlocking polyrhythmic brass halos and twin trumpet laser arcs.',
     spriteSeed: 2809,
-    spriteShape: 'knight',
+    spriteShape: 'anubis',
     lore: 'Wears a gleaming crown of curved sax horns; every step shakes the city block awake.',
   },
   {

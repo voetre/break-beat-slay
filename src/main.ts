@@ -20,6 +20,7 @@ import { GENRE_IDS, GameView, MusicDeck, getGenre, recordRun, subgenreList } fro
 import { clamp, fmtNum, isTypingTarget, toast } from './ui/dom';
 import { GamepadInput, TouchControls, type GamepadFrame } from './ui/GamepadInput';
 import { CodexModal } from './ui/CodexModal';
+import { CalibrationModal } from './ui/CalibrationModal';
 import { GameHUD } from './ui/GameHUD';
 import { PauseModal } from './ui/PauseModal';
 import { SongSelector, type SongSelectorTab } from './ui/SongSelector';
@@ -176,6 +177,20 @@ function openSettings(): void {
   );
 }
 
+function openCalibration(): void {
+  const current = save.getData().settings.globalBeatOffsetMs ?? 0;
+  openModal(
+    new CalibrationModal(current, {
+      onSave: (offsetMs) => {
+        updateSettings({ globalBeatOffsetMs: offsetMs });
+        closeModal();
+        toast(uiRoot, `BEAT OFFSET SAVED (${offsetMs >= 0 ? '+' : ''}${offsetMs} ms)`, 1800);
+      },
+      onCancel: closeModal,
+    }),
+  );
+}
+
 function showTitle(): void {
   endRun();
   closeModal();
@@ -189,6 +204,7 @@ function showTitle(): void {
       onQuickJam: () => quickJam(),
       onCodex: () => openModal(new CodexModal(save.getData(), closeModal)),
       onSettings: openSettings,
+      onOpenCalibration: openCalibration,
       onShop: () => openShop(),
       onDaily: () => startDaily(),
       onTour: (id) => startTour(id),
@@ -323,7 +339,9 @@ async function startRun(requested: SongTrack, localUrl?: string, mode: RunMode =
   if (requested.source === 'youtube' && mode.kind === 'free') save.addCustomTrack(requested);
 
   applySettings(settings());
-  const track = await deck.start(requested, localUrl); // falls back to synth internally on failure
+  const globalOffset = save.getData().settings.globalBeatOffsetMs ?? 0;
+  const effectiveRequested = requested.beatOffsetMs === 0 ? { ...requested, beatOffsetMs: globalOffset } : requested;
+  const track = await deck.start(effectiveRequested, localUrl); // falls back to synth internally on failure
   if (token !== runToken) return; // another run or screen was requested meanwhile
 
   resizeCanvas();

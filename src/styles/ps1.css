@@ -629,12 +629,44 @@ button.chip:hover {
 /* ==========================================================================
    TITLE SCREEN
    ========================================================================== */
+.title-screen {
+  position: relative;
+  overflow-x: hidden;
+}
+
+.title-attract-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  pointer-events: none;
+  z-index: 0;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
 .title-screen .screen-inner {
+  position: relative;
+  z-index: 1;
   max-width: 760px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 22px;
+}
+
+.ps1-btn--calibrate {
+  background: linear-gradient(180deg, #1b6f9a 0%, #0d3a5c 100%);
+  color: var(--c-cyan);
+  border-color: #9ff7ff #061828 #061828 #9ff7ff;
+}
+
+.ps1-btn--calibrate:hover,
+.ps1-btn--calibrate:focus-visible {
+  background: linear-gradient(180deg, #2590c4 0%, #14507a 100%);
+  color: #fff;
 }
 
 .logo {
@@ -3531,4 +3563,318 @@ button.chip:hover {
 
 @media (prefers-reduced-motion: reduce) {
   .mode-badge.is-tour.is-complete { animation: none; }
+}
+
+/* ==========================================================================
+   CALIBRATION MODAL — Audio/Visual Beat Calibration Wizard
+   ========================================================================== */
+.calib-backdrop {
+  padding: 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.calib-win {
+  width: min(520px, calc(100vw - 24px));
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  overflow-x: hidden;
+}
+
+.calib-status {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.3;
+  color: var(--ink-dim);
+  min-height: 1.4em;
+}
+
+.calib-stage {
+  position: relative;
+  width: 100%;
+  height: 132px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(62, 242, 255, 0.14) 0%, rgba(8, 6, 22, 0.85) 68%),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.03) 0 1px, transparent 1px 16px),
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.03) 0 1px, transparent 1px 16px),
+    #070516;
+  border: var(--px) solid;
+  border-color: var(--win-edge-xlo) var(--win-edge-mid) var(--win-edge-mid) var(--win-edge-xlo);
+  overflow: hidden;
+}
+
+.calib-crosshair-h,
+.calib-crosshair-v {
+  position: absolute;
+  pointer-events: none;
+  background: rgba(62, 242, 255, 0.18);
+}
+
+.calib-crosshair-h {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.calib-crosshair-v {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
+.calib-diamond {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) rotate(45deg);
+  pointer-events: none;
+}
+
+.calib-diamond--outer {
+  width: 84px;
+  height: 84px;
+  border: 3px solid var(--c-cyan);
+  box-shadow: 0 0 12px rgba(62, 242, 255, 0.45);
+  transition: transform 0.04s linear;
+}
+
+.calib-diamond--outer.is-downbeat {
+  border-color: var(--c-yellow);
+  box-shadow: 0 0 16px rgba(255, 225, 77, 0.6);
+}
+
+.calib-diamond--core {
+  width: 24px;
+  height: 24px;
+  border: 2px solid #fff;
+  background: rgba(255, 77, 240, 0.35);
+  box-shadow: 0 0 8px rgba(255, 77, 240, 0.55);
+}
+
+.calib-diamond--core.is-pulse {
+  background: var(--c-yellow);
+  box-shadow: 0 0 18px rgba(255, 225, 77, 0.9);
+  transform: translate(-50%, -50%) rotate(45deg) scale(1.22);
+}
+
+.calib-beat-num {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  color: var(--c-yellow);
+  text-shadow: 1px 1px 0 #000;
+}
+
+.calib-pad {
+  width: 100%;
+  min-height: 62px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: linear-gradient(180deg, #ff4df0 0%, #7d1b91 100%);
+  border: 3px solid;
+  border-color: #ffd6fb #2d0636 #2d0636 #ffd6fb;
+  box-shadow: 0 4px 0 #000;
+  color: #fff;
+  cursor: pointer;
+}
+
+.calib-pad:hover,
+.calib-pad:focus-visible {
+  background: linear-gradient(180deg, #ff78f4 0%, #9b2ab3 100%);
+  outline: none;
+}
+
+.calib-pad:active,
+.calib-pad.is-pulse {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #000;
+}
+
+.calib-pad.is-complete {
+  background: linear-gradient(180deg, #2cff9a 0%, #0d7a4a 100%);
+  border-color: #d6ffea #05331d #05331d #d6ffea;
+  color: #031f11;
+}
+
+.calib-pad-label {
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  letter-spacing: 1px;
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.45);
+}
+
+.calib-pad.is-complete .calib-pad-label {
+  text-shadow: none;
+}
+
+.calib-pad-sub {
+  font-family: var(--font-pixel);
+  font-size: 8px;
+  opacity: 0.9;
+}
+
+.calib-timeline {
+  position: relative;
+  width: 100%;
+  height: 44px;
+  padding: 6px 10px 14px;
+  background: rgba(0, 0, 0, 0.5);
+  border: var(--px) solid;
+  border-color: var(--win-edge-xlo) var(--win-edge-mid) var(--win-edge-mid) var(--win-edge-xlo);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.calib-timeline-axis {
+  position: relative;
+  width: 100%;
+  height: 16px;
+  top: 4px;
+  border-bottom: 2px solid var(--win-edge-mid);
+}
+
+.calib-timeline-center {
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  width: 2px;
+  height: 22px;
+  background: var(--c-green);
+  transform: translateX(-50%);
+}
+
+.calib-dot {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  transform: translate(-50%, -50%);
+  border: 2px solid #000;
+  background: var(--c-cyan);
+}
+
+.calib-dot.is-early { background: var(--c-cyan); }
+.calib-dot.is-late { background: var(--c-orange); }
+.calib-dot.is-perfect { background: var(--c-green); }
+.calib-dot.is-outlier { background: var(--c-red); opacity: 0.65; }
+
+.calib-tick {
+  position: absolute;
+  bottom: 2px;
+  font-family: var(--font-pixel);
+  font-size: 7px;
+  color: var(--ink-mute);
+}
+
+.calib-tick--left { left: 8px; }
+.calib-tick--mid { left: 50%; transform: translateX(-50%); color: var(--c-green); }
+.calib-tick--right { right: 8px; }
+
+.calib-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.calib-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  background: rgba(0, 0, 0, 0.38);
+  border: var(--px) solid var(--win-edge-lo);
+  min-width: 0;
+}
+
+.calib-count,
+.calib-last-delta {
+  font-family: var(--font-pixel);
+  font-size: 11px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.calib-last-delta.is-early { color: var(--c-cyan); }
+.calib-last-delta.is-late { color: var(--c-orange); }
+.calib-last-delta.is-perfect { color: var(--c-green); }
+.calib-last-delta.is-outlier { color: var(--c-red); }
+
+.calib-offset-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  background: rgba(0, 0, 0, 0.45);
+  border: var(--px) solid;
+  border-color: var(--win-edge-xlo) var(--win-edge-mid) var(--win-edge-mid) var(--win-edge-xlo);
+}
+
+.calib-offset-val {
+  font-family: var(--font-pixel);
+  font-size: 15px;
+  color: var(--c-yellow);
+  text-shadow: 2px 2px 0 #000;
+}
+
+.calib-nudge-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.calib-nudge-btn {
+  min-width: 58px;
+  min-height: 36px;
+  padding: 4px 8px;
+  font-size: 9px;
+}
+
+.calib-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+@media (max-width: 480px) {
+  .calib-backdrop {
+    padding: 10px;
+  }
+  .calib-win {
+    width: calc(100vw - 16px);
+    padding: 12px;
+  }
+  .calib-stage {
+    height: 112px;
+  }
+  .calib-offset-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .calib-actions {
+    justify-content: stretch;
+  }
+  .calib-actions .ps1-btn {
+    flex: 1 1 auto;
+    font-size: 9px;
+    padding: 8px 10px;
+  }
 }
