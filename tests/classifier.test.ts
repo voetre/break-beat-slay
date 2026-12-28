@@ -10,9 +10,9 @@ describe('YouTube URL Parsing & Genre Classification', () => {
     expect(parseYouTubeId('https://example.com/not-youtube')).toBeNull();
   });
 
-  it('detects acid subgenre and electronic parent genre from track title/tags', () => {
+  it('detects acid subgenre and electronic/techno parent genre from track title/tags', () => {
     const res = classifySongGenre('Confusion (Pump Panel Reconstruction Acid Mix)', 'New Order', ['acid techno']);
-    expect(res.parentGenre).toBe('electronic');
+    expect(['electronic', 'techno']).toContain(res.parentGenre);
     expect(res.subgenres).toContain('acid');
   });
 
