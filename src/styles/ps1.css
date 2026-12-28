@@ -7,33 +7,33 @@
   --font-pixel: 'Press Start 2P', 'Lucida Console', 'Courier New', monospace;
   --font-term: 'VT323', 'Lucida Console', 'Courier New', monospace;
 
-  --bg-0: #05040f;
-  --bg-1: #0a0820;
-  --win-top: #23206a;
-  --win-bot: #0b0a33;
-  --win-edge-hi: #e8e8f4;
-  --win-edge-mid: #9b9bb8;
-  --win-edge-lo: #3a3a58;
-  --win-edge-xlo: #12121f;
+  --bg-0: #111521;
+  --bg-1: #171c2b;
+  --win-top: #232b42;
+  --win-bot: #1a2033;
+  --win-edge-hi: #8fa3c7;
+  --win-edge-mid: #4e5d7d;
+  --win-edge-lo: #2b344d;
+  --win-edge-xlo: #0c0f18;
 
-  --ink: #f2f0ff;
-  --ink-dim: #a9a6cf;
-  --ink-mute: #6c6994;
+  --ink: #f4f6fb;
+  --ink-dim: #aebbd6;
+  --ink-mute: #7584a3;
 
-  --c-red: #ff3b5c;
-  --c-orange: #ff9a2e;
-  --c-yellow: #ffe14d;
-  --c-green: #4dff8a;
-  --c-cyan: #3ef2ff;
-  --c-blue: #4d7bff;
-  --c-magenta: #ff4df0;
-  --c-purple: #a04dff;
+  --c-red: #ef4444;
+  --c-orange: #f59e0b;
+  --c-yellow: #f5c542;
+  --c-green: #2ecc71;
+  --c-cyan: #38bdf8;
+  --c-blue: #3b82f6;
+  --c-magenta: #ec4899;
+  --c-purple: #8b5cf6;
 
   --accent: var(--c-cyan);
   --accent-2: var(--c-magenta);
 
   --px: 2px; /* base "pixel" unit for bevels */
-  --radius: 0;
+  --radius: 8px;
   --hud-h: 64px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bot: env(safe-area-inset-bottom, 0px);
@@ -79,7 +79,7 @@ textarea {
   inset: 0;
   overflow: hidden;
   background:
-    radial-gradient(ellipse at 50% 40%, #1a1550 0%, var(--bg-1) 55%, var(--bg-0) 100%);
+    radial-gradient(ellipse at 50% 35%, #222a40 0%, #161b29 55%, #10141f 100%);
 }
 
 #game-canvas {
@@ -5447,4 +5447,232 @@ button.chip:hover {
 
 @media (prefers-reduced-motion: reduce) {
   .timeline-phase.is-boss { animation: none; }
+}
+
+/* ==========================================================================
+   PHASE X — GBA TACTILE PIXEL-ART OVERHAUL
+   Warm cartridge slate-navy frames, 3D bottom-lip tactile buttons, crisp cards.
+   ========================================================================== */
+
+.ps1-win {
+  background: #1e2538;
+  border: 3px solid #0c0f18;
+  border-radius: 10px;
+  box-shadow:
+    inset 0 0 0 2px #4c5b7c,
+    0 6px 0 0 #0a0d15,
+    0 12px 24px rgba(0, 0, 0, 0.55);
+}
+
+.ps1-win::after {
+  display: none;
+}
+
+.ps1-inset {
+  background: #131826;
+  border: 2px solid #2e3954;
+  border-radius: 8px;
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.45);
+}
+
+.ps1-divider {
+  border-top: 2px solid #0c0f18;
+  border-bottom: 1px solid #3c4a6b;
+}
+
+.ps1-btn {
+  background: #36415e;
+  color: #f4f6fb;
+  border: 2px solid #64749c;
+  border-radius: 8px;
+  box-shadow: 0 4px 0 #1b2234;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.6);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.1s ease;
+}
+
+.ps1-btn:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.ps1-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #1b2234;
+}
+
+.ps1-btn--go {
+  background: #2ecc71;
+  color: #072414;
+  border-color: #86efac;
+  box-shadow: 0 4px 0 #167940;
+  text-shadow: none;
+}
+.ps1-btn--go:active:not(:disabled) {
+  box-shadow: 0 2px 0 #167940;
+}
+
+.ps1-btn--primary {
+  background: #3b82f6;
+  color: #ffffff;
+  border-color: #93c5fd;
+  box-shadow: 0 4px 0 #1d4ed8;
+}
+.ps1-btn--primary:active:not(:disabled) {
+  box-shadow: 0 2px 0 #1d4ed8;
+}
+
+.ps1-btn--shop {
+  background: #f5b82e;
+  color: #241500;
+  border-color: #fde68a;
+  box-shadow: 0 4px 0 #a16207;
+  text-shadow: none;
+}
+.ps1-btn--shop:active:not(:disabled) {
+  box-shadow: 0 2px 0 #a16207;
+}
+
+.ps1-btn--bossrush {
+  background: #ef4444;
+  color: #ffffff;
+  border-color: #fca5a5;
+  box-shadow: 0 4px 0 #991b1b;
+}
+.ps1-btn--bossrush:active:not(:disabled) {
+  box-shadow: 0 2px 0 #991b1b;
+}
+
+.ps1-btn--surprise {
+  background: #f97316;
+  color: #240f00;
+  border-color: #fdba74;
+  box-shadow: 0 4px 0 #9a3412;
+  text-shadow: none;
+}
+.ps1-btn--surprise:active:not(:disabled) {
+  box-shadow: 0 2px 0 #9a3412;
+}
+
+.ps1-btn--calibrate {
+  background: #06b6d4;
+  color: #06202a;
+  border-color: #67e8f9;
+  box-shadow: 0 4px 0 #0e7490;
+  text-shadow: none;
+}
+.ps1-btn--calibrate:active:not(:disabled) {
+  box-shadow: 0 2px 0 #0e7490;
+}
+
+.ps1-btn--banish {
+  background: #e11d48;
+  color: #ffffff;
+  border-color: #fda4af;
+  box-shadow: 0 4px 0 #881337;
+}
+.ps1-btn--banish:active:not(:disabled) {
+  box-shadow: 0 2px 0 #881337;
+}
+
+.daily-btn,
+.tour-btn,
+.jewel,
+.relic-card,
+.gpill {
+  background: #242c44;
+  border: 2px solid #4c5b7c;
+  border-radius: 8px;
+  box-shadow: 0 4px 0 #0c0f18;
+}
+
+.daily-btn:hover,
+.tour-btn:hover,
+.jewel:hover,
+.relic-card:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: #f5c542;
+  box-shadow: 0 6px 0 #0c0f18;
+}
+
+.relic-card.r-rare {
+  border-color: #38bdf8;
+  box-shadow: 0 4px 0 #0c4a6e;
+}
+
+.relic-card.r-legendary {
+  border-color: #f5c542;
+  box-shadow: 0 4px 0 #854d0e;
+}
+
+.relic-card.is-synergy {
+  border-color: #ec4899;
+  box-shadow: 0 4px 0 #831843;
+}
+
+.ps1-input,
+.ps1-select {
+  background: #121725;
+  border: 2px solid #3f4e70;
+  border-radius: 8px;
+  color: #f4f6fb;
+}
+
+.ps1-input:focus,
+.ps1-select:focus {
+  border-color: #f5c542;
+  outline: none;
+}
+
+.ps1-input.ps1-search {
+  padding-left: 34px;
+}
+
+.hud-cell,
+.song-timeline {
+  background: rgba(24, 30, 48, 0.94);
+  border: 2px solid #445373;
+  border-radius: 8px;
+  box-shadow: 0 3px 0 #0a0d15;
+}
+
+.timeline-bar {
+  background: #101420;
+  border: 2px solid #33405c;
+  border-radius: 6px;
+}
+
+.logo {
+  text-shadow:
+    3px 0 0 #0c0f18,
+    -3px 0 0 #0c0f18,
+    0 3px 0 #0c0f18,
+    0 6px 0 #000;
+  animation: none;
+}
+
+.logo .logo-line:nth-child(1) { color: #f8fafc; }
+.logo .logo-line:nth-child(2) { color: #f5c542; }
+.logo .logo-line:nth-child(3) {
+  color: #ff5c7c;
+  text-shadow:
+    3px 0 0 #0c0f18,
+    -3px 0 0 #0c0f18,
+    0 3px 0 #0c0f18,
+    0 6px 0 #000;
+}
+
+.title-stats-bar {
+  border-radius: 8px;
+}
+
+.tab-btn {
+  background: #232b42;
+  border: 2px solid #445373;
+  border-bottom: none;
+  border-radius: 8px 8px 0 0;
+}
+
+.tab-btn.is-on {
+  background: #3b82f6;
+  color: #fff;
+  border-color: #93c5fd;
 }
