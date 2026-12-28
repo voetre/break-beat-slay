@@ -21,8 +21,11 @@ export default defineConfig({
           if (/\/src\/data\/enemies\/batch(?:7|8|9)\.ts$/.test(id)) {
             return 'bestiary-c';
           }
-          if (id.includes('/src/data/enemies/')) {
+          if (/\/src\/data\/enemies\/batch(?:10|11|12)\.ts$/.test(id)) {
             return 'bestiary-d';
+          }
+          if (id.includes('/src/data/enemies/')) {
+            return 'bestiary-e';
           }
           if (id.includes('/src/data/')) {
             return 'game-data';

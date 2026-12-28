@@ -118,7 +118,27 @@ export type ParentGenreId =
   | 'minimal_techno'
   | 'gabber'
   | 'breakcore'
-  | 'hardbass';
+  | 'hardbass'
+  | 'koto'
+  | 'taiko'
+  | 'bhangra'
+  | 'carnatic'
+  | 'gnawa'
+  | 'soukous'
+  | 'zydeco'
+  | 'soca'
+  | 'forro'
+  | 'rembetiko'
+  | 'synthpop'
+  | 'italo_disco'
+  | 'future_bass'
+  | 'liquid_dnb'
+  | 'jungle'
+  | 'dub_techno'
+  | 'melodeath'
+  | 'sludge'
+  | 'mathcore'
+  | 'noise_rock';
 
 export type SubgenreId =
   | 'acid'
