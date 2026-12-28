@@ -1,7 +1,8 @@
 import { CHARACTERS, CHARACTER_LIST, type PlayableCharacterId } from '../data/characters';
 import { GENRES, GENRE_LIST } from '../data/genres';
+import { CURATED_TRACKS } from '../data/jukebox';
 import { MUTATOR_MAP, type MutatorId } from '../data/mutators';
-import { SUBGENRES, SUBGENRE_LIST } from '../data/subgenres';
+import { SUBGENRES } from '../data/subgenres';
 import type { ParentGenreId, SongTrack, SubgenreId } from '../types/game';
 
 export interface ChallengeConfig {
@@ -175,32 +176,18 @@ export function rollRandomRun(rng: () => number = Math.random): {
   seed: number;
 } {
   const genre = GENRE_LIST[randomInt(rng, 0, GENRE_LIST.length - 1)];
-
-  const subCount = randomInt(rng, 1, Math.min(MAX_SUBGENRES, SUBGENRE_LIST.length));
-  const pickedSubs: SubgenreId[] = [];
-  const usedIndices = new Set<number>();
-  while (pickedSubs.length < subCount) {
-    const idx = randomInt(rng, 0, SUBGENRE_LIST.length - 1);
-    if (!usedIndices.has(idx)) {
-      usedIndices.add(idx);
-      pickedSubs.push(SUBGENRE_LIST[idx].id);
-    }
-  }
+  const matchingTracks = CURATED_TRACKS.filter((t) => t.parentGenre === genre.id);
+  const pickedTrack =
+    matchingTracks.length > 0
+      ? matchingTracks[randomInt(rng, 0, matchingTracks.length - 1)]
+      : CURATED_TRACKS[randomInt(rng, 0, CURATED_TRACKS.length - 1)];
 
   const character = CHARACTER_LIST[randomInt(rng, 0, CHARACTER_LIST.length - 1)];
   const seed = randomInt(rng, 1, MAX_SEED);
 
-  const subLabel = pickedSubs.map((id) => SUBGENRES[id].name).join(' / ');
   const track: SongTrack = {
-    id: `random_${genre.id}_${seed}`,
-    title: `${genre.name} Roulette`,
-    artist: subLabel,
-    source: 'synth',
-    bpm: genre.defaultBpm,
-    beatOffsetMs: 0,
-    durationSec: 210,
-    parentGenre: genre.id,
-    subgenres: pickedSubs,
+    ...pickedTrack,
+    subgenres: [...pickedTrack.subgenres],
   };
 
   return {

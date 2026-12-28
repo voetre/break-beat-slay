@@ -22,7 +22,7 @@ import {
 import { button, clamp, clear, h } from './dom';
 import { LoadoutBar, type LoadoutOptions } from './LoadoutBar';
 
-export type SongSelectorTab = 'youtube' | 'jukebox' | 'synth' | 'local';
+export type SongSelectorTab = 'jukebox' | 'youtube' | 'local';
 
 export interface SongSelectorHandlers {
   onLaunch(track: SongTrack, localUrl?: string): void;
@@ -36,9 +36,8 @@ export interface SongSelectorHandlers {
 }
 
 const TABS: { id: SongSelectorTab; label: string }[] = [
-  { id: 'youtube', label: 'YouTube Music / URL' },
   { id: 'jukebox', label: 'Curated Jukebox' },
-  { id: 'synth', label: 'Built-In PS1 Synth' },
+  { id: 'youtube', label: 'YouTube Music / URL' },
   { id: 'local', label: 'Local Audio File' },
 ];
 
@@ -226,7 +225,7 @@ export class SongSelector {
   readonly loadout: LoadoutBar | null;
 
   constructor(
-    initialTab: SongSelectorTab,
+    initialTab: SongSelectorTab = 'jukebox',
     private readonly savedTracks: SongTrack[],
     private readonly handlers: SongSelectorHandlers,
     loadout?: LoadoutOptions,
@@ -307,14 +306,11 @@ export class SongSelector {
   private renderBody(): void {
     clear(this.body);
     switch (this.tab) {
-      case 'youtube':
-        this.body.appendChild(this.youtubeTab());
-        break;
       case 'jukebox':
         this.body.appendChild(this.jukeboxTab());
         break;
-      case 'synth':
-        this.body.appendChild(this.synthTab());
+      case 'youtube':
+        this.body.appendChild(this.youtubeTab());
         break;
       case 'local':
         this.body.appendChild(this.localTab());
@@ -716,11 +712,33 @@ export class SongSelector {
     );
     const textMatches = (t: SongTrack): boolean => matchesAll(hay.get(t.id) ?? '', query);
 
+    const totalCounts = new Map<string, number>();
+    for (const t of all) totalCounts.set(t.parentGenre, (totalCounts.get(t.parentGenre) ?? 0) + 1);
+    const sortedGenres = [...genreList()].sort((a, b) => a.name.localeCompare(b.name));
+
     const filters = h('div', { class: 'genre-pill-grid jukebox-filters', attrs: { role: 'group', 'aria-label': 'Genre filter' } });
     const list = h('div', { class: 'jukebox-list' });
     const playBtn = button('▶ DROP THE BEAT', () => selected && this.launch(selected), 'ps1-btn--go drop-beat', { disabled: true });
     const selLabel = h('div', { class: 'status-line' }, 'Pick a disc.');
     const resultCount = h('span', { class: 'search-count', attrs: { 'aria-live': 'polite' } });
+    const genreQuickSelect = h(
+      'select',
+      {
+        class: 'ps1-select jukebox-genre-select',
+        attrs: { 'aria-label': 'Quick-select genre' },
+        on: {
+          change: () => {
+            filter = genreQuickSelect.value as ParentGenreId | 'all';
+            renderFilters();
+            renderList();
+          },
+        },
+      },
+      h('option', { attrs: { value: 'all' } }, `All Genres (${all.length})`),
+      sortedGenres.map((g) => h('option', { attrs: { value: g.id } }, `${g.name} (${totalCounts.get(g.id) ?? 0})`)),
+    );
+    genreQuickSelect.value = filter;
+
     const search = searchInput('Search title, artist, genre, subgenre…', 'Search the jukebox', (q) => {
       query = q;
       renderFilters();
@@ -743,6 +761,7 @@ export class SongSelector {
             on: {
               click: () => {
                 filter = on && id !== 'all' ? 'all' : id;
+                genreQuickSelect.value = filter;
                 renderFilters();
                 renderList();
               },
@@ -753,7 +772,14 @@ export class SongSelector {
         );
       };
       filters.appendChild(mk('all', 'All', '#ffe14d', textHits.length));
-      for (const g of genreList()) filters.appendChild(mk(g.id, g.name, g.palette.accent, counts.get(g.id) ?? 0));
+      const matchingGenres = sortedGenres.filter((g) => (counts.get(g.id) ?? 0) > 0);
+      if (query) {
+        matchingGenres.sort((a, b) => (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0) || a.name.localeCompare(b.name));
+      }
+      for (const g of matchingGenres) {
+        filters.appendChild(mk(g.id, g.name, g.palette.accent, counts.get(g.id) ?? 0));
+      }
+      genreQuickSelect.value = filter;
     };
 
     const renderList = (): void => {
@@ -805,10 +831,12 @@ export class SongSelector {
 
     renderFilters();
     renderList();
+    const searchBar = h('div', { class: 'search-bar' }, h('span', { class: 'search-ico', attrs: { 'aria-hidden': 'true' } }, '⌕'), search, resultCount);
+    const searchRow = h('div', { class: 'jukebox-search-row' }, searchBar, genreQuickSelect);
     return h(
       'div',
       { class: 'tab-panel' },
-      h('div', { class: 'search-bar' }, h('span', { class: 'search-ico', attrs: { 'aria-hidden': 'true' } }, '⌕'), search, resultCount),
+      searchRow,
       filters,
       list,
       h('div', { class: 'launch-row', style: 'align-items:center;justify-content:space-between' }, selLabel, playBtn),
@@ -816,93 +844,6 @@ export class SongSelector {
   }
 
   /* ------------------------------ Tab 3 ------------------------------ */
-  private synthTab(): HTMLElement {
-    let parent: ParentGenreId = 'electronic';
-    let bpm = getGenre(parent).defaultBpm;
-    const grid = h('div', { class: 'genre-pill-grid genre-pill-grid--scroll', attrs: { role: 'radiogroup', 'aria-label': 'Genre' } });
-    const bpmOut = h('span', { class: 'bpm-readout' }, `${bpm}`);
-    const autoBadges = new AutoSubgenreBadges([]);
-    const syncAuto = (): void => {
-      const g = getGenre(parent);
-      autoBadges.set(autoPickSubgenres(g.name, 'PS1 Synth', parent, [], bpm));
-    };
-    const slider = h('input', {
-      class: 'ps1-range',
-      attrs: { type: 'range', min: 60, max: 200, step: 1, value: bpm, 'aria-label': 'BPM' },
-      on: {
-        input: () => {
-          bpm = Number(slider.value);
-          bpmOut.textContent = String(bpm);
-          syncAuto();
-        },
-      },
-    });
-    syncAuto();
-
-    const renderGrid = (): void => {
-      clear(grid);
-      for (const g of genreList()) {
-        const on = g.id === parent;
-        grid.appendChild(
-          h(
-            'button',
-            {
-              class: `gpill${on ? ' is-on' : ''}`,
-              style: { '--g-accent': g.palette.accent, '--g-hi': g.palette.highlight },
-              attrs: { type: 'button', role: 'radio', 'aria-checked': on ? 'true' : 'false', title: g.description },
-              on: {
-                click: () => {
-                  parent = g.id;
-                  bpm = g.defaultBpm;
-                  slider.value = String(bpm);
-                  bpmOut.textContent = String(bpm);
-                  syncAuto();
-                  renderGrid();
-                },
-              },
-            },
-            h('span', { class: 'gpill-name' }, g.name),
-            h('span', { class: 'gpill-meta' }, `${g.bpmRange[0]}–${g.bpmRange[1]} BPM`),
-          ),
-        );
-      }
-    };
-    renderGrid();
-
-    const go = (): void => {
-      const g = getGenre(parent);
-      const subs = autoBadges.get();
-      const prefix = subs.map((s) => getSubgenre(s)?.name ?? s).join(' ');
-      this.launch({
-        id: uid('synth'),
-        title: `${prefix ? `${prefix} ` : ''}${g.name} Jam`,
-        artist: 'PS1 Synth',
-        source: 'synth',
-        bpm,
-        beatOffsetMs: 0,
-        durationSec: 210,
-        parentGenre: parent,
-        subgenres: subs,
-      });
-    };
-
-    return h(
-      'div',
-      { class: 'tab-panel' },
-      h('p', { class: 'ps1-sub' }, 'Zero-dependency procedural soundtrack. Works offline.'),
-      group(`Parent Genre (${genreList().length})`, grid),
-      group('AUTO-PICKED MODIFIERS', autoBadges.el),
-      h(
-        'div',
-        { class: 'ps1-field' },
-        h('span', { class: 'ps1-label' }, 'Tempo'),
-        h('div', { style: 'display:flex;align-items:center;gap:12px' }, slider, bpmOut),
-      ),
-      h('div', { class: 'launch-row' }, button('▶ DROP THE BEAT', go, 'ps1-btn--go drop-beat')),
-    );
-  }
-
-  /* ------------------------------ Tab 4 ------------------------------ */
   private localTab(): HTMLElement {
     const st = { parent: 'electronic' as ParentGenreId, bpm: 120, offsetMs: 0, duration: 180, title: '', artist: '' };
     const fileIn = h('input', {

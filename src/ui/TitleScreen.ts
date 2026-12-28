@@ -142,21 +142,16 @@ export class TitleScreen {
       this.dailyButton(),
       this.tourButton(),
       h('div', { class: 'menu-group-label' }, '▶ PLAY'),
+      button('🎵 Curated Jukebox', () => handlers.onPlay('jukebox'), 'ps1-btn--go ps1-btn--block'),
       h(
         'div',
         { class: 'play-grid' },
         button('YouTube Music', () => handlers.onPlay('youtube'), 'ps1-btn--primary'),
-        button('Synth', () => handlers.onPlay('synth')),
         button('Local File', () => handlers.onPlay('local')),
       ),
-      button('Curated Jukebox', () => handlers.onPlay('jukebox'), 'ps1-btn--block'),
       h('hr', { class: 'ps1-divider' }),
-      button(['⚡ Quick Synth Jam'], () => handlers.onQuickJam(), 'ps1-btn--go ps1-btn--block'),
       handlers.onSurpriseMe
         ? button(['🎲 SURPRISE ME! ', kbd('S')], () => handlers.onSurpriseMe?.(), 'ps1-btn--surprise ps1-btn--block')
-        : null,
-      handlers.onOpenSoundTest
-        ? button(['🔊 SOUND TEST ', kbd('J')], () => handlers.onOpenSoundTest?.(), 'ps1-btn--soundtest ps1-btn--block')
         : null,
       handlers.onBossRush
         ? button(['💀 BOSS RUSH ', kbd('B')], () => handlers.onBossRush?.(), 'ps1-btn--bossrush ps1-btn--block')
@@ -475,10 +470,6 @@ export class TitleScreen {
     const key = e.key.toLowerCase();
     if (key === 's' && !e.metaKey && !e.ctrlKey && !e.altKey && this.handlers.onSurpriseMe) {
       this.handlers.onSurpriseMe();
-      return true;
-    }
-    if (key === 'j' && !e.metaKey && !e.ctrlKey && !e.altKey && this.handlers.onOpenSoundTest) {
-      this.handlers.onOpenSoundTest();
       return true;
     }
     if (key === 'b' && !e.metaKey && !e.ctrlKey && !e.altKey && this.handlers.onBossRush) {

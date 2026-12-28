@@ -6,7 +6,7 @@ import { CHARACTERS } from '../src/data/characters';
 import { MUTATOR_MAP } from '../src/data/mutators';
 
 describe('Phase F — Album Tours & Daily Challenge', () => {
-  it('defines 20 themed Album Tours with 3+ valid synth tracks each', () => {
+  it('defines 20 themed Album Tours with 3+ valid curated tracks each', () => {
     expect(ALBUM_TOURS.length).toBe(20);
     const ids = new Set<string>();
     for (const tour of ALBUM_TOURS) {
@@ -15,7 +15,8 @@ describe('Phase F — Album Tours & Daily Challenge', () => {
       expect(tour.tracks.length).toBeGreaterThanOrEqual(3);
       expect(tour.creditBonus).toBeGreaterThan(0);
       for (const track of tour.tracks) {
-        expect(track.source).toBe('synth');
+        expect(track.source).toBe('youtube');
+        expect(track.youtubeId).toMatch(/^[a-zA-Z0-9_-]{11}$/);
         expect(GENRES[track.parentGenre]).toBeDefined();
         for (const sub of track.subgenres) {
           expect(SUBGENRES[sub]).toBeDefined();

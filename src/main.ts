@@ -19,7 +19,7 @@ import { MUTATOR_MAP, type MutatorId } from './data/mutators';
 import { ALBUM_TOURS, getDailyChallenge, type AlbumTour, type DailyChallenge } from './data/tours';
 import type { SynergyDefinition } from './data/synergies';
 import { ShopModal, type ShopTab } from './ui/ShopModal';
-import { GENRE_IDS, GameView, MusicDeck, getGenre, recordRun, subgenreList } from './ui/adapters';
+import { GENRE_IDS, GameView, MusicDeck, curatedTracks, getGenre, recordRun, subgenreList } from './ui/adapters';
 import { clamp, fmtNum, isTypingTarget, toast } from './ui/dom';
 import { GamepadInput, TouchControls, type GamepadFrame } from './ui/GamepadInput';
 import { CodexModal } from './ui/CodexModal';
@@ -28,7 +28,6 @@ import { GameHUD } from './ui/GameHUD';
 import { HelpModal } from './ui/HelpModal';
 import { PauseModal } from './ui/PauseModal';
 import { SongSelector, type SongSelectorTab } from './ui/SongSelector';
-import { SoundTestModal } from './ui/SoundTestModal';
 import { SummaryModal, type TourProgress } from './ui/SummaryModal';
 import { TitleScreen } from './ui/TitleScreen';
 import { UpgradeModal } from './ui/UpgradeModal';
@@ -100,7 +99,7 @@ let modal: KeyModal | null = null;
 let run: Run | null = null;
 let runToken = 0;
 let lastLocalUrl: string | undefined;
-let lastSelectorTab: SongSelectorTab = 'youtube';
+let lastSelectorTab: SongSelectorTab = 'jukebox';
 let challengeBannerEl: HTMLElement | null = null;
 
 const input = {
@@ -217,36 +216,6 @@ function openSettings(): void {
   );
 }
 
-function openSoundTest(): void {
-  const s = settings();
-  openModal(
-    new SoundTestModal(
-      {
-        onClose: closeModal,
-        onPlayGenre: (genreId, bpm) => {
-          const g = getGenre(genreId);
-          void startRun({
-            id: `synth-soundtest-${genreId}-${bpm}-${Date.now().toString(36)}`,
-            title: `${g.name} Sound Test`,
-            artist: 'PS1 Synth',
-            source: 'synth',
-            bpm,
-            beatOffsetMs: 0,
-            durationSec: 180,
-            parentGenre: genreId,
-            subgenres: [],
-          });
-        },
-      },
-      {
-        master: s.masterVolume,
-        music: s.musicVolume,
-        sfx: s.sfxVolume,
-      },
-    ),
-  );
-}
-
 function openCalibration(): void {
   const current = save.getData().settings.globalBeatOffsetMs ?? 0;
   openModal(
@@ -309,7 +278,6 @@ function showTitle(): void {
       onQuickJam: () => quickJam(),
       onSurpriseMe: () => surpriseMe(),
       onBossRush: () => bossRush(),
-      onOpenSoundTest: openSoundTest,
       onCodex: () => openModal(new CodexModal(save.getData(), closeModal)),
       onSettings: openSettings,
       onOpenCalibration: openCalibration,
@@ -423,20 +391,32 @@ function loadout(mode: RunMode = FREE_MODE): Loadout {
   };
 }
 
+function pickCuratedTrack(parentGenre: ParentGenreId, seed: number): SongTrack {
+  const pool = curatedTracks().filter((t) => t.source === 'youtube' && Boolean(t.youtubeId));
+  const matching = pool.filter((t) => t.parentGenre === parentGenre);
+  const candidates = matching.length > 0 ? matching : pool;
+  if (candidates.length === 0) {
+    throw new Error('No curated YouTube tracks available');
+  }
+  return candidates[Math.abs(seed) % candidates.length];
+}
+
 function surpriseMe(): void {
   const rolled = rollRandomRun();
-  void startRun(rolled.track, undefined, {
+  const track = pickCuratedTrack(rolled.track.parentGenre, rolled.seed);
+  void startRun(track, undefined, {
     kind: 'seeded',
     characterId: rolled.characterId,
     mutators: [],
     seed: rolled.seed,
-    label: `🎲 SURPRISE ME! · ${getGenre(rolled.track.parentGenre).name}`,
+    label: `🎲 SURPRISE ME! · ${getGenre(track.parentGenre).name}`,
   });
 }
 
 function bossRush(): void {
   const rolled = rollRandomRun();
-  void startRun(rolled.track, undefined, {
+  const track = pickCuratedTrack(rolled.track.parentGenre, rolled.seed);
+  void startRun(track, undefined, {
     kind: 'seeded',
     characterId: rolled.characterId,
     mutators: ['boss_rush', 'turbo_bosses'],
@@ -803,7 +783,7 @@ function finishRun(r: Run, summary: RunSummary): void {
   if (summary.victory) r.wonOnce = true;
   const modeResult = settleMode(r, summary);
 
-  const backTab: SongSelectorTab = r.requested.source === 'synth' ? 'synth' : r.requested.source === 'local' ? 'local' : 'youtube';
+  const backTab: SongSelectorTab = r.requested.source === 'local' ? 'local' : r.requested.source === 'youtube' ? 'youtube' : 'jukebox';
   openModal(
     new SummaryModal(summary, isBest, {
       onReplay: () => void startRun(r.requested, r.localUrl, r.mode),
