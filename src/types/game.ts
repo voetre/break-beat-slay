@@ -1,0 +1,384 @@
+export type ParentGenreId =
+  | 'electronic'
+  | 'rock'
+  | 'metal'
+  | 'hiphop'
+  | 'pop'
+  | 'jazz'
+  | 'classical'
+  | 'funk'
+  | 'reggae'
+  | 'punk'
+  | 'folk'
+  | 'ambient';
+
+export type SubgenreId =
+  | 'acid'
+  | 'dnb'
+  | 'dubstep'
+  | 'trance'
+  | 'synthwave'
+  | 'thrash'
+  | 'doom'
+  | 'blackmetal'
+  | 'trap'
+  | 'boombap'
+  | 'industrial'
+  | 'shoegaze'
+  | 'psychedelic'
+  | 'ska'
+  | 'chiptune'
+  | 'bebop'
+  | 'baroque'
+  | 'cinematic'
+  | 'afrobeat'
+  | 'bluegrass'
+  | 'phonk'
+  | 'jungle'
+  | 'idolpop'
+  | 'darkwave';
+
+export type FloorPattern =
+  | 'grid'
+  | 'checker'
+  | 'hex'
+  | 'stripes'
+  | 'cobble'
+  | 'circuit'
+  | 'marble'
+  | 'wood';
+
+export interface GenrePalette {
+  bg: string;
+  floorA: string;
+  floorB: string;
+  accent: string;
+  highlight: string;
+  outline: string;
+}
+
+export interface GenreDefinition {
+  id: ParentGenreId;
+  name: string;
+  bpmRange: [number, number];
+  defaultBpm: number;
+  palette: GenrePalette;
+  floorPattern: FloorPattern;
+  synthStyle: string;
+  description: string;
+}
+
+export interface SubgenreModifier {
+  id: SubgenreId;
+  name: string;
+  parentHints: ParentGenreId[];
+  keywords: string[];
+  colorTint: string;
+  badgeIcon: string;
+  prefix: string;
+  statMultipliers: {
+    hp: number;
+    speed: number;
+    damage: number;
+    size: number;
+  };
+  behaviorTag:
+    | 'acid_pool'
+    | 'double_dash'
+    | 'bass_ring'
+    | 'trance_pulse'
+    | 'neon_trail'
+    | 'thrash_flurry'
+    | 'doom_tar'
+    | 'shadow_split'
+    | 'trap_burst'
+    | 'shockwave'
+    | 'gear_armor'
+    | 'blur_dodge'
+    | 'prism_shot'
+    | 'offbeat_hop'
+    | 'pixel_scatter'
+    | 'syncopated_juke'
+    | 'orbit_blades'
+    | 'dramatic_slam'
+    | 'polyrhythm_wave'
+    | 'rapid_strum'
+    | 'drift_flame'
+    | 'break_clone'
+    | 'star_barrage'
+    | 'gloom_drain';
+  description: string;
+}
+
+export type EnemyArchetype =
+  | 'chaser'
+  | 'shooter'
+  | 'dasher'
+  | 'orbiter'
+  | 'bomber'
+  | 'summoner'
+  | 'sniper'
+  | 'tank'
+  | 'teleporter'
+  | 'bouncer';
+
+export type SpriteShape =
+  | 'slime'
+  | 'skull'
+  | 'bot'
+  | 'knight'
+  | 'bat'
+  | 'turret'
+  | 'golem'
+  | 'wraith'
+  | 'idol'
+  | 'serpent'
+  | 'monolith'
+  | 'vinyl';
+
+export interface EnemyDefinition {
+  id: string;
+  name: string;
+  genreId: ParentGenreId;
+  isBoss: boolean;
+  tier: 1 | 2 | 3;
+  hp: number;
+  speed: number;
+  damage: number;
+  radius: number;
+  xpValue: number;
+  archetype: EnemyArchetype;
+  beatCadence: number; // acts/attacks every N beats (1, 2, 4, etc.)
+  attackPattern: string;
+  spriteSeed: number;
+  spriteShape: SpriteShape;
+  lore: string;
+}
+
+export type UpgradeRarity = 'COMMON' | 'RARE' | 'LEGENDARY';
+
+export type UpgradeEffectType =
+  | 'damage_pct'
+  | 'attack_arc'
+  | 'attack_range'
+  | 'move_speed'
+  | 'max_hp'
+  | 'heal_hp'
+  | 'beat_window'
+  | 'crit_perfect'
+  | 'lifesteal'
+  | 'dash_cooldown'
+  | 'dash_lightning'
+  | 'orbital_disc'
+  | 'bass_nova'
+  | 'xp_magnet'
+  | 'groove_gain'
+  | 'projectile_echo';
+
+export interface UpgradeDefinition {
+  id: string;
+  name: string;
+  rarity: UpgradeRarity;
+  icon: string;
+  description: string;
+  maxStacks: number;
+  effectType: UpgradeEffectType;
+  value: number;
+}
+
+export type TrackSource = 'youtube' | 'local' | 'synth';
+
+export interface SongTrack {
+  id: string;
+  title: string;
+  artist: string;
+  source: TrackSource;
+  youtubeId?: string;
+  bpm: number;
+  beatOffsetMs: number;
+  durationSec: number;
+  parentGenre: ParentGenreId;
+  subgenres: SubgenreId[];
+  artworkUrl?: string;
+}
+
+export type BeatJudgment = 'PERFECT' | 'GOOD' | 'OFF';
+
+export type SongPhase =
+  | 'INTRO'
+  | 'VERSE'
+  | 'CHORUS'
+  | 'MINIBOSS'
+  | 'BRIDGE'
+  | 'FINAL_BOSS'
+  | 'ENCORE';
+
+export interface PlayerState {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  aimAngle: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  xp: number;
+  xpToNext: number;
+  level: number;
+  groove: number; // 0..100
+  dashCooldown: number;
+  invulnTimer: number;
+  hitFlashTimer: number;
+  attackAnimTimer: number;
+  facing: number; // -1 left, 1 right
+  walkPhase: number;
+}
+
+export interface EnemyEntity {
+  uid: number;
+  defId: string;
+  name: string;
+  genreId: ParentGenreId;
+  subgenres: SubgenreId[];
+  isBoss: boolean;
+  archetype: EnemyArchetype;
+  spriteShape: SpriteShape;
+  spriteSeed: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  damage: number;
+  xpValue: number;
+  beatCadence: number;
+  lastActionBeat: number;
+  telegraphTimer: number;
+  telegraphAngle: number;
+  hitFlashTimer: number;
+  slowTimer: number;
+  stateTimer: number;
+  phase: number;
+}
+
+export interface Projectile {
+  uid: number;
+  fromPlayer: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  damage: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  pierce: number;
+  spawnsHazard?: SubgenreId;
+}
+
+export interface HazardZone {
+  uid: number;
+  kind: 'acid' | 'tar' | 'wobble' | 'flame' | 'laser' | 'nova';
+  fromPlayer: boolean;
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  damagePerTick: number;
+  slowFactor: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+export interface Pickup {
+  uid: number;
+  kind: 'xp' | 'heal' | 'groove';
+  x: number;
+  y: number;
+  value: number;
+  life: number;
+}
+
+export interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface FloatingText {
+  x: number;
+  y: number;
+  vy: number;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface GameSettings {
+  crtScanlines: boolean;
+  screenShake: boolean;
+  strictBeatMode: boolean;
+  autoBeatAttack: boolean;
+  masterVolume: number;
+  sfxVolume: number;
+  musicVolume: number;
+}
+
+export interface GameStateSnapshot {
+  status: 'MENU' | 'PLAYING' | 'PAUSED' | 'LEVEL_UP' | 'VICTORY' | 'GAME_OVER';
+  track: SongTrack;
+  elapsedSec: number;
+  phase: SongPhase;
+  beatIndex: number;
+  beatProgress: number; // 0..1
+  lastJudgment: BeatJudgment | null;
+  lastJudgmentTime: number;
+  combo: number;
+  maxCombo: number;
+  score: number;
+  kills: number;
+  perfectHits: number;
+  goodHits: number;
+  offHits: number;
+  player: PlayerState;
+  activeUpgrades: Record<string, number>;
+  pendingUpgradeChoices: UpgradeDefinition[];
+  activeBoss: EnemyEntity | null;
+  enemyCount: number;
+}
+
+export interface RunSummary {
+  id: string;
+  timestamp: number;
+  trackTitle: string;
+  parentGenre: ParentGenreId;
+  subgenres: SubgenreId[];
+  victory: boolean;
+  score: number;
+  kills: number;
+  maxCombo: number;
+  accuracyPct: number;
+  durationSec: number;
+  levelReached: number;
+}
+
+export interface SaveData {
+  discoveredEnemies: string[];
+  discoveredGenres: ParentGenreId[];
+  discoveredSubgenres: SubgenreId[];
+  customTracks: SongTrack[];
+  runHistory: RunSummary[];
+  highScore: number;
+  settings: GameSettings;
+}
