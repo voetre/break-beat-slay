@@ -222,6 +222,25 @@ interface SimEnemy extends RenderEnemy {
   orbitDir: number;
   contactCooldown: number;
   baseSpeed: number;
+  /** Beats counted since the last gabber stomp. */
+  stompCounter: number;
+  /** breakcore_glitch: countdown to the next micro-teleport jitter. */
+  glitchTimer: number;
+  /** euro_drift: remaining arc-charge time, current heading and turn rate (rad/s). */
+  arcTimer: number;
+  arcAngle: number;
+  arcTurn: number;
+  /** power_charge: damage reduction + knockback immunity while > 0. */
+  armorTimer: number;
+  /** glitch_blink: hits taken since the last blink, and blink cooldown. */
+  blinkHits: number;
+  blinkCooldown: number;
+  /** riddim_pulse: countdown to the second ring of the double pulse (<= 0 = none queued). */
+  pulseEchoTimer: number;
+  /** flamenco_burst: countdown to the offset follow-up burst (<= 0 = none queued). */
+  burstEchoTimer: number;
+  /** dungeon_summon: cooldown before another summon is allowed. */
+  summonCooldown: number;
 }
 
 interface SimProjectile extends Projectile {
@@ -231,6 +250,12 @@ interface SimProjectile extends Projectile {
   orbitAngle?: number;
   orbitSpeed?: number;
   hitSet?: Set<number>;
+  /** Exponential velocity decay per second (chopped_drag: heavy, lingering shots). */
+  drag?: number;
+  /** Minimum speed retained under drag. */
+  minSpeed?: number;
+  /** Seconds of player slow applied on hit. */
+  slowOnHit?: number;
 }
 
 interface SimHazard extends RenderHazard {
@@ -239,6 +264,15 @@ interface SimHazard extends RenderHazard {
   oneShot: boolean;
   hitSet: Set<number>;
   hitPlayer: boolean;
+  /** Player knockback impulse applied on a one-shot hit (default hurtPlayer knockback otherwise). */
+  knockback?: number;
+  /** Telegraph: harmless (and drawn thin) until this reaches 0. */
+  armTimer?: number;
+  /** Radius to grow to once armed. */
+  armedRadius?: number;
+  /** Drift velocity (px/s) for moving zones such as vapor haze. */
+  driftX?: number;
+  driftY?: number;
 }
 
 interface SimPickup extends Pickup {
@@ -461,6 +495,10 @@ export class GameEngine {
   private encore = false;
   private encoreLevel = 0;
   private encoreStartBeat = 0;
+  /** Number of encore bosses spawned so far (drives boss rotation). */
+  private encoreBossCursor = 0;
+  /** Player movement slow from chopped_drag hits. */
+  private playerSlowTimer = 0;
 
   private beatPulse = 0;
   private trauma = 0;
@@ -507,7 +545,8 @@ export class GameEngine {
     if (this.enemyPool.length === 0) this.enemyPool = fallbackEnemies(g);
     this.bossPool = toArray(bossesRaw?.[g]);
     if (this.bossPool.length === 0) this.bossPool = [fallbackBoss(g)];
-    this.bossPool = [...this.bossPool].sort((a, b) => a.tier - b.tier || a.hp - b.hp);
+    // Keep authored order: boss[0] = Mini-Boss, boss[3] (or last) = Final Boss, the rest rotate in Encore.
+    this.bossPool = [...this.bossPool];
 
     const subs = SUBGENRES as unknown as Partial<Record<SubgenreId, SubgenreModifier>>;
     this.activeMods = this.track.subgenres
@@ -595,6 +634,8 @@ export class GameEngine {
     this.encore = false;
     this.encoreLevel = 0;
     this.encoreStartBeat = 0;
+    this.encoreBossCursor = 0;
+    this.playerSlowTimer = 0;
     this.beatPulse = 0;
     this.trauma = 0;
     this.flash = { color: '#ffffff', alpha: 0 };
@@ -983,9 +1024,40 @@ export class GameEngine {
     // Encore escalation.
     if (this.encore && beat > this.encoreStartBeat && (beat - this.encoreStartBeat) % 32 === 0) {
       this.encoreLevel++;
-      this.spawnBoss(this.bossPool[Math.floor(this.rng() * this.bossPool.length)], false, 0.5 + this.encoreLevel * 0.25);
+      this.spawnBoss(this.nextEncoreBossDef(), false, 0.5 + this.encoreLevel * 0.25);
       this.emit({ type: 'encore', level: this.encoreLevel });
     }
+
+    // gabber_stomp: periodic high-knockback stomp shockwaves on the kick.
+    for (const e of this.enemies) {
+      if (e.dead || !e.behaviors.has('gabber_stomp')) continue;
+      e.stompCounter++;
+      const every = e.isBoss ? (e.enraged ? 1 : 2) : 4;
+      if (e.stompCounter >= every) {
+        e.stompCounter = 0;
+        this.gabberStomp(e);
+      }
+    }
+  }
+
+  // ----------------------------------------------------------------- boss rotation
+
+  /** Mini-Boss is always the first authored boss. */
+  private miniBossDef(): EnemyDefinition {
+    return this.bossPool[0];
+  }
+
+  /** Final Boss is boss[3], or the last boss when fewer than 4 are defined. */
+  private finalBossDef(): EnemyDefinition {
+    return this.bossPool[Math.min(3, this.bossPool.length - 1)];
+  }
+
+  /** Encore rotates boss[1], boss[2], … then wraps around the whole pool. */
+  private nextEncoreBossDef(): EnemyDefinition {
+    const n = this.bossPool.length;
+    const idx = n > 1 ? (1 + this.encoreBossCursor) % n : 0;
+    this.encoreBossCursor++;
+    return this.bossPool[idx];
   }
 
   private onOffbeat(): void {
@@ -1046,7 +1118,7 @@ export class GameEngine {
     if (!this.finalBossSpawned && t >= pt.finalBoss) {
       this.finalBossSpawned = true;
       this.setPhase('FINAL_BOSS');
-      this.spawnBoss(this.bossPool[this.bossPool.length - 1], true, 1);
+      this.spawnBoss(this.finalBossDef(), true, 1);
       return;
     }
     if (this.finalBossSpawned) {
@@ -1060,7 +1132,7 @@ export class GameEngine {
       if (!this.miniBossSpawned) {
         this.miniBossSpawned = true;
         this.setPhase('MINIBOSS');
-        const def = this.bossPool[0];
+        const def = this.miniBossDef();
         const hpScale = this.bossPool.length > 1 ? 0.8 : 0.5;
         this.spawnBoss(def, false, hpScale);
         return;
@@ -1194,6 +1266,17 @@ export class GameEngine {
       orbitDir: this.rng() < 0.5 ? 1 : -1,
       contactCooldown: 0,
       baseSpeed: speed,
+      stompCounter: Math.floor(this.rng() * 4),
+      glitchTimer: 0.3 + this.rng() * 0.5,
+      arcTimer: 0,
+      arcAngle: 0,
+      arcTurn: 0,
+      armorTimer: 0,
+      blinkHits: 0,
+      blinkCooldown: 0,
+      pulseEchoTimer: 0,
+      burstEchoTimer: 0,
+      summonCooldown: 2 + this.rng() * 2,
     };
     return e;
   }
@@ -1289,6 +1372,9 @@ export class GameEngine {
       if (h.dead || h.fromPlayer || h.slowFactor >= 1) continue;
       if (dist2(h.x, h.y, p.x, p.y) <= (h.radius + p.radius) ** 2) slow = Math.min(slow, h.slowFactor);
     }
+    // chopped_drag: lingering slow after being hit by a heavy drag shot.
+    this.playerSlowTimer = Math.max(0, this.playerSlowTimer - dt);
+    if (this.playerSlowTimer > 0) slow = Math.min(slow, 0.55);
 
     if (this.dashTimer > 0) {
       this.dashTimer -= dt;
@@ -1469,23 +1555,24 @@ export class GameEngine {
     }
   }
 
-  private hurtPlayer(amount: number, sourceX: number, sourceY: number): void {
+  private hurtPlayer(amount: number, sourceX: number, sourceY: number, knockback = 260): boolean {
     const p = this.player;
-    if (p.invulnTimer > 0 || this.dashTimer > 0 || amount <= 0 || this.victoryTimer >= 0) return;
+    if (p.invulnTimer > 0 || this.dashTimer > 0 || amount <= 0 || this.victoryTimer >= 0) return false;
     const dmg = Math.max(1, Math.round(amount));
     p.hp = Math.max(0, p.hp - dmg);
     p.invulnTimer = HURT_INVULN;
     p.hitFlashTimer = 0.25;
     this.combo = 0;
     const a = Math.atan2(p.y - sourceY, p.x - sourceX);
-    p.vx += Math.cos(a) * 260;
-    p.vy += Math.sin(a) * 260;
+    p.vx += Math.cos(a) * knockback;
+    p.vy += Math.sin(a) * knockback;
     this.addTrauma(0.4);
     this.flash = { color: '#ff0030', alpha: 0.35 };
     this.spawnText(p.x, p.y - 26, `-${dmg}`, '#ff4060', 0.8);
     this.audio?.playPlayerHurt?.();
     this.emit({ type: 'player_hurt', damage: dmg, hp: p.hp });
     if (p.hp <= 0) this.finishRun(false);
+    return true;
   }
 
   private healPlayer(amount: number): void {
@@ -1630,6 +1717,8 @@ export class GameEngine {
         break;
     }
     if (e.behaviors.has('dramatic_slam')) tele = Math.max(tele, 0.65);
+    if (e.behaviors.has('taiko_quake')) tele = Math.max(tele, 0.6);
+    if (e.behaviors.has('power_charge')) tele = Math.max(tele, 0.55);
     if (e.behaviors.has('thrash_flurry')) tele *= 0.6;
     if (e.isBoss) tele = Math.max(tele, e.enraged ? 0.4 : 0.55);
     e.telegraphTimer = tele;
@@ -1800,6 +1889,283 @@ export class GameEngine {
     if (b.has('pixel_scatter') && e.isBoss) {
       for (let i = 0; i < 6; i++) this.fireEnemyProjectile(e, this.rng() * Math.PI * 2, 160, 0.5, '#7dff9a', 5);
     }
+
+    // ---- Extended subgenre behaviours ------------------------------------------------
+    if (b.has('vapor_slow') && (e.isBoss || this.rng() < 0.6)) {
+      const n = e.isBoss ? 2 : 1;
+      for (let i = 0; i < n; i++) this.spawnVaporHaze(e, toPlayer + (i - (n - 1) / 2) * 0.9);
+    }
+    if (b.has('cyber_laser')) {
+      const len = e.isBoss ? 560 : 320;
+      this.spawnLaserLine(e, toPlayer, len);
+      if (e.isBoss) {
+        // Crossed second beam: boxes in sideways dodges.
+        this.spawnLaserLine(e, toPlayer + (e.actionCount % 2 ? 0.5 : -0.5), len * 0.8);
+        if (e.enraged) this.spawnLaserLine(e, toPlayer + Math.PI, len * 0.6);
+      }
+    }
+    if (b.has('euro_drift') && e.arcTimer <= 0) {
+      const side = this.rng() < 0.5 ? 1 : -1;
+      e.arcTimer = e.isBoss ? 0.9 : 0.7;
+      // Start off-axis and sweep through the player's position.
+      e.arcAngle = toPlayer - side * 0.95;
+      e.arcTurn = (side * 1.9) / e.arcTimer;
+      e.trailTimer = 0;
+    }
+    if (b.has('dungeon_summon') && e.summonCooldown <= 0 && (e.isBoss || this.rng() < 0.35)) {
+      e.summonCooldown = e.isBoss ? 4 : 6;
+      this.summonDungeonAdds(e, e.isBoss ? 3 : 1);
+    }
+    if (b.has('flamenco_burst')) {
+      this.flamencoBurst(e, 0);
+      e.burstEchoTimer = Math.max(0.08, this.clock.getBeatDurationSec() / 4);
+    }
+    if (b.has('riddim_pulse')) {
+      this.riddimRing(e);
+      e.pulseEchoTimer = Math.max(0.08, this.clock.getBeatDurationSec() / 4);
+    }
+    if (b.has('chopped_drag')) {
+      const n = e.isBoss ? 3 : 1;
+      for (let i = 0; i < n; i++) this.fireDragShot(e, toPlayer + (i - (n - 1) / 2) * 0.35);
+    }
+    if (b.has('taiko_quake') && (e.isBoss || e.actionCount % 2 === 0)) {
+      this.taikoQuake(e);
+    }
+    if (b.has('power_charge')) {
+      const tp = Math.atan2(this.player.y - e.y, this.player.x - e.x);
+      this.startDash(e, tp, e.isBoss ? 3.6 : 4.2, e.isBoss ? 0.6 : 0.5);
+      e.armorTimer = (e.isBoss ? 0.6 : 0.5) + 0.15;
+      e.dashesQueued = 0;
+      this.spawnText(e.x, e.y - e.radius - 10, 'CHARGE!', '#ffb13d', 0.6);
+      for (let i = 0; i < 6; i++) {
+        const a = tp + Math.PI + (this.rng() - 0.5) * 1.2;
+        this.spawnParticle(e.x, e.y, Math.cos(a) * 120, Math.sin(a) * 120, '#c9a27a', 4, 0.4);
+      }
+    }
+  }
+
+  // ----------------------------------------------------------------- extended behaviour helpers
+
+  private aliveEnemyCount(): number {
+    let n = 0;
+    for (const e of this.enemies) if (!e.dead) n++;
+    return n;
+  }
+
+  /** Current wave-director cap (phase cap + encore bonus), clamped to the hard summon ceiling. */
+  private enemyCap(): number {
+    const cfg = PHASE_CONFIG[this.phase];
+    return Math.min(60, cfg.cap + (this.encore ? this.encoreLevel * 4 : 0));
+  }
+
+  private gabberStomp(e: SimEnemy): void {
+    this.addHazard({
+      kind: 'nova',
+      fromPlayer: false,
+      x: e.x,
+      y: e.y,
+      radius: e.radius,
+      maxRadius: e.radius + (e.isBoss ? 230 : 120),
+      damagePerTick: e.damage * 0.7,
+      slowFactor: 1,
+      life: 0.45,
+      color: '#ff2a2a',
+      ring: true,
+      oneShot: true,
+      knockback: e.isBoss ? 720 : 560,
+    });
+    this.addTrauma(e.isBoss ? 0.35 : 0.15);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      this.spawnParticle(e.x, e.y, Math.cos(a) * 160, Math.sin(a) * 160, '#ff5050', 3, 0.3);
+    }
+  }
+
+  private spawnVaporHaze(e: SimEnemy, angle: number): void {
+    const drift = 28 + this.rng() * 22;
+    const r = e.isBoss ? 95 : 60;
+    this.addHazard({
+      kind: 'acid',
+      fromPlayer: false,
+      x: e.x + Math.cos(angle) * (e.radius + 30),
+      y: e.y + Math.sin(angle) * (e.radius + 30),
+      radius: r * 0.4,
+      maxRadius: r,
+      damagePerTick: 0,
+      slowFactor: 0.5,
+      life: e.isBoss ? 7 : 5,
+      color: '#ff9ce6',
+      ring: false,
+      oneShot: false,
+      driftX: Math.cos(angle) * drift,
+      driftY: Math.sin(angle) * drift,
+    });
+  }
+
+  /** Telegraphed thin laser: a chain of dots that arm after a short warning. */
+  private spawnLaserLine(e: SimEnemy, angle: number, length: number): void {
+    const spacing = 18;
+    const count = Math.max(4, Math.floor(length / spacing));
+    if (this.hazards.length + count > 175) return;
+    const warn = e.enraged ? 0.45 : 0.6;
+    const cx = Math.cos(angle);
+    const cy = Math.sin(angle);
+    for (let i = 1; i <= count; i++) {
+      const x = e.x + cx * (e.radius + i * spacing);
+      const y = e.y + cy * (e.radius + i * spacing);
+      if (x < -20 || y < -20 || x > WORLD_WIDTH + 20 || y > WORLD_HEIGHT + 20) break;
+      this.addHazard({
+        kind: 'laser',
+        fromPlayer: false,
+        x,
+        y,
+        radius: 2,
+        maxRadius: 2,
+        damagePerTick: e.damage * 0.9,
+        slowFactor: 1,
+        life: warn + 0.3,
+        color: '#3df4ff',
+        ring: false,
+        oneShot: true,
+        armTimer: warn,
+        armedRadius: 9,
+      });
+    }
+  }
+
+  private summonDungeonAdds(e: SimEnemy, count: number): void {
+    const cap = this.enemyCap();
+    let room = cap - this.aliveEnemyCount();
+    if (room <= 0) return;
+    const minis = this.enemyPool.filter((d) => d.spriteShape === 'skull' || d.spriteShape === 'slime');
+    const tier1 = this.enemyPool.filter((d) => d.tier === 1);
+    const pool = minis.length ? minis : tier1.length ? tier1 : this.enemyPool;
+    if (pool.length === 0) return;
+    let spawned = 0;
+    for (let i = 0; i < count && room > 0; i++, room--) {
+      const def = pool[Math.floor(this.rng() * pool.length)];
+      const a = (i / count) * Math.PI * 2 + this.rng();
+      const x = clamp(e.x + Math.cos(a) * (e.radius + 26), 20, WORLD_WIDTH - 20);
+      const y = clamp(e.y + Math.sin(a) * (e.radius + 26), 20, WORLD_HEIGHT - 20);
+      // No mods on adds so summons never chain-summon.
+      const add = this.createEnemy({ ...def, isBoss: false }, x, y, [], 0.6);
+      add.radius *= 0.75;
+      add.damage *= 0.7;
+      add.xpValue = Math.max(1, Math.floor(add.xpValue / 2));
+      add.name = `Summoned ${def.name}`;
+      add.tint = '#7a6aa8';
+      this.registerEnemy(add);
+      this.spawnBurst(x, y, '#7a6aa8', 8);
+      spawned++;
+    }
+    if (spawned > 0) this.spawnText(e.x, e.y - e.radius - 14, 'RISE!', '#b9a8ff', 0.7);
+  }
+
+  private flamencoBurst(e: SimEnemy, phaseOffset: number): void {
+    const n = e.isBoss ? (e.enraged ? 18 : 14) : 8;
+    const off = phaseOffset + (e.actionCount % 2) * (Math.PI / n);
+    for (let i = 0; i < n; i++) {
+      const a = off + (i / n) * Math.PI * 2;
+      // Petal pairs: a fast fire bullet and a slower, slightly curved petal.
+      this.fireEnemyProjectile(e, a, 200, 0.55, '#ff4f6d', 5);
+      if (e.isBoss) this.fireEnemyProjectile(e, a + 0.08, 140, 0.45, '#ffb347', 4);
+    }
+  }
+
+  private riddimRing(e: SimEnemy): void {
+    this.addHazard({
+      kind: 'wobble',
+      fromPlayer: false,
+      x: e.x,
+      y: e.y,
+      radius: e.radius,
+      maxRadius: e.radius + (e.isBoss ? 230 : 120),
+      damagePerTick: e.damage * 0.6,
+      slowFactor: 1,
+      life: 0.5,
+      color: '#3dff9b',
+      ring: true,
+      oneShot: true,
+    });
+  }
+
+  private fireDragShot(e: SimEnemy, angle: number): void {
+    if (this.projectiles.length > MAX_ENEMY_PROJECTILES) return;
+    const life = 5.5;
+    this.projectiles.push({
+      uid: this.nextUid++,
+      fromPlayer: false,
+      x: e.x + Math.cos(angle) * e.radius,
+      y: e.y + Math.sin(angle) * e.radius,
+      vx: Math.cos(angle) * 150,
+      vy: Math.sin(angle) * 150,
+      radius: e.isBoss ? 13 : 10,
+      damage: e.damage * 0.9,
+      life,
+      maxLife: life,
+      color: '#8a4dff',
+      pierce: 0,
+      dead: false,
+      drag: 0.9,
+      minSpeed: 18,
+      slowOnHit: 1.6,
+    });
+  }
+
+  private taikoQuake(e: SimEnemy): void {
+    const big = e.isBoss ? 520 : 260;
+    this.addHazard({
+      kind: 'nova',
+      fromPlayer: false,
+      x: e.x,
+      y: e.y,
+      radius: e.radius,
+      maxRadius: e.radius + big,
+      damagePerTick: e.damage * 1.2,
+      slowFactor: 1,
+      life: e.isBoss ? 1.3 : 0.9,
+      color: '#ffcf5a',
+      ring: true,
+      oneShot: true,
+      knockback: 420,
+    });
+    // Inner rumble ring trailing the main wave.
+    this.addHazard({
+      kind: 'wobble',
+      fromPlayer: false,
+      x: e.x,
+      y: e.y,
+      radius: e.radius,
+      maxRadius: e.radius + big * 0.55,
+      damagePerTick: e.damage * 0.5,
+      slowFactor: 1,
+      life: e.isBoss ? 1.6 : 1.1,
+      color: '#c46a2a',
+      ring: true,
+      oneShot: true,
+    });
+    this.addTrauma(e.isBoss ? 0.7 : 0.35);
+    this.flash = { color: '#ffcf5a', alpha: Math.max(this.flash.alpha, e.isBoss ? 0.25 : 0.1) };
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      this.spawnParticle(e.x, e.y, Math.cos(a) * 220, Math.sin(a) * 220, '#a0703a', 4, 0.5);
+    }
+  }
+
+  /** glitch_blink: after enough hits, blink to the player's flank or back. */
+  private glitchBlink(e: SimEnemy): void {
+    const p = this.player;
+    const sides = [Math.PI / 2, -Math.PI / 2, Math.PI];
+    const a = p.aimAngle + sides[Math.floor(this.rng() * sides.length)];
+    const r = 90 + this.rng() * 40;
+    this.spawnBurst(e.x, e.y, '#00ffd0', 10);
+    e.x = clamp(p.x + Math.cos(a) * r, e.radius, WORLD_WIDTH - e.radius);
+    e.y = clamp(p.y + Math.sin(a) * r, e.radius, WORLD_HEIGHT - e.radius);
+    e.vx = 0;
+    e.vy = 0;
+    e.stateTimer = 0;
+    this.spawnBurst(e.x, e.y, '#ff00aa', 10);
+    this.spawnText(e.x, e.y - e.radius - 10, 'BLINK', '#00ffd0', 0.5);
   }
 
   private bossAction(e: SimEnemy, toPlayer: number): void {
@@ -1935,6 +2301,9 @@ export class GameEngine {
       e.pulseTimer = Math.max(0, e.pulseTimer - dt);
       e.dodgeCooldown = Math.max(0, e.dodgeCooldown - dt);
       e.contactCooldown = Math.max(0, e.contactCooldown - dt);
+      e.armorTimer = Math.max(0, e.armorTimer - dt);
+      e.blinkCooldown = Math.max(0, e.blinkCooldown - dt);
+      e.summonCooldown = Math.max(0, e.summonCooldown - dt);
       e.phase += dt * 4;
 
       // Boss phase 2.
@@ -1957,6 +2326,66 @@ export class GameEngine {
           e.strumQueue--;
           const a = Math.atan2(p.y - e.y, p.x - e.x) + (this.rng() - 0.5) * 0.15;
           this.fireEnemyProjectile(e, a, 300, 0.45, '#ffcf6b', 4);
+        }
+      }
+
+      // riddim_pulse: second ring of the double pulse, a 16th after the first.
+      if (e.pulseEchoTimer > 0) {
+        e.pulseEchoTimer -= dt;
+        if (e.pulseEchoTimer <= 0) this.riddimRing(e);
+      }
+      // flamenco_burst: offset follow-up burst (rasgueado flourish).
+      if (e.burstEchoTimer > 0) {
+        e.burstEchoTimer -= dt;
+        if (e.burstEchoTimer <= 0 && (e.isBoss || e.enraged || e.actionCount % 2 === 0)) {
+          this.flamencoBurst(e, Math.PI / 16);
+        }
+      }
+
+      // breakcore_glitch: erratic micro-teleports and twitch dashes.
+      if (e.behaviors.has('breakcore_glitch')) {
+        e.glitchTimer -= dt;
+        if (e.glitchTimer <= 0) {
+          e.glitchTimer = (e.isBoss ? 0.18 : 0.25) + this.rng() * 0.45;
+          if (this.rng() < 0.6) {
+            const ga = this.rng() * Math.PI * 2;
+            const gr = 14 + this.rng() * 26;
+            this.spawnParticle(e.x, e.y, 0, 0, '#ff2bd6', 3, 0.2);
+            e.x = clamp(e.x + Math.cos(ga) * gr, e.radius, WORLD_WIDTH - e.radius);
+            e.y = clamp(e.y + Math.sin(ga) * gr, e.radius, WORLD_HEIGHT - e.radius);
+            this.spawnParticle(e.x, e.y, 0, 0, '#2bf6ff', 3, 0.2);
+          } else if (e.stateTimer <= 0 && e.arcTimer <= 0) {
+            const ta = Math.atan2(p.y - e.y, p.x - e.x) + (this.rng() - 0.5) * 2.4;
+            this.startDash(e, ta, 2.8, 0.08);
+          }
+        }
+      }
+
+      // euro_drift: high-speed sweeping arc charge leaving flames.
+      if (e.arcTimer > 0) {
+        e.arcTimer -= dt;
+        e.arcAngle += e.arcTurn * dt;
+        const v = e.baseSpeed * (e.isBoss ? 3 : 3.4);
+        e.vx = Math.cos(e.arcAngle) * v;
+        e.vy = Math.sin(e.arcAngle) * v;
+        e.stateTimer = Math.max(e.stateTimer, 0.02);
+        e.trailTimer -= dt;
+        if (e.trailTimer <= 0) {
+          e.trailTimer = 0.06;
+          this.addHazard({
+            kind: 'flame',
+            fromPlayer: false,
+            x: e.x,
+            y: e.y,
+            radius: 12,
+            maxRadius: 15,
+            damagePerTick: e.damage * 0.4,
+            slowFactor: 1,
+            life: 1.4,
+            color: '#ff7a1a',
+            ring: false,
+            oneShot: false,
+          });
         }
       }
 
@@ -2092,7 +2521,8 @@ export class GameEngine {
       // Contact damage.
       if (d < e.radius + p.radius && e.contactCooldown <= 0) {
         e.contactCooldown = 0.5;
-        this.hurtPlayer(e.damage, e.x, e.y);
+        const charging = e.armorTimer > 0 && e.behaviors.has('power_charge');
+        this.hurtPlayer(e.damage * (charging ? 1.5 : 1), e.x, e.y, charging ? 560 : undefined);
       }
     }
 
@@ -2119,9 +2549,15 @@ export class GameEngine {
         if (this.rng() < 0.3) this.spawnText(e.x, e.y - e.radius - 8, 'ARMOR', '#c0c0c0', 0.4);
       }
     }
+    // power_charge: armoured while bull-rushing (PERFECT hits pierce half of it).
+    const charging = e.armorTimer > 0 && e.behaviors.has('power_charge');
+    if (charging) {
+      dmg *= judgment === 'PERFECT' ? 0.65 : 0.3;
+      if (this.rng() < 0.3) this.spawnText(e.x, e.y - e.radius - 8, 'ARMORED', '#ffb13d', 0.4);
+    }
     e.hp -= dmg;
     e.hitFlashTimer = 0.12;
-    const kbScale = e.isBoss ? 0.15 : e.archetype === 'tank' ? 0.4 : 1;
+    const kbScale = charging ? 0 : e.isBoss ? 0.15 : e.archetype === 'tank' ? 0.4 : 1;
     e.vx += kx * kbScale;
     e.vy += ky * kbScale;
     const crit = judgment === 'PERFECT';
@@ -2154,6 +2590,17 @@ export class GameEngine {
       this.registerEnemy(clone);
       this.spawnBurst(clone.x, clone.y, '#ffffff', 10);
       this.spawnText(e.x, e.y - e.radius - 18, 'BREAK CLONE!', '#ffffff', 0.8);
+    }
+
+    // glitch_blink: after enough hits, blink to a flank (with cooldown). Only direct/projectile
+    // hits count — damage-over-time ticks (zero knockback, no judgment) don't.
+    if (e.behaviors.has('glitch_blink') && e.hp > 0 && (judgment !== null || kx !== 0 || ky !== 0)) {
+      e.blinkHits++;
+      if (e.blinkHits >= (e.isBoss ? 3 : 2) && e.blinkCooldown <= 0) {
+        e.blinkHits = 0;
+        e.blinkCooldown = e.isBoss ? (e.enraged ? 2.5 : 3.5) : 2.5;
+        this.glitchBlink(e);
+      }
     }
 
     if (e.hp <= 0) this.killEnemy(e, true);
@@ -2247,6 +2694,15 @@ export class GameEngine {
         pr.x = nx;
         pr.y = ny;
       } else {
+        if (pr.drag) {
+          const sp = Math.hypot(pr.vx, pr.vy);
+          const min = pr.minSpeed ?? 0;
+          if (sp > min && sp > 0) {
+            const next = Math.max(min, sp * Math.exp(-pr.drag * dt));
+            pr.vx *= next / sp;
+            pr.vy *= next / sp;
+          }
+        }
         pr.x += pr.vx * dt;
         pr.y += pr.vy * dt;
         pr.life -= dt;
@@ -2272,7 +2728,11 @@ export class GameEngine {
         }
       } else if (dist2(pr.x, pr.y, p.x, p.y) <= (pr.radius + p.radius) ** 2) {
         if (p.invulnTimer <= 0 && this.dashTimer <= 0) {
-          this.hurtPlayer(pr.damage, pr.x, pr.y);
+          const hit = this.hurtPlayer(pr.damage, pr.x, pr.y);
+          if (hit && pr.slowOnHit) {
+            this.playerSlowTimer = Math.max(this.playerSlowTimer, pr.slowOnHit);
+            this.spawnText(p.x, p.y - 40, 'DRAGGED', '#8a4dff', 0.6);
+          }
           if (pr.orbitOwner === undefined) this.expireProjectile(pr);
         }
       }
@@ -2342,6 +2802,19 @@ export class GameEngine {
         h.dead = true;
         continue;
       }
+      if (h.driftX || h.driftY) {
+        h.x = clamp(h.x + (h.driftX ?? 0) * dt, 0, WORLD_WIDTH);
+        h.y = clamp(h.y + (h.driftY ?? 0) * dt, 0, WORLD_HEIGHT);
+      }
+      // Telegraphed hazards stay thin and harmless until armed.
+      if (h.armTimer !== undefined && h.armTimer > 0) {
+        h.armTimer -= dt;
+        if (h.armTimer > 0) continue;
+        if (h.armedRadius !== undefined) {
+          h.radius = h.armedRadius;
+          h.maxRadius = h.armedRadius;
+        }
+      }
       const t = 1 - h.life / h.maxLife;
       // Ring & nova hazards expand over their life; zones grow quickly then hold.
       if (h.ring || h.kind === 'nova') h.radius = h.maxRadius * Math.min(1, 0.1 + t * 1.05);
@@ -2365,7 +2838,7 @@ export class GameEngine {
         if (h.oneShot) {
           if (!h.hitPlayer && p.invulnTimer <= 0 && this.dashTimer <= 0) {
             h.hitPlayer = true;
-            this.hurtPlayer(h.damagePerTick, h.x, h.y);
+            this.hurtPlayer(h.damagePerTick, h.x, h.y, h.knockback);
           }
         } else if (h.damagePerTick > tickDamage) {
           tickDamage = h.damagePerTick;
