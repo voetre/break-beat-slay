@@ -32,6 +32,8 @@ import type {
   RunCarryOver,
   RunSummary,
   SongPhase,
+  SongTimelineMarker,
+  SongTimelineView,
   SongTrack,
   SubgenreId,
   SubgenreModifier,
@@ -2130,7 +2132,7 @@ export class GameEngine {
       const s = 120 + this.rng() * 200;
       this.spawnParticle(p.x + Math.cos(a) * range * 0.6, p.y + Math.sin(a) * range * 0.6, Math.cos(a) * s, Math.sin(a) * s, color, 3, 0.3);
     }
-    if (hitAny && judgment === 'PERFECT') this.addTrauma(0.15);
+    if (hitAny && judgment === 'PERFECT') this.addTrauma(0.04);
     this.audio?.playSlash?.(judgment);
     this.emit({ type: 'judgment', judgment, combo: this.combo, errorMs });
   }
@@ -2159,7 +2161,7 @@ export class GameEngine {
         ring: true,
         oneShot: true,
       });
-      if (judgment === 'PERFECT') this.addTrauma(0.2);
+      if (judgment === 'PERFECT') this.addTrauma(0.05);
     } else if (style === 'laser') {
       // Laser Keytar: a long piercing beam down the aim line.
       const speed = 900;
@@ -2201,7 +2203,7 @@ export class GameEngine {
         oneShot: true,
       });
       this.spawnBurst(bx, by, color, big ? 18 : 8);
-      if (big) this.addTrauma(0.25);
+      if (big) this.addTrauma(0.12);
     }
   }
 
@@ -2229,7 +2231,7 @@ export class GameEngine {
     const a = Math.atan2(p.y - sourceY, p.x - sourceX);
     p.vx += Math.cos(a) * knockback;
     p.vy += Math.sin(a) * knockback;
-    this.addTrauma(0.4);
+    this.addTrauma(0.2);
     this.flash = { color: '#ff0030', alpha: 0.35 };
     this.spawnText(p.x, p.y - 26, `-${dmg}`, '#ff4060', 0.8);
     this.audio?.playPlayerHurt?.();
@@ -2484,7 +2486,7 @@ export class GameEngine {
     });
     this.recomputeSynergyBonuses();
     this.flash = { color: fresh[0].color, alpha: 0.6 };
-    this.addTrauma(0.4);
+    this.addTrauma(0.2);
   }
 
   private recomputeSynergyBonuses(): void {
@@ -2702,7 +2704,7 @@ export class GameEngine {
         ring: false,
         oneShot: true,
       });
-      this.addTrauma(e.isBoss ? 0.5 : 0.25);
+      this.addTrauma(e.isBoss ? 0.5 : 0.12);
     }
     if (b.has('pixel_scatter') && e.isBoss) {
       for (let i = 0; i < 6; i++) this.fireEnemyProjectile(e, this.rng() * Math.PI * 2, 160, 0.5, '#7dff9a', 5);
@@ -3885,7 +3887,7 @@ export class GameEngine {
       this.spawnParticle(c.x, c.y - 4, Math.cos(a) * sp, Math.sin(a) * sp - 60, color, shard ? 3 : 2, 0.5 + this.arenaRng() * 0.4);
     }
     this.spawnText(c.x, c.y - 22, perfect ? 'PERFECT SMASH! x2' : 'SMASH!', perfect ? JUDGMENT_COLOR.PERFECT : '#ffffff', 0.9);
-    this.addTrauma(perfect ? 0.15 : 0.06);
+    this.addTrauma(perfect ? 0.04 : 0.02);
     this.emit({ type: 'crate_shattered', uid: c.uid, perfect, drop });
   }
 
@@ -4118,7 +4120,7 @@ export class GameEngine {
   }
 
   private addTrauma(v: number): void {
-    this.trauma = Math.min(1, this.trauma + v);
+    this.trauma = Math.min(0.85, this.trauma + v);
   }
 
   private updateEffects(dt: number): void {
@@ -4137,7 +4139,7 @@ export class GameEngine {
     }
     if (this.texts.some((t) => t.life <= 0)) this.texts = this.texts.filter((t) => t.life > 0);
     this.beatPulse = Math.max(0, this.beatPulse - dt * 4);
-    this.trauma = Math.max(0, this.trauma - dt * 1.6);
+    this.trauma = Math.max(0, this.trauma - dt * 2.8);
     this.flash.alpha = Math.max(0, this.flash.alpha - dt * 2.5);
   }
 
@@ -4149,7 +4151,7 @@ export class GameEngine {
     this.camera.x += (tx - this.camera.x) * k;
     this.camera.y += (ty - this.camera.y) * k;
     if (this.settings.screenShake && this.trauma > 0) {
-      const s = this.trauma * this.trauma * 12;
+      const s = this.trauma * this.trauma * 4.5;
       this.camera.shakeX = Math.sin(this.time * 71.3) * Math.cos(this.time * 23.1) * s;
       this.camera.shakeY = Math.cos(this.time * 63.7) * Math.sin(this.time * 31.9) * s;
     } else {
@@ -4220,6 +4222,24 @@ export class GameEngine {
 
   getSnapshot(): GameStateSnapshot {
     const boss = this.activeBoss && !this.activeBoss.dead ? this.activeBoss : null;
+    const markers: SongTimelineMarker[] = [
+      { timeSec: this.phaseTimes.chorus, kind: 'spike', label: 'CHORUS SPIKE' },
+      { timeSec: this.phaseTimes.miniboss, kind: 'miniboss', label: 'MINI-BOSS' },
+    ];
+    if (this.durationSec > 240) {
+      for (let t = this.phaseTimes.miniboss + 80; t < this.phaseTimes.finalBoss - 30; t += 85) {
+        markers.push({ timeSec: t, kind: 'miniboss', label: 'BRIDGE BOSS' });
+      }
+    }
+    markers.push({ timeSec: this.phaseTimes.finalBoss, kind: 'final_boss', label: 'FINAL BOSS' });
+    const songTimeline: SongTimelineView = {
+      durationSec: this.durationSec,
+      verseSec: this.phaseTimes.verse,
+      chorusSec: this.phaseTimes.chorus,
+      minibossSec: this.phaseTimes.miniboss,
+      finalBossSec: this.phaseTimes.finalBoss,
+      markers,
+    };
     return {
       status: this.status,
       track: this.durationSec === this.track.durationSec ? this.track : { ...this.track, durationSec: this.durationSec },
@@ -4254,6 +4274,7 @@ export class GameEngine {
       mutators: [...this.mutatorIds],
       creditsEarned: this.getCreditsEarned(),
       arena: this.getArenaObjects(),
+      songTimeline,
     };
   }
 

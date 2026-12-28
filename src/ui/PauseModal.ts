@@ -1,4 +1,4 @@
-import type { GameSettings, SongTrack } from '../types/game';
+import type { BeatTrackerStyle, GameSettings, SongTrack } from '../types/game';
 import { button, h, kbd } from './dom';
 
 export interface PauseHandlers {
@@ -28,6 +28,12 @@ const VOLUMES: { key: VolKey; label: string }[] = [
   { key: 'sfxVolume', label: 'SFX Volume' },
 ];
 
+const BEAT_TRACKER_OPTIONS: { value: BeatTrackerStyle; label: string }[] = [
+  { value: 'foot_rail', label: 'Foot-Rail (Default)' },
+  { value: 'approach_ring', label: 'Approach Ring' },
+  { value: 'overhead_arc', label: 'Overhead Arc' },
+];
+
 /** Builds the settings form; shared by the in-run pause menu and the title "Settings" screen. */
 export function settingsForm(settings: GameSettings, onChange: (patch: Partial<GameSettings>) => void): HTMLElement {
   const list = h('div', { class: 'settings-list' });
@@ -52,6 +58,29 @@ export function settingsForm(settings: GameSettings, onChange: (patch: Partial<G
       ),
     );
   }
+  const trackerSelect = h(
+    'select',
+    {
+      class: 'ps1-select',
+      attrs: { 'aria-label': 'Beat Tracker style' },
+      on: {
+        change: () => {
+          onChange({ beatTrackerStyle: trackerSelect.value as BeatTrackerStyle });
+        },
+      },
+    },
+    BEAT_TRACKER_OPTIONS.map((opt) =>
+      h('option', { attrs: { value: opt.value, selected: (settings.beatTrackerStyle ?? 'foot_rail') === opt.value } }, opt.label),
+    ),
+  );
+  list.appendChild(
+    h(
+      'div',
+      { class: 'ps1-field' },
+      h('span', { class: 'ps1-label' }, 'Beat Tracker'),
+      trackerSelect,
+    ),
+  );
   for (const v of VOLUMES) {
     const out = h('span', { class: 'val' }, `${Math.round(settings[v.key] * 100)}%`);
     const range = h('input', {

@@ -2,6 +2,7 @@ import { CHARACTERS } from '../data/characters';
 import {
   ArenaCrate,
   BeatShrine,
+  BeatTrackerStyle,
   BossChest,
   EnemyEntity,
   FloatingText,
@@ -1274,7 +1275,8 @@ export class Renderer {
     genre: GenreDefinition,
     subgenres: SubgenreModifier[],
     crtScanlines: boolean,
-    spectrum?: Uint8Array | null
+    spectrum?: Uint8Array | null,
+    beatTrackerStyle: BeatTrackerStyle = 'foot_rail'
   ): void {
     ctx.save();
     ctx.imageSmoothingEnabled = false;
@@ -1294,8 +1296,8 @@ export class Renderer {
     ctx.fillStyle = palette.bg;
     ctx.fillRect(0, 0, INTERNAL_WIDTH, INTERNAL_HEIGHT);
 
-    // Screen shake (integer snapped)
-    const shakeMag = Math.max(0, world.shake);
+    // Screen shake (integer snapped, capped at 4.5px on 480x270 canvas)
+    const shakeMag = Math.min(4.5, Math.max(0, world.shake));
     const shakeX = shakeMag > 0.1 ? Math.round((Math.random() - 0.5) * 2 * shakeMag) : 0;
     const shakeY = shakeMag > 0.1 ? Math.round((Math.random() - 0.5) * 2 * shakeMag) : 0;
     const camX = Math.round(world.cameraX - INTERNAL_WIDTH / 2) + shakeX;
@@ -1429,6 +1431,11 @@ export class Renderer {
     // 10c. Parry Impact Flash (world-space crisp hit-stop burst + double golden ring + 10 radial sparks)
     this.drawParryFlashes(ctx);
 
+    // 10d. On-character mini beat tracker (world-space, active gameplay only)
+    if (state.status === 'PLAYING') {
+      this.drawPlayerBeatTracker(ctx, state, palette, beatPulse, beatTrackerStyle);
+    }
+
     // 11. Floating text
     for (const ft of world.floatingTexts) {
       const alpha = Math.max(0, Math.min(1, ft.life / Math.max(0.01, ft.maxLife)));
@@ -1449,11 +1456,6 @@ export class Renderer {
 
     // 11c. Perimeter beat spectrum equalizer (live Web Audio FFT when available)
     this.drawPerimeterEqualizer(ctx, state, palette, beatPulse, spectrum);
-
-    // 11d. Sleek PS1 Bottom Beat-Highway (active gameplay only)
-    if (state.status === 'PLAYING') {
-      this.drawBeatHighway(ctx, state, palette, beatPulse);
-    }
 
     // 12. Chromatic edge flash & Katana ZERO radial speed lines on big hits / Groove 100
     if (this.speedLineTimer > 0) {
@@ -1908,78 +1910,188 @@ export class Renderer {
     ctx.restore();
   }
 
-  private drawBeatHighway(
+  private drawPlayerBeatTracker(
     ctx: CanvasRenderingContext2D,
     state: GameStateSnapshot,
     palette: GenreDefinition['palette'],
-    beatPulse: number
+    beatPulse: number,
+    style: BeatTrackerStyle
   ): void {
-    const cx = 240;
-    const cy = 256;
-    const halfW = 70;
-    const railW = halfW * 2;
-    const leftX = cx - halfW;
-    const rightX = cx + halfW;
+    const px = Math.round(state.player.x);
+    const py = Math.round(state.player.y);
+    const p = Math.max(0, Math.min(1, state.beatProgress));
+    const recentAge = state.elapsedSec - state.lastJudgmentTime;
+    const recentPerfect = state.lastJudgment === 'PERFECT' && recentAge < 0.24;
+    const recentGood = state.lastJudgment === 'GOOD' && recentAge < 0.24;
+
+    let accentColor = palette.accent;
+    if (recentPerfect) {
+      accentColor = '#fde047';
+    } else if (recentGood) {
+      accentColor = '#5cf2ff';
+    } else if (state.feverActive) {
+      const alt = ((state.beatIndex + (p >= 0.5 ? 1 : 0)) & 1) === 0;
+      accentColor = alt ? '#fde047' : '#f472b6';
+    }
 
     ctx.save();
 
-    // Subtle translucent dark backing rail
-    ctx.globalAlpha = 0.58;
-    ctx.fillStyle = '#09070f';
-    ctx.fillRect(leftX, cy - 3, railW, 7);
+    if (style === 'approach_ring') {
+      // Concept B: crisp 1px pixel circle shrinking from r=28 down to r=14 on the beat
+      const lockR = 14;
+      const outerR = Math.round(28 - p * 14);
+      const onBeatFlash = recentPerfect || recentGood || beatPulse > 0.55;
 
-    // Thin center horizontal guide line
-    ctx.globalAlpha = 0.45;
-    ctx.fillStyle = palette.highlight;
-    ctx.fillRect(leftX + 1, cy, railW - 2, 1);
+      // Subtle inner lock ring at r=14
+      ctx.globalAlpha = onBeatFlash ? 0.92 : 0.38 + beatPulse * 0.32;
+      this.strokePixelCircle(ctx, px, py, lockR, onBeatFlash ? accentColor : palette.accent);
 
-    // Crisp pixel end caps
-    ctx.globalAlpha = 0.85;
-    ctx.fillStyle = palette.accent;
-    ctx.fillRect(leftX, cy - 4, 2, 9);
-    ctx.fillRect(rightX - 2, cy - 4, 2, 9);
+      // Tiny cardinal lock ticks on inner ring
+      ctx.fillStyle = accentColor;
+      ctx.globalAlpha = onBeatFlash ? 1 : 0.55;
+      ctx.fillRect(px, py - lockR - 1, 1, 3);
+      ctx.fillRect(px, py + lockR - 1, 1, 3);
+      ctx.fillRect(px - lockR - 1, py, 3, 1);
+      ctx.fillRect(px + lockR - 1, py, 3, 1);
 
-    // Thin center tick
-    ctx.globalAlpha = 0.7;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(cx, cy - 6, 1, 13);
+      // Outer shrinking approach ring
+      const nearLock = p > 0.82;
+      const outerColor = nearLock ? '#fde047' : state.feverActive ? '#f472b6' : palette.highlight;
+      ctx.globalAlpha = Math.max(0.25, Math.min(1, 0.3 + p * 0.7));
+      this.strokePixelCircle(ctx, px, py, outerR, outerColor);
+    } else if (style === 'overhead_arc') {
+      // Concept C: compact curved half-moon pixel arc above the player
+      const arcCy = py - 18;
+      const r = 14;
 
-    // 3 pairs of converging diamonds over 3-beat runway
-    const p = Math.max(0, Math.min(1, state.beatProgress));
-    for (let i = 0; i < 3; i++) {
-      const distFrac = (i + (1 - p)) / 3;
-      const offset = Math.round(distFrac * halfW);
-      const fadeIn = distFrac > 0.78 ? Math.max(0, (1 - distFrac) / 0.22) : 1;
-      const nearCenter = distFrac < 0.14;
-      const diamondR = nearCenter ? 4 : 3;
-      const color = nearCenter ? '#fde047' : state.feverActive ? '#f472b6' : palette.highlight;
+      // Dim upper half-moon backing arc (dark border feel + colored guide)
+      ctx.globalAlpha = 0.42;
+      ctx.fillStyle = '#09070f';
+      for (let i = 0; i <= 28; i++) {
+        const a = -Math.PI + (i / 28) * Math.PI;
+        const ax = Math.round(px + Math.cos(a) * r);
+        const ay = Math.round(arcCy + Math.sin(a) * r);
+        ctx.fillRect(ax - 1, ay - 1, 3, 3);
+      }
+      ctx.globalAlpha = 0.55;
+      ctx.fillStyle = palette.highlight;
+      for (let i = 0; i <= 28; i++) {
+        const a = -Math.PI + (i / 28) * Math.PI;
+        const ax = Math.round(px + Math.cos(a) * r);
+        const ay = Math.round(arcCy + Math.sin(a) * r);
+        ctx.fillRect(ax, ay, 1, 1);
+      }
 
-      ctx.globalAlpha = Math.max(0, Math.min(1, fadeIn * (nearCenter ? 1 : 0.78)));
-      // Left converging diamond
-      this.fillPixelDiamond(ctx, cx - offset, cy, diamondR, color);
-      // Right converging diamond
-      this.fillPixelDiamond(ctx, cx + offset, cy, diamondR, color);
+      // End ticks on the arc
+      ctx.globalAlpha = 0.85;
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(px - r, arcCy - 1, 1, 3);
+      ctx.fillRect(px + r, arcCy - 1, 1, 3);
+
+      // Top-center notch target
+      const notchY = arcCy - r;
+      ctx.globalAlpha = 0.95;
+      ctx.fillStyle = '#09070f';
+      ctx.fillRect(px - 2, notchY - 2, 5, 5);
+      ctx.fillStyle = accentColor;
+      ctx.fillRect(px - 1, notchY - 1, 3, 3);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(px, notchY, 1, 1);
+
+      // Sweeping metronome pip snapping to top-center notch on each beat
+      const side = (state.beatIndex & 1) === 0 ? -1 : 1;
+      const angle = -Math.PI / 2 + side * (1 - p) * (Math.PI * 0.5);
+      const pipX = Math.round(px + Math.cos(angle) * r);
+      const pipY = Math.round(arcCy + Math.sin(angle) * r);
+      const nearNotch = p > 0.82;
+      const pipColor = nearNotch ? '#fde047' : state.feverActive ? '#f472b6' : accentColor;
+
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#09070f';
+      ctx.fillRect(pipX - 2, pipY - 2, 4, 4);
+      ctx.fillStyle = pipColor;
+      ctx.fillRect(pipX - 1, pipY - 1, 2, 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(pipX, pipY, 1, 1);
+    } else {
+      // Concept A (default): compact 36px translucent dark foot rail at (px, py + 15)
+      const cy = py + 15;
+      const halfW = 18;
+      const leftX = px - halfW;
+      const railW = halfW * 2;
+
+      // Translucent dark backing rail
+      ctx.globalAlpha = 0.62;
+      ctx.fillStyle = '#09070f';
+      ctx.fillRect(leftX, cy - 2, railW, 5);
+
+      // Thin horizontal guide line
+      ctx.globalAlpha = 0.45;
+      ctx.fillStyle = palette.highlight;
+      ctx.fillRect(leftX + 1, cy, railW - 2, 1);
+
+      // Crisp end-ticks
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(leftX, cy - 3, 1, 7);
+      ctx.fillRect(leftX + railW - 1, cy - 3, 1, 7);
+
+      // 2 symmetric pairs of 2px pixel pips gliding inward from ±18px to 0
+      for (let i = 0; i < 2; i++) {
+        const distFrac = (i + (1 - p)) / 2;
+        const offset = Math.round(distFrac * halfW);
+        const fadeIn = distFrac > 0.82 ? Math.max(0, (1 - distFrac) / 0.18) : 1;
+        const nearCenter = distFrac < 0.18;
+        const pipColor = nearCenter ? '#fde047' : state.feverActive ? '#f472b6' : palette.highlight;
+
+        ctx.globalAlpha = Math.max(0, Math.min(1, fadeIn * (nearCenter ? 1 : 0.88)));
+        ctx.fillStyle = pipColor;
+        ctx.fillRect(px - offset - 1, cy - 1, 2, 2);
+        ctx.fillRect(px + offset - 1, cy - 1, 2, 2);
+      }
+
+      // Glowing center diamond target
+      const diamondR = recentPerfect || beatPulse > 0.55 ? 3 : 2;
+      ctx.globalAlpha = 0.9;
+      this.fillPixelDiamond(ctx, px, cy, diamondR + 1, '#09070f');
+      ctx.globalAlpha = 1;
+      this.fillPixelDiamond(ctx, px, cy, diamondR, accentColor);
+      this.fillPixelDiamond(ctx, px, cy, 1, '#ffffff');
     }
-
-    // Center pulsing diamond target
-    const recentPerfect =
-      state.lastJudgment === 'PERFECT' && state.elapsedSec - state.lastJudgmentTime < 0.24;
-    let centerColor = palette.accent;
-    if (recentPerfect) {
-      centerColor = '#fde047';
-    } else if (state.feverActive) {
-      const alt = ((state.beatIndex + (p >= 0.5 ? 1 : 0)) & 1) === 0;
-      centerColor = alt ? '#fde047' : '#f472b6';
-    }
-    const centerR = Math.round(4 + beatPulse * 2 + (recentPerfect ? 1 : 0));
-
-    ctx.globalAlpha = 0.9;
-    this.fillPixelDiamond(ctx, cx, cy, centerR + 1, '#09070f');
-    ctx.globalAlpha = 1;
-    this.fillPixelDiamond(ctx, cx, cy, centerR, centerColor);
-    this.fillPixelDiamond(ctx, cx, cy, Math.max(1, centerR - 2), '#ffffff');
 
     ctx.restore();
+  }
+
+  private strokePixelCircle(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    r: number,
+    color: string
+  ): void {
+    const ix = Math.round(cx);
+    const iy = Math.round(cy);
+    let x = Math.round(r);
+    let y = 0;
+    let err = 1 - x;
+    ctx.fillStyle = color;
+    while (x >= y) {
+      ctx.fillRect(ix + x, iy + y, 1, 1);
+      ctx.fillRect(ix + y, iy + x, 1, 1);
+      ctx.fillRect(ix - y, iy + x, 1, 1);
+      ctx.fillRect(ix - x, iy + y, 1, 1);
+      ctx.fillRect(ix - x, iy - y, 1, 1);
+      ctx.fillRect(ix - y, iy - x, 1, 1);
+      ctx.fillRect(ix + y, iy - x, 1, 1);
+      ctx.fillRect(ix + x, iy - y, 1, 1);
+      y++;
+      if (err < 0) {
+        err += 2 * y + 1;
+      } else {
+        x--;
+        err += 2 * (y - x) + 1;
+      }
+    }
   }
 
   private fillPixelDiamond(

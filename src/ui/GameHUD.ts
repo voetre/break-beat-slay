@@ -1,6 +1,15 @@
 import { findActiveSynergies, SYNERGIES, type SynergyDefinition } from '../data/synergies';
 import { UPGRADES } from '../data/upgrades';
-import type { BeatJudgment, GameStateSnapshot, SongPhase, SongTrack, UpgradeDefinition, UpgradeRarity } from '../types/game';
+import type {
+  BeatJudgment,
+  GameStateSnapshot,
+  SongPhase,
+  SongTimelineMarker,
+  SongTimelineView,
+  SongTrack,
+  UpgradeDefinition,
+  UpgradeRarity,
+} from '../types/game';
 import { getGenre, getSubgenre } from './adapters';
 import { button, fmtNum, h, kbd } from './dom';
 
@@ -67,6 +76,16 @@ export class GameHUD {
   private readonly drawer: HTMLElement;
   private readonly drawerSummary: HTMLElement;
   private readonly drawerBody: HTMLElement;
+  private readonly timelineEl: HTMLElement;
+  private readonly timelineTime: HTMLElement;
+  private readonly timelinePhase: HTMLElement;
+  private readonly timelineBar: HTMLElement;
+  private readonly timelineFill: HTMLElement;
+  private readonly timelinePlayhead: HTMLElement;
+  private timelineMarkers: Array<{ el: HTMLElement; timeSec: number }> = [];
+  private timelineSignature = '';
+  private lastTimelineText = '';
+  private lastTimelinePhase = '';
 
   private drawerOpen = false;
   private lastStatus: GameStateSnapshot['status'] = 'PLAYING';
@@ -128,6 +147,24 @@ export class GameHUD {
       }
     });
 
+    /* --- song timeline tracker --- */
+    this.timelineTime = h('span', { class: 'timeline-time' }, `0:00 / ${fmtTime(track.durationSec)} · -${fmtTime(track.durationSec)} LEFT`);
+    this.timelinePhase = h('span', { class: 'timeline-phase' }, 'INTRO');
+    this.timelineFill = h('div', { class: 'timeline-fill' });
+    this.timelinePlayhead = h('div', { class: 'timeline-playhead' });
+    this.timelineBar = h(
+      'div',
+      { class: 'timeline-bar', attrs: { role: 'progressbar', 'aria-label': 'Song timeline', 'aria-valuemin': '0', 'aria-valuemax': String(Math.round(track.durationSec || 1)), 'aria-valuenow': '0' } },
+      this.timelineFill,
+      this.timelinePlayhead,
+    );
+    this.timelineEl = h(
+      'div',
+      { class: 'song-timeline', attrs: { 'aria-label': 'Song progress' } },
+      h('div', { class: 'timeline-meta' }, this.timelineTime, this.timelinePhase),
+      this.timelineBar,
+    );
+
     const top = h(
       'div',
       { class: 'hud-top' },
@@ -142,6 +179,7 @@ export class GameHUD {
       this.synergyCell,
       h('div', { class: 'hud-spacer' }),
       button(['❚❚ ', kbd('ESC')], () => handlers.onPause(), 'hud-pause ps1-btn--small', { 'aria-label': 'Pause' }),
+      this.timelineEl,
     );
 
     /* --- build & synergy inspector drawer --- */
@@ -328,7 +366,94 @@ export class GameHUD {
     }
 
     this.renderStyle(s);
+    this.renderTimeline(s);
     this.renderBeat(s.beatIndex, s.beatProgress);
+  }
+
+  /** Sleek PS1 song progress strip with cached phase segments & boss/spike markers. */
+  private renderTimeline(s: GameStateSnapshot): void {
+    const tl: SongTimelineView = s.songTimeline ?? fallbackTimeline(s.track.durationSec);
+    const dur = Math.max(1, tl.durationSec || 1);
+    const elapsed = Math.max(0, s.elapsedSec || 0);
+    const remaining = Math.max(0, dur - elapsed);
+    const progressPct = pct(elapsed, dur);
+
+    const sig = `${Math.round(dur)}|${Math.round(tl.finalBossSec)}|${tl.markers.length}`;
+    if (sig !== this.timelineSignature) {
+      this.rebuildTimelineBar(tl, dur);
+      this.timelineSignature = sig;
+    }
+
+    const timeText = `${fmtTime(elapsed)} / ${fmtTime(dur)} · -${fmtTime(remaining)} LEFT`;
+    if (timeText !== this.lastTimelineText) {
+      this.timelineTime.textContent = timeText;
+      this.timelineBar.setAttribute('aria-valuenow', String(Math.round(Math.min(elapsed, dur))));
+      this.lastTimelineText = timeText;
+    }
+
+    if (s.phase !== this.lastTimelinePhase) {
+      this.timelinePhase.textContent = PHASE_LABEL[s.phase] ?? s.phase;
+      this.timelinePhase.classList.toggle('is-boss', s.phase === 'MINIBOSS' || s.phase === 'FINAL_BOSS');
+      this.timelinePhase.classList.toggle('is-encore', s.phase === 'ENCORE');
+      this.lastTimelinePhase = s.phase;
+    }
+
+    const w = `${progressPct.toFixed(2)}%`;
+    this.timelineFill.style.width = w;
+    this.timelinePlayhead.style.left = w;
+
+    for (const m of this.timelineMarkers) {
+      m.el.classList.toggle('is-passed', elapsed >= m.timeSec);
+    }
+  }
+
+  private rebuildTimelineBar(tl: SongTimelineView, dur: number): void {
+    this.timelineBar.textContent = '';
+    this.timelineMarkers = [];
+    this.timelineBar.setAttribute('aria-valuemax', String(Math.round(dur)));
+
+    const segs: Array<{ cls: string; start: number; end: number; label: string }> = [
+      { cls: 'seg-intro', start: 0, end: tl.verseSec, label: 'INTRO' },
+      { cls: 'seg-verse', start: tl.verseSec, end: tl.chorusSec, label: 'VERSE' },
+      { cls: 'seg-chorus', start: tl.chorusSec, end: tl.minibossSec, label: 'CHORUS' },
+      { cls: 'seg-bridge', start: tl.minibossSec, end: tl.finalBossSec, label: 'BRIDGE' },
+      { cls: 'seg-final', start: tl.finalBossSec, end: dur, label: 'FINAL BOSS' },
+    ];
+
+    for (const seg of segs) {
+      const start = Math.max(0, Math.min(dur, seg.start));
+      const end = Math.max(start, Math.min(dur, seg.end));
+      if (end <= start) continue;
+      this.timelineBar.appendChild(
+        h('div', {
+          class: `timeline-seg ${seg.cls}`,
+          style: {
+            left: `${pct(start, dur).toFixed(2)}%`,
+            width: `${pct(end - start, dur).toFixed(2)}%`,
+          },
+          attrs: { title: `${seg.label} · ${fmtTime(start)}` },
+        }),
+      );
+    }
+
+    this.timelineBar.appendChild(this.timelineFill);
+    this.timelineBar.appendChild(this.timelinePlayhead);
+
+    for (const marker of tl.markers) {
+      const icon = markerIcon(marker.kind);
+      const kindCls = marker.kind === 'final_boss' ? 'is-final' : marker.kind === 'miniboss' ? 'is-miniboss' : 'is-spike';
+      const el = h(
+        'span',
+        {
+          class: `timeline-marker ${kindCls}`,
+          style: { left: `${pct(marker.timeSec, dur).toFixed(2)}%` },
+          attrs: { title: `${marker.label} · ${fmtTime(marker.timeSec)}` },
+        },
+        icon,
+      );
+      this.timelineMarkers.push({ el, timeSec: marker.timeSec });
+      this.timelineBar.appendChild(el);
+    }
   }
 
   /** Style Rank badge (pulses on rank change) + FEVER glow + synergy count + build drawer. */
@@ -607,6 +732,29 @@ function cell(label: string | null, ...children: (HTMLElement | null)[]): HTMLEl
 
 function pct(v: number, max: number): number {
   return max > 0 ? Math.max(0, Math.min(100, (v / max) * 100)) : 0;
+}
+
+function fmtTime(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${r < 10 ? '0' : ''}${r}`;
+}
+
+function markerIcon(kind: SongTimelineMarker['kind']): string {
+  return kind === 'final_boss' ? '👑' : kind === 'miniboss' ? '☠' : '⚡';
+}
+
+function fallbackTimeline(durationSec: number): SongTimelineView {
+  const dur = Math.max(1, durationSec || 180);
+  return {
+    durationSec: dur,
+    verseSec: dur * 0.12,
+    chorusSec: dur * 0.28,
+    minibossSec: dur * 0.5,
+    finalBossSec: dur * 0.8,
+    markers: [],
+  };
 }
 
 function sourceLabel(s: SongTrack['source']): string {

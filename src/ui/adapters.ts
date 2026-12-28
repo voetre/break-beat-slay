@@ -419,7 +419,16 @@ export class GameView {
           }
         : undefined,
     };
-    this.renderer.render(this.bctx, snap, world, this.genre, this.subgenres, settings.crtScanlines, spectrum);
+    this.renderer.render(
+      this.bctx,
+      snap,
+      world,
+      this.genre,
+      this.subgenres,
+      settings.crtScanlines,
+      spectrum,
+      settings.beatTrackerStyle ?? 'foot_rail',
+    );
 
     const ctx = this.canvas.getContext('2d');
     if (ctx) {
