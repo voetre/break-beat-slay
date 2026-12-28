@@ -693,6 +693,8 @@ export class GameEngine {
 
   private miniBossSpawned = false;
   private finalBossSpawned = false;
+  private finalBossDefeated = false;
+  private nextBridgeBossAt = Infinity;
   private activeBoss: SimEnemy | null = null;
   private bossEnragedBySongEnd = false;
   private victoryTimer = -1;
@@ -810,11 +812,20 @@ export class GameEngine {
     this.upgradeById = new Map(this.upgradePool.map((u) => [u.id, u]));
   }
 
-  private resetState(): void {
-    this.rng = mulberry32(this.seed);
-    this.durationSec = this.track.durationSec > 0 ? this.track.durationSec : DEFAULT_DURATION_SEC;
-    // Boss Rush compresses the whole set so bosses arrive sooner.
-    const finalAt = Math.min(PHASE_TIMES.finalBoss, this.durationSec * 0.75) * clamp(this.mut.bossTimerMult, 0.2, 1.5);
+  private recomputePhaseTimes(): void {
+    const mult = clamp(this.mut.bossTimerMult, 0.2, 1.5);
+    if (this.durationSec > 200) {
+      // Long songs keep brisk 20/55/90s opening pacing, then stretch BRIDGE (with extra mini-bosses)
+      // and push FINAL_BOSS to 75% of the song's true length.
+      this.phaseTimes = {
+        verse: PHASE_TIMES.verse * mult,
+        chorus: PHASE_TIMES.chorus * mult,
+        miniboss: PHASE_TIMES.miniboss * mult,
+        finalBoss: Math.max(PHASE_TIMES.finalBoss, this.durationSec * 0.75) * mult,
+      };
+      return;
+    }
+    const finalAt = Math.max(30, Math.min(PHASE_TIMES.finalBoss, this.durationSec * 0.75)) * mult;
     const scale = finalAt / PHASE_TIMES.finalBoss;
     this.phaseTimes = {
       verse: PHASE_TIMES.verse * scale,
@@ -822,6 +833,35 @@ export class GameEngine {
       miniboss: PHASE_TIMES.miniboss * scale,
       finalBoss: finalAt,
     };
+  }
+
+  /** Dynamically updates the active song duration (e.g. once live YouTube/local audio reports its true length). */
+  setDuration(durationSec: number): void {
+    if (!Number.isFinite(durationSec) || durationSec < 20) return;
+    this.durationSec = durationSec;
+    this.recomputePhaseTimes();
+  }
+
+  /** Called when the backing audio stream finishes so an outro run completes right on the final note. */
+  notifySongEnded(): void {
+    if (this.status !== 'PLAYING' || this.encore) return;
+    if (this.finalBossDefeated && this.victoryTimer < 0) {
+      this.victoryTimer = 1.0;
+      for (const o of this.enemies) if (!o.dead) this.killEnemy(o, false);
+      for (const pr of this.projectiles) if (!pr.fromPlayer) pr.dead = true;
+      this.spawnText(this.player.x, this.player.y - 52, 'SONG COMPLETE! VICTORY!', '#ffe14d', 2.2);
+      return;
+    }
+    if (!this.bossEnragedBySongEnd && this.activeBoss && !this.activeBoss.dead) {
+      this.bossEnragedBySongEnd = true;
+      this.enrage(this.activeBoss, 'ENCORE RAGE!');
+    }
+  }
+
+  private resetState(): void {
+    this.rng = mulberry32(this.seed);
+    this.durationSec = this.track.durationSec > 0 ? this.track.durationSec : DEFAULT_DURATION_SEC;
+    this.recomputePhaseTimes();
     this.status = 'MENU';
     this.phase = 'INTRO';
     this.time = 0;
@@ -883,6 +923,8 @@ export class GameEngine {
     this.pendingLevelUps = 0;
     this.miniBossSpawned = false;
     this.finalBossSpawned = false;
+    this.finalBossDefeated = false;
+    this.nextBridgeBossAt = Infinity;
     this.activeBoss = null;
     this.bossEnragedBySongEnd = false;
     this.victoryTimer = -1;
@@ -1587,6 +1629,13 @@ export class GameEngine {
       return;
     }
     if (this.finalBossSpawned) {
+      if (this.finalBossDefeated && this.victoryTimer < 0 && t >= this.durationSec) {
+        this.victoryTimer = 1.5;
+        for (const o of this.enemies) if (!o.dead) this.killEnemy(o, false);
+        for (const pr of this.projectiles) if (!pr.fromPlayer) pr.dead = true;
+        this.spawnText(this.player.x, this.player.y - 52, 'SONG COMPLETE! VICTORY!', '#ffe14d', 2.2);
+        return;
+      }
       if (!this.bossEnragedBySongEnd && t >= this.durationSec && this.activeBoss && !this.activeBoss.dead) {
         this.bossEnragedBySongEnd = true;
         this.enrage(this.activeBoss, 'ENCORE RAGE!');
@@ -1600,9 +1649,16 @@ export class GameEngine {
         const def = this.miniBossDef();
         const hpScale = this.bossPool.length > 1 ? 0.8 : 0.5;
         this.spawnBoss(def, false, hpScale);
+        this.nextBridgeBossAt = this.durationSec > 240 ? pt.miniboss + 80 : Infinity;
         return;
       }
       const miniAlive = this.enemies.some((e) => e.isBoss && !e.isFinalBoss && !e.dead);
+      if (!miniAlive && t >= this.nextBridgeBossAt && t < pt.finalBoss - 30) {
+        this.nextBridgeBossAt = t + 85;
+        this.setPhase('MINIBOSS');
+        this.spawnBoss(this.miniBossDef(), false, 0.95);
+        return;
+      }
       this.setPhase(miniAlive ? 'MINIBOSS' : 'BRIDGE');
       return;
     }
@@ -1617,7 +1673,8 @@ export class GameEngine {
     if (beat % cfg.spawnEveryBeats !== 0) return;
     const alive = this.enemies.reduce((n, e) => n + (e.dead ? 0 : 1), 0);
     const density = clamp(this.mut.spawnDensityMult, 0.25, 4);
-    const cap = Math.round((cfg.cap + (this.encore ? this.encoreLevel * 4 : 0)) * density);
+    const timeCapBonus = Math.min(12, Math.floor(this.songTime / 45));
+    const cap = Math.min(45, Math.round((cfg.cap + timeCapBonus + (this.encore ? this.encoreLevel * 4 : 0)) * density));
     const basePer = cfg.perSpawn + (this.encore ? Math.floor(this.encoreLevel / 2) : 0);
     let per = basePer;
     if (density !== 1) {
@@ -1667,7 +1724,12 @@ export class GameEngine {
   }
 
   private difficultyScale(): number {
-    return (1 + this.songTime / 240 + (this.encore ? this.encoreLevel * 0.35 : 0)) * this.earlyWarmup(0.68);
+    const base =
+      1 +
+      this.songTime / 180 +
+      Math.max(0, this.songTime - 180) / 300 +
+      (this.encore ? this.encoreLevel * 0.35 : 0);
+    return base * this.earlyWarmup(0.68);
   }
 
   private createEnemy(def: EnemyDefinition, x: number, y: number, mods: SubgenreModifier[], hpScale: number): SimEnemy {
@@ -3422,10 +3484,15 @@ export class GameEngine {
       // Mini-Bosses (and every Encore boss) drop a spinning PS1 Memory-Card chest.
       if (rewards && (!e.isFinalBoss || this.encore)) this.dropBossChest(e.x, e.y);
       if (e.isFinalBoss && !this.encore) {
-        // Clear the stage and celebrate briefly before VICTORY.
-        this.victoryTimer = 1.5;
-        for (const o of this.enemies) if (!o.dead && o !== e) this.killEnemy(o, false);
+        this.finalBossDefeated = true;
         for (const pr of this.projectiles) if (!pr.fromPlayer) pr.dead = true;
+        if (this.songTime >= this.durationSec - 1) {
+          // Song is at its end: clear the stage and celebrate briefly before VICTORY.
+          this.victoryTimer = 1.5;
+          for (const o of this.enemies) if (!o.dead && o !== e) this.killEnemy(o, false);
+        } else {
+          this.spawnText(this.player.x, this.player.y - 52, 'BOSS DOWN! RIDE THE OUTRO!', '#ffe14d', 2.2);
+        }
       }
     }
   }
@@ -4155,7 +4222,7 @@ export class GameEngine {
     const boss = this.activeBoss && !this.activeBoss.dead ? this.activeBoss : null;
     return {
       status: this.status,
-      track: this.track,
+      track: this.durationSec === this.track.durationSec ? this.track : { ...this.track, durationSec: this.durationSec },
       elapsedSec: this.songTime,
       phase: this.phase,
       beatIndex: this.clock.getBeatIndex(),

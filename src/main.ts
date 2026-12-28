@@ -127,7 +127,13 @@ if (touch) {
 }
 
 deck.onFallback = (reason) => toast(uiRoot, `Audio unavailable (${reason}) — PS1 Synth takes over.`, 3200);
-deck.onYouTubeEnded = () => toast(uiRoot, '🎵 SONG ENDED — SYNTH ENCORE KEEPING THE BEAT!', 3200);
+deck.onYouTubeEnded = () => {
+  const r = run;
+  r?.view.engine.notifySongEnded();
+  if (r && r.view.engine.getStatus() === 'PLAYING' && r.view.engine.getSnapshot().phase !== 'FINAL_BOSS') {
+    toast(uiRoot, '🎵 SONG ENDED — SYNTH ENCORE KEEPING THE BEAT!', 3200);
+  }
+};
 
 /* -------------------------------------------------------------------------- */
 /* Settings                                                                   */
@@ -1003,6 +1009,14 @@ function frame(now: number): void {
       if (pad.dashPressed) engine.triggerDash();
       if (pad.breakPressed) triggerBreak();
       if (pad.pausePressed) pauseRun();
+    }
+
+    if (r.track.source === 'youtube' || r.track.source === 'local') {
+      const liveDur = deck.getLiveDuration();
+      if (liveDur >= 20 && Math.abs(liveDur - r.track.durationSec) > 3) {
+        r.track.durationSec = liveDur;
+        engine.setDuration(liveDur);
+      }
     }
 
     engine.update(dt, deck.externalTime());

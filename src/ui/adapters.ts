@@ -262,6 +262,15 @@ export class MusicDeck {
     return undefined;
   }
 
+  /** Live reported duration in seconds from YouTube or local audio, or 0 if unavailable. */
+  getLiveDuration(): number {
+    if (this.source === 'youtube') return this.yt?.getDuration() ?? 0;
+    if (this.source === 'local' && this.audioEl && Number.isFinite(this.audioEl.duration)) {
+      return this.audioEl.duration;
+    }
+    return 0;
+  }
+
   /** Schedules synth audio; call each frame after the engine has updated the clock. */
   tick(): void {
     this.synth.update(this.clock);
