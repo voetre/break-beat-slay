@@ -58,7 +58,19 @@ export type ParentGenreId =
   | 'dungeon'
   | 'soundtrack'
   | 'tango'
-  | 'polka';
+  | 'polka'
+  | 'bluegrass'
+  | 'dub'
+  | 'grime'
+  | 'eurobeat'
+  | 'citypop'
+  | 'baroque'
+  | 'deathmetal'
+  | 'blackmetal'
+  | 'doommetal'
+  | 'drill'
+  | 'ambient_dnb'
+  | 'klezmer';
 
 export type SubgenreId =
   | 'acid'
@@ -144,7 +156,19 @@ export type SubgenreId =
   | 'reggaeton'
   | 'kuduro'
   | 'blueeyed'
-  | 'choral';
+  | 'choral'
+  | 'liquid_dnb'
+  | 'neurofunk'
+  | 'italo_disco'
+  | 'darksynth'
+  | 'space_rock'
+  | 'noise_rock'
+  | 'math_metal'
+  | 'folk_metal'
+  | 'jazz_fusion'
+  | 'acid_house'
+  | 'chillwave'
+  | 'plunderphonics';
 
 export type FloorPattern =
   | 'grid'
