@@ -10,7 +10,31 @@ export type ParentGenreId =
   | 'reggae'
   | 'punk'
   | 'folk'
-  | 'ambient';
+  | 'ambient'
+  | 'rnb'
+  | 'blues'
+  | 'country'
+  | 'latin'
+  | 'afrobeat'
+  | 'jpop'
+  | 'kpop'
+  | 'synthwave'
+  | 'lofi'
+  | 'industrial'
+  | 'goth'
+  | 'grunge'
+  | 'prog'
+  | 'ska'
+  | 'disco'
+  | 'house'
+  | 'techno'
+  | 'dnb'
+  | 'dubstep'
+  | 'trance'
+  | 'chiptune'
+  | 'celtic'
+  | 'bossa'
+  | 'world';
 
 export type SubgenreId =
   | 'acid'
@@ -36,7 +60,43 @@ export type SubgenreId =
   | 'phonk'
   | 'jungle'
   | 'idolpop'
-  | 'darkwave';
+  | 'darkwave'
+  | 'hardstyle'
+  | 'gabber'
+  | 'breakcore'
+  | 'vaporwave'
+  | 'hyperpop'
+  | 'glitch'
+  | 'cyberpunk'
+  | 'electroswing'
+  | 'nu_metal'
+  | 'deathcore'
+  | 'powermetal'
+  | 'stoner'
+  | 'mathrock'
+  | 'postrock'
+  | 'emo'
+  | 'poppunk'
+  | 'crustpunk'
+  | 'drill'
+  | 'grime'
+  | 'chopped'
+  | 'cloudrap'
+  | 'g_funk'
+  | 'citypop'
+  | 'eurobeat'
+  | 'frenchhouse'
+  | 'minimal'
+  | 'goa'
+  | 'riddim'
+  | 'dancehall'
+  | 'dub'
+  | 'flamenco'
+  | 'cumbia'
+  | 'mariachi'
+  | 'klezmer'
+  | 'taiko'
+  | 'dungeon_synth';
 
 export type FloorPattern =
   | 'grid'
@@ -46,7 +106,11 @@ export type FloorPattern =
   | 'cobble'
   | 'circuit'
   | 'marble'
-  | 'wood';
+  | 'wood'
+  | 'tatami'
+  | 'mosaic'
+  | 'lava'
+  | 'neon_tile';
 
 export interface GenrePalette {
   bg: string;
@@ -106,7 +170,19 @@ export interface SubgenreModifier {
     | 'drift_flame'
     | 'break_clone'
     | 'star_barrage'
-    | 'gloom_drain';
+    | 'gloom_drain'
+    | 'gabber_stomp'
+    | 'breakcore_glitch'
+    | 'vapor_slow'
+    | 'cyber_laser'
+    | 'euro_drift'
+    | 'dungeon_summon'
+    | 'flamenco_burst'
+    | 'riddim_pulse'
+    | 'chopped_drag'
+    | 'taiko_quake'
+    | 'power_charge'
+    | 'glitch_blink';
   description: string;
 }
 
@@ -134,7 +210,19 @@ export type SpriteShape =
   | 'idol'
   | 'serpent'
   | 'monolith'
-  | 'vinyl';
+  | 'vinyl'
+  | 'mech'
+  | 'angel'
+  | 'spider'
+  | 'samurai'
+  | 'dj'
+  | 'dragon'
+  | 'cactus'
+  | 'jester'
+  | 'oni'
+  | 'phoenix'
+  | 'kraken'
+  | 'clockwork';
 
 export interface EnemyDefinition {
   id: string;
