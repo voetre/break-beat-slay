@@ -2,6 +2,10 @@ import './styles/ps1.css';
 import type { GameSettings, ParentGenreId, RunSummary, SongTrack, SubgenreId, UpgradeDefinition } from './types/game';
 import type { GameEvent } from './game/GameEngine';
 import { SaveManager } from './game/SaveManager';
+import { awardTrophies } from './game/TrophyChecker';
+import type { MutatorId } from './data/mutators';
+import type { SynergyDefinition } from './data/synergies';
+import { ShopModal, type ShopTab } from './ui/ShopModal';
 import { GENRE_IDS, GameView, MusicDeck, getGenre, recordRun, subgenreList } from './ui/adapters';
 import { clamp, isTypingTarget, toast } from './ui/dom';
 import { CodexModal } from './ui/CodexModal';
@@ -44,6 +48,8 @@ interface Run {
   hud: GameHUD;
   unsubscribe: () => void;
   ended: boolean;
+  /** Totals already paid out / recorded (an encore can end a run twice). */
+  paid: { credits: number; kills: number; bosses: number; fevers: number; recorded: boolean };
 }
 
 type Screen = 'title' | 'select' | 'game';
@@ -59,6 +65,7 @@ let modal: KeyModal | null = null;
 let run: Run | null = null;
 let runToken = 0;
 let lastLocalUrl: string | undefined;
+let lastSelectorTab: SongSelectorTab = 'youtube';
 
 const input = {
   keys: new Set<string>(),
@@ -131,12 +138,18 @@ function showTitle(): void {
   endRun();
   closeModal();
   const data = save.getData();
-  const t = new TitleScreen(data.highScore, data.runHistory.length, {
-    onPlay: (tab) => showSelector(tab),
-    onQuickJam: () => quickJam(),
-    onCodex: () => openModal(new CodexModal(save.getData(), closeModal)),
-    onSettings: openSettings,
-  });
+  const t = new TitleScreen(
+    data.highScore,
+    data.runHistory.length,
+    {
+      onPlay: (tab) => showSelector(tab),
+      onQuickJam: () => quickJam(),
+      onCodex: () => openModal(new CodexModal(save.getData(), closeModal)),
+      onSettings: openSettings,
+      onShop: () => openShop(),
+    },
+    data.beatCredits,
+  );
   setScreen('title', t.el);
   titleScreen = t;
 }
@@ -144,12 +157,56 @@ function showTitle(): void {
 function showSelector(tab: SongSelectorTab): void {
   endRun();
   closeModal();
-  const s = new SongSelector(tab, save.getCustomTracks(), {
-    onLaunch: (track, localUrl) => void startRun(track, localUrl),
-    onBack: () => showTitle(),
-  });
+  lastSelectorTab = tab;
+  const data = save.getData();
+  const s = new SongSelector(
+    tab,
+    save.getCustomTracks(),
+    {
+      onLaunch: (track, localUrl) => void startRun(track, localUrl),
+      onBack: () => showTitle(),
+    },
+    {
+      unlockedCharacters: data.unlockedCharacters,
+      selectedCharacter: data.selectedCharacter,
+      mutators: data.selectedMutators,
+      onCharacter: (id) => save.setSelectedCharacter(id),
+      onMutators: (ids) => save.setSelectedMutators(ids),
+      onShop: () => openShop('classes'),
+    },
+  );
   setScreen('select', s.el);
   songSelector = s;
+}
+
+/** PS1 Memory-Card Beat Shop & Trophy Room. */
+function openShop(tab: ShopTab = 'upgrades'): void {
+  const before = save.getData().unlockedCharacters.join(',') + '|' + save.getSelectedCharacter();
+  openModal(
+    new ShopModal(
+      save,
+      {
+        onClose: () => {
+          closeModal();
+          const after = save.getData().unlockedCharacters.join(',') + '|' + save.getSelectedCharacter();
+          // Rebuild the selector so its DJ Class strip reflects new unlocks/equips.
+          if (screen === 'select' && after !== before) showSelector(lastSelectorTab);
+        },
+        onChange: () => titleScreen?.setCredits(save.getCredits()),
+        onNotice: (msg) => toast(uiRoot, msg, 1800),
+      },
+      tab,
+    ),
+  );
+}
+
+/** Current pre-run loadout from the memory card. */
+function loadout(): { characterId: string; mutators: MutatorId[]; metaLevels: Record<string, number> } {
+  return {
+    characterId: save.getSelectedCharacter(),
+    mutators: save.getSelectedMutators() as MutatorId[],
+    metaLevels: save.getMetaLevels(),
+  };
 }
 
 function pick<T>(list: readonly T[]): T {
@@ -191,7 +248,7 @@ async function startRun(requested: SongTrack, localUrl?: string): Promise<void> 
   if (token !== runToken) return; // another run or screen was requested meanwhile
 
   resizeCanvas();
-  const view = new GameView(canvas, track, settings(), deck);
+  const view = new GameView(canvas, track, settings(), deck, loadout());
   const hud = new GameHUD(track, settings().musicVolume, {
     onPause: () => pauseRun(),
     onTapBpm: () => tapBpm(),
@@ -199,7 +256,16 @@ async function startRun(requested: SongTrack, localUrl?: string): Promise<void> 
     onToggleMute: () => hud.setMuted(deck.toggleMute()),
     onVolume: (v) => updateSettings({ musicVolume: v }),
   });
-  const r: Run = { requested, track, localUrl, view, hud, unsubscribe: () => undefined, ended: false };
+  const r: Run = {
+    requested,
+    track,
+    localUrl,
+    view,
+    hud,
+    unsubscribe: () => undefined,
+    ended: false,
+    paid: { credits: 0, kills: 0, bosses: 0, fevers: 0, recorded: false },
+  };
   r.unsubscribe = view.engine.on((e) => onEngineEvent(r, e));
   run = r;
   setScreen('game', hud.el);
@@ -236,6 +302,12 @@ function onEngineEvent(r: Run, e: GameEvent): void {
       break;
     case 'encore':
       toast(uiRoot, `ENCORE LV ${e.level}!`, 1600);
+      break;
+    case 'synergy':
+      toast(uiRoot, `${e.icon} OVERCLOCKED SYNERGY: ${e.name.toUpperCase()} ${e.icon}`, 2600);
+      break;
+    case 'reroll':
+      showUpgrade(r, e.choices, r.view.engine.getSnapshot().player.level);
       break;
     case 'victory':
       finishRun(r, e.summary);
@@ -292,13 +364,32 @@ function nudgeOffset(deltaMs: number): void {
 
 function showUpgrade(r: Run, choices: UpgradeDefinition[], level: number): void {
   // Music keeps playing during level-up (the engine freezes the sim, not the clock).
-  const stacks = r.view.engine.getSnapshot().activeUpgrades;
+  const engine = r.view.engine;
+  const stacks = engine.getSnapshot().activeUpgrades;
+  const synergyHints: Record<string, SynergyDefinition[]> = {};
+  for (const c of choices) {
+    const s = engine.synergiesCompletedBy(c.id);
+    if (s.length) synergyHints[c.id] = s;
+  }
   openModal(
-    new UpgradeModal(choices, stacks, level, (up) => {
-      // Close first: choosing may immediately emit the next queued level_up.
-      closeModal();
-      if (up) r.view.engine.chooseUpgrade(up.id);
-    }),
+    new UpgradeModal(
+      choices,
+      stacks,
+      level,
+      (up) => {
+        // Close first: choosing may immediately emit the next queued level_up.
+        closeModal();
+        if (up) engine.chooseUpgrade(up.id);
+      },
+      {
+        rerollsLeft: engine.getRerollsLeft(),
+        synergyHints,
+        // Success emits a `reroll` event that reopens the modal with fresh relics.
+        onReroll: () => {
+          if (!engine.rerollUpgrades()) showUpgrade(r, choices, level);
+        },
+      },
+    ),
   );
 }
 
@@ -307,6 +398,20 @@ function finishRun(r: Run, summary: RunSummary): void {
   r.ended = true;
   r.hud.setPlaying(false);
   const isBest = recordRun(save, summary, r.view.engine.getEncounteredEnemyIds());
+
+  // Beat Credit payout + career counters (only the delta since a previous encore payout).
+  const earned = summary.creditsEarned ?? 0;
+  const creditsPaid = Math.max(0, earned - r.paid.credits);
+  if (creditsPaid > 0) save.addCredits(creditsPaid);
+  const bosses = summary.bossesDefeated ?? 0;
+  const fevers = summary.feverCount ?? 0;
+  save.recordCareer(
+    { ...summary, kills: summary.kills - r.paid.kills, bossesDefeated: bosses - r.paid.bosses, feverCount: fevers - r.paid.fevers },
+    !r.paid.recorded,
+  );
+  r.paid = { credits: Math.max(r.paid.credits, earned), kills: summary.kills, bosses, fevers, recorded: true };
+  const newTrophies = awardTrophies(save, summary);
+
   const backTab: SongSelectorTab = r.requested.source === 'synth' ? 'synth' : r.requested.source === 'local' ? 'local' : 'youtube';
   openModal(
     new SummaryModal(summary, isBest, {
@@ -322,7 +427,7 @@ function finishRun(r: Run, summary: RunSummary): void {
             }
           }
         : undefined,
-    }),
+    }, { newTrophies, creditsPaid, totalCredits: save.getCredits() }),
   );
 }
 

@@ -1,5 +1,15 @@
+import type { SynergyDefinition } from '../data/synergies';
 import type { UpgradeDefinition } from '../types/game';
-import { h, kbd } from './dom';
+import { button, h, kbd } from './dom';
+
+export interface UpgradeModalExtras {
+  /** Remaining Relic Reroll charges. */
+  rerollsLeft?: number;
+  /** Requests a reroll (R). Omit to hide the button. */
+  onReroll?: () => void;
+  /** Synergies each choice would newly complete, keyed by upgrade id. */
+  synergyHints?: Record<string, SynergyDefinition[]>;
+}
 
 /**
  * Level-up picker: up to 3 "Memory Card / Vinyl Relic" cards.
@@ -17,17 +27,25 @@ export class UpgradeModal {
     level: number,
     /** `up` is null when no choices exist and the player just continues. */
     private readonly onPick: (up: UpgradeDefinition | null, index: number) => void,
+    private readonly extras: UpgradeModalExtras = {},
   ) {
     const cards = choices.slice(0, 3).map((up, i) => {
       const owned = stacks[up.id] ?? 0;
       const rarity = up.rarity.toLowerCase();
+      const syn = extras.synergyHints?.[up.id] ?? [];
+      const synText = syn.map((s) => `${s.icon} ${s.name}`).join(' + ');
       const card = h(
         'button',
         {
-          class: `relic-card r-${rarity}`,
-          attrs: { type: 'button', 'aria-label': `${i + 1}: ${up.name}, ${up.rarity}. ${up.description}` },
+          class: `relic-card r-${rarity}${syn.length ? ' is-synergy' : ''}`,
+          style: syn.length ? { '--syn-color': syn[0].color } : undefined,
+          attrs: {
+            type: 'button',
+            'aria-label': `${i + 1}: ${up.name}, ${up.rarity}. ${up.description}${syn.length ? ` Completes synergy: ${synText}.` : ''}`,
+          },
           on: { click: () => this.pick(i) },
         },
+        syn.length ? h('span', { class: 'rc-synergy' }, `⚡ SYNERGY! ${synText}`) : null,
         h('span', { class: 'rc-key' }, kbd(String(i + 1))),
         h('span', { class: 'rc-rarity' }, up.rarity),
         h('span', { class: 'rc-label' }, h('span', { class: 'rc-icon', attrs: { 'aria-hidden': 'true' } }, up.icon || '◆'), h('span', { class: 'rc-name' }, up.name)),
@@ -49,9 +67,28 @@ export class UpgradeModal {
         cards.length > 0
           ? h('div', { class: 'upgrade-grid' }, cards)
           : h('div', { class: 'empty-state' }, 'ALL RELICS MAXED. +SCORE!', h('br'), h('button', { class: 'ps1-btn', attrs: { type: 'button' }, on: { click: () => this.skip() } }, 'Continue')),
+        extras.onReroll && cards.length > 0
+          ? h(
+              'div',
+              { class: 'modal-actions reroll-row' },
+              button(
+                ['🎲 Reroll ', kbd('R'), ` ×${Math.max(0, extras.rerollsLeft ?? 0)}`],
+                () => this.reroll(),
+                (extras.rerollsLeft ?? 0) > 0 ? 'ps1-btn--shop' : '',
+                { disabled: (extras.rerollsLeft ?? 0) <= 0, 'aria-label': `Reroll relics, ${extras.rerollsLeft ?? 0} left` },
+              ),
+            )
+          : null,
       ),
     );
     window.setTimeout(() => cards[0]?.focus({ preventScroll: true }), 260);
+  }
+
+  private reroll(): void {
+    if (this.done || (this.extras.rerollsLeft ?? 0) <= 0 || !this.extras.onReroll) return;
+    if (performance.now() - this.openedAt < 150) return;
+    this.done = true;
+    this.extras.onReroll();
   }
 
   private pick(i: number): void {
@@ -72,6 +109,10 @@ export class UpgradeModal {
     const n = Number(e.key);
     if (n >= 1 && n <= 3) {
       this.pick(n - 1);
+      return true;
+    }
+    if (e.key.toLowerCase() === 'r' && this.extras.onReroll) {
+      this.reroll();
       return true;
     }
     if (this.choices.length === 0 && (e.key === 'Enter' || e.key === ' ')) {

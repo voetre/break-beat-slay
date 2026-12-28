@@ -1,4 +1,5 @@
 import type {
+  CareerStats,
   GameSettings,
   ParentGenreId,
   RunSummary,
@@ -6,9 +7,31 @@ import type {
   SongTrack,
   SubgenreId,
 } from '../types/game';
+import { CHARACTERS, type PlayableCharacterId } from '../data/characters';
+import { META_UPGRADE_MAP, getMetaCost, type MetaUpgradeId } from '../data/metaShop';
+import { MUTATOR_MAP } from '../data/mutators';
+import { TROPHY_MAP } from '../data/trophies';
 
 export const SAVE_KEY = 'break_beat_slay_save_v1';
 const MAX_RUN_HISTORY = 50;
+
+export const DEFAULT_UNLOCKED_CHARACTERS: readonly string[] = ['vinyl_knight', 'bass_crusher'];
+export const DEFAULT_CHARACTER = 'vinyl_knight';
+
+export function createDefaultCareerStats(): CareerStats {
+  return { kills: 0, bossesDefeated: 0, fevers: 0, runs: 0, victories: 0, genresCleared: [] };
+}
+
+/** Fully-populated save (all Phase C fields present). */
+export type ResolvedSaveData = Required<SaveData>;
+
+export type BuyMetaResult =
+  | { ok: true; level: number; cost: number; credits: number }
+  | { ok: false; reason: 'unknown' | 'maxed' | 'insufficient' };
+
+export type UnlockCharacterResult =
+  | { ok: true; cost: number; credits: number }
+  | { ok: false; reason: 'unknown' | 'owned' | 'insufficient' };
 
 export const DEFAULT_SETTINGS: GameSettings = {
   crtScanlines: true,
@@ -20,7 +43,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   musicVolume: 0.7,
 };
 
-export function createDefaultSave(): SaveData {
+export function createDefaultSave(): ResolvedSaveData {
   return {
     discoveredEnemies: [],
     discoveredGenres: [],
@@ -29,6 +52,13 @@ export function createDefaultSave(): SaveData {
     runHistory: [],
     highScore: 0,
     settings: { ...DEFAULT_SETTINGS },
+    beatCredits: 0,
+    metaLevels: {},
+    unlockedCharacters: [...DEFAULT_UNLOCKED_CHARACTERS],
+    selectedCharacter: DEFAULT_CHARACTER,
+    unlockedTrophies: [],
+    selectedMutators: [],
+    careerStats: createDefaultCareerStats(),
   };
 }
 
@@ -112,12 +142,45 @@ function isRun(v: unknown): v is RunSummary {
   return typeof r.id === 'string' && typeof r.score === 'number' && typeof r.timestamp === 'number';
 }
 
-export function sanitizeSave(raw: unknown): SaveData {
+function sanitizeMetaLevels(v: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  for (const [id, lvl] of Object.entries(v as Record<string, unknown>)) {
+    const def = META_UPGRADE_MAP[id as MetaUpgradeId];
+    if (!def) continue;
+    const n = Math.floor(num(lvl, 0, 0, def.maxLevel));
+    if (n > 0) out[id] = n;
+  }
+  return out;
+}
+
+function sanitizeCareer(v: unknown): CareerStats {
+  const c = (v && typeof v === 'object' ? v : {}) as Partial<Record<keyof CareerStats, unknown>>;
+  const int = (x: unknown): number => Math.floor(num(x, 0, 0));
+  return {
+    kills: int(c.kills),
+    bossesDefeated: int(c.bossesDefeated),
+    fevers: int(c.fevers),
+    runs: int(c.runs),
+    victories: int(c.victories),
+    genresCleared: stringArray<string>(c.genresCleared),
+  };
+}
+
+export function sanitizeSave(raw: unknown): ResolvedSaveData {
   const base = createDefaultSave();
   if (!raw || typeof raw !== 'object') return base;
   const r = raw as Partial<Record<keyof SaveData, unknown>>;
   const runHistory = Array.isArray(r.runHistory) ? r.runHistory.filter(isRun).slice(0, MAX_RUN_HISTORY) : [];
   const best = runHistory.reduce((m, run) => Math.max(m, run.score), 0);
+
+  // Characters: always keep the free starters, drop unknown ids.
+  const unlocked = Array.from(
+    new Set([...DEFAULT_UNLOCKED_CHARACTERS, ...stringArray<string>(r.unlockedCharacters)]),
+  ).filter((id) => id in CHARACTERS);
+  const selected =
+    typeof r.selectedCharacter === 'string' && unlocked.includes(r.selectedCharacter) ? r.selectedCharacter : DEFAULT_CHARACTER;
+
   return {
     discoveredEnemies: stringArray<string>(r.discoveredEnemies),
     discoveredGenres: stringArray<ParentGenreId>(r.discoveredGenres),
@@ -126,14 +189,21 @@ export function sanitizeSave(raw: unknown): SaveData {
     runHistory,
     highScore: Math.max(num(r.highScore, 0, 0), best),
     settings: sanitizeSettings(r.settings),
+    beatCredits: Math.floor(num(r.beatCredits, 0, 0)),
+    metaLevels: sanitizeMetaLevels(r.metaLevels),
+    unlockedCharacters: unlocked,
+    selectedCharacter: selected,
+    unlockedTrophies: stringArray<string>(r.unlockedTrophies).filter((id) => id in TROPHY_MAP),
+    selectedMutators: stringArray<string>(r.selectedMutators).filter((id) => id in MUTATOR_MAP),
+    careerStats: sanitizeCareer(r.careerStats),
   };
 }
 
-type Listener = (data: Readonly<SaveData>) => void;
+type Listener = (data: Readonly<ResolvedSaveData>) => void;
 
 export class SaveManager {
   private storage: KeyValueStorage;
-  private data: SaveData;
+  private data: ResolvedSaveData;
   private listeners = new Set<Listener>();
 
   constructor(storage?: KeyValueStorage, private readonly key: string = SAVE_KEY) {
@@ -141,7 +211,7 @@ export class SaveManager {
     this.data = this.load();
   }
 
-  load(): SaveData {
+  load(): ResolvedSaveData {
     try {
       const raw = this.storage.getItem(this.key);
       this.data = raw ? sanitizeSave(JSON.parse(raw)) : createDefaultSave();
@@ -164,7 +234,7 @@ export class SaveManager {
   }
 
   /** Read-only view of current data. Mutate via the methods below. */
-  getData(): Readonly<SaveData> {
+  getData(): Readonly<ResolvedSaveData> {
     return this.data;
   }
 
@@ -273,6 +343,118 @@ export class SaveManager {
 
   getHighScore(): number {
     return this.data.highScore;
+  }
+
+  // ------------------------------------------------------------ meta-progression
+
+  getCredits(): number {
+    return this.data.beatCredits;
+  }
+
+  /** Adds (or, with a negative n, spends) Beat Credits. Never goes below 0. Returns the new balance. */
+  addCredits(n: number): number {
+    if (!Number.isFinite(n) || n === 0) return this.data.beatCredits;
+    this.data.beatCredits = Math.max(0, Math.floor(this.data.beatCredits + n));
+    this.save();
+    return this.data.beatCredits;
+  }
+
+  getMetaLevel(id: string): number {
+    return this.data.metaLevels[id] ?? 0;
+  }
+
+  getMetaLevels(): Record<string, number> {
+    return { ...this.data.metaLevels };
+  }
+
+  /** Buys the next rank of a permanent Meta-Shop upgrade with Beat Credits. */
+  buyMetaUpgrade(id: string): BuyMetaResult {
+    const def = META_UPGRADE_MAP[id as MetaUpgradeId];
+    if (!def) return { ok: false, reason: 'unknown' };
+    const level = this.getMetaLevel(id);
+    const cost = getMetaCost(def, level);
+    if (!Number.isFinite(cost)) return { ok: false, reason: 'maxed' };
+    if (this.data.beatCredits < cost) return { ok: false, reason: 'insufficient' };
+    this.data.beatCredits -= cost;
+    this.data.metaLevels[id] = level + 1;
+    this.save();
+    return { ok: true, level: level + 1, cost, credits: this.data.beatCredits };
+  }
+
+  isCharacterUnlocked(id: string): boolean {
+    return this.data.unlockedCharacters.includes(id);
+  }
+
+  /** Unlocks a DJ Class, paying its unlockCost. Pass `free` for trophy/debug grants. */
+  unlockCharacter(id: string, free = false): UnlockCharacterResult {
+    const def = CHARACTERS[id as PlayableCharacterId];
+    if (!def) return { ok: false, reason: 'unknown' };
+    if (this.isCharacterUnlocked(id)) return { ok: false, reason: 'owned' };
+    const cost = free ? 0 : def.unlockCost;
+    if (this.data.beatCredits < cost) return { ok: false, reason: 'insufficient' };
+    this.data.beatCredits -= cost;
+    this.data.unlockedCharacters.push(id);
+    this.save();
+    return { ok: true, cost, credits: this.data.beatCredits };
+  }
+
+  getSelectedCharacter(): string {
+    return this.data.selectedCharacter;
+  }
+
+  /** Selects an unlocked DJ Class. Returns false if locked/unknown. */
+  setSelectedCharacter(id: string): boolean {
+    if (!this.isCharacterUnlocked(id)) return false;
+    if (this.data.selectedCharacter !== id) {
+      this.data.selectedCharacter = id;
+      this.save();
+    }
+    return true;
+  }
+
+  getSelectedMutators(): string[] {
+    return [...this.data.selectedMutators];
+  }
+
+  setSelectedMutators(ids: string[]): void {
+    this.data.selectedMutators = Array.from(new Set(ids)).filter((id) => id in MUTATOR_MAP);
+    this.save();
+  }
+
+  isTrophyUnlocked(id: string): boolean {
+    return this.data.unlockedTrophies.includes(id);
+  }
+
+  /** Unlocks a trophy and grants its credit reward. Returns true if newly unlocked. */
+  unlockTrophy(id: string): boolean {
+    const def = TROPHY_MAP[id];
+    if (!def || this.isTrophyUnlocked(id)) return false;
+    this.data.unlockedTrophies.push(id);
+    this.data.beatCredits += Math.max(0, Math.floor(def.creditReward));
+    this.save();
+    return true;
+  }
+
+  getCareerStats(): CareerStats {
+    return { ...this.data.careerStats, genresCleared: [...this.data.careerStats.genresCleared] };
+  }
+
+  /**
+   * Accumulates lifetime counters from a finished run. Pass `countRun = false` when
+   * recording an encore continuation (counters should then be deltas).
+   */
+  recordCareer(run: RunSummary, countRun = true): CareerStats {
+    const c = this.data.careerStats;
+    c.kills += Math.max(0, run.kills);
+    c.bossesDefeated += Math.max(0, run.bossesDefeated ?? 0);
+    c.fevers += Math.max(0, run.feverCount ?? 0);
+    if (countRun) c.runs += 1;
+    if (run.victory) {
+      if (countRun) c.victories += 1;
+      if (!c.genresCleared.includes(run.parentGenre)) c.genresCleared.push(run.parentGenre);
+    }
+    this.save();
+    return this.getCareerStats();
   }
 
   // ------------------------------------------------------------ settings

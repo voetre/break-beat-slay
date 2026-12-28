@@ -1,10 +1,15 @@
-import { BeatClock } from '../audio/BeatClock';
+import { BeatClock, PERFECT_WINDOW_MS } from '../audio/BeatClock';
 import { GENRES } from '../data/genres';
 import { SUBGENRES } from '../data/subgenres';
 import { ENEMIES_BY_GENRE, BOSSES_BY_GENRE } from '../data/enemies';
 import { UPGRADES } from '../data/upgrades';
+import { CHARACTERS, type PlayableCharacter, type PlayableCharacterId, type WeaponStyle } from '../data/characters';
+import { findActiveSynergies, type SynergyDefinition, type SynergyStatBonuses } from '../data/synergies';
+import { computeMetaBonuses, type MetaBonuses } from '../data/metaShop';
+import { MUTATOR_MAP, computeMutatorMultipliers, type MutatorId, type MutatorMultipliers } from '../data/mutators';
 import type {
   BeatJudgment,
+  StyleRank,
   EnemyDefinition,
   EnemyEntity,
   FloatingText,
@@ -64,6 +69,75 @@ const JUDGMENT_MULT: Record<BeatJudgment, number> = { PERFECT: 1.5, GOOD: 1.15, 
 const JUDGMENT_GROOVE: Record<BeatJudgment, number> = { PERFECT: 12, GOOD: 6, OFF: 0 };
 const JUDGMENT_COLOR: Record<BeatJudgment, string> = { PERFECT: '#ffe14d', GOOD: '#5cf2ff', OFF: '#9a8fb0' };
 
+// ---- Phase C: Style Rank / FEVER OVERDRIVE
+export const STYLE_RANKS: readonly StyleRank[] = ['D', 'C', 'B', 'A', 'S', 'SS', 'SSS'];
+/** Minimum style score (0..100) for each rank, aligned with STYLE_RANKS. */
+export const STYLE_THRESHOLDS: readonly number[] = [0, 20, 35, 50, 65, 78, 90];
+export const STYLE_RANK_COLOR: Record<StyleRank, string> = {
+  D: '#8a8aa0',
+  C: '#5cf2ff',
+  B: '#5dff8a',
+  A: '#ff3fa4',
+  S: '#ffb13d',
+  SS: '#ffe14d',
+  SSS: '#fff6a8',
+};
+const STYLE_RECENT = 16;
+const STYLE_IDLE_GRACE = 1.5;
+const STYLE_IDLE_DECAY = 12; // points per second after the grace window
+const FEVER_RANK_INDEX = 4; // S
+const FEVER_BASE_DURATION = 8;
+const FEVER_COOLDOWN = 6;
+/** Attack cadence boost while in FEVER (cooldown divided by this). */
+export const FEVER_CADENCE_MULT = 1.35;
+/** Score & XP multiplier while in FEVER. */
+export const FEVER_REWARD_MULT = 2;
+const FEVER_GOLD = '#ffd23f';
+
+/** Base relic reroll charges every run gets for free. */
+export const FREE_REROLLS = 1;
+
+export function styleRankFor(score: number): StyleRank {
+  let idx = 0;
+  for (let i = 0; i < STYLE_THRESHOLDS.length; i++) if (score >= STYLE_THRESHOLDS[i]) idx = i;
+  return STYLE_RANKS[idx];
+}
+
+export interface CreditInputs {
+  score: number;
+  kills: number;
+  bossesDefeated: number;
+  victory: boolean;
+  levelReached: number;
+  /** Combined Remix Mutator credit multiplier (1 = none). */
+  mutatorCreditMult?: number;
+  /** Meta-shop Royalty Check multiplier (1 = none). */
+  metaCreditMult?: number;
+}
+
+/** Beat Credits (¢) earned for a finished run. */
+export function computeRunCredits(i: CreditInputs): number {
+  const base =
+    Math.max(0, i.score) / 400 +
+    Math.max(0, i.kills) * 0.35 +
+    Math.max(0, i.bossesDefeated) * 20 +
+    Math.max(0, i.levelReached - 1) * 1.5 +
+    (i.victory ? 50 : 0);
+  const mult = Math.max(0, i.mutatorCreditMult ?? 1) * Math.max(0, i.metaCreditMult ?? 1);
+  return Math.max(0, Math.round(base * mult));
+}
+
+type SynergyTotals = Required<SynergyStatBonuses>;
+const ZERO_SYNERGY: SynergyTotals = {
+  damagePct: 0,
+  critMult: 0,
+  grooveGainPct: 0,
+  rangePct: 0,
+  extraOrbitals: 0,
+  lifestealPct: 0,
+  feverDurationPct: 0,
+};
+
 interface PhaseConfig {
   spawnEveryBeats: number;
   perSpawn: number;
@@ -117,7 +191,11 @@ export type GameEvent =
   | { type: 'pause'; paused: boolean }
   | { type: 'victory'; summary: RunSummary }
   | { type: 'game_over'; summary: RunSummary }
-  | { type: 'encore'; level: number };
+  | { type: 'encore'; level: number }
+  | { type: 'synergy'; id: string; name: string; icon: string; color: string }
+  | { type: 'style_rank'; rank: StyleRank; previous: StyleRank }
+  | { type: 'fever'; active: boolean }
+  | { type: 'reroll'; choices: UpgradeDefinition[]; rerollsLeft: number };
 
 export type GameEventListener = (event: GameEvent) => void;
 
@@ -145,6 +223,8 @@ export interface PlayerAttackVisual {
   judgment: BeatJudgment | null;
   timer: number;
   maxTimer: number;
+  /** DJ Class weapon flavor (undefined = classic blade). */
+  style?: WeaponStyle;
 }
 
 export interface CameraState {
@@ -198,6 +278,12 @@ export interface GameEngineOptions {
   seed?: number;
   audio?: GameAudioHooks | null;
   clock?: BeatClock;
+  /** Playable DJ Class. When omitted the classic (pre-class) baseline stats are used. */
+  characterId?: PlayableCharacterId | string;
+  /** Active Remix Mutators. */
+  mutators?: MutatorId[];
+  /** Permanent Meta-Shop upgrade levels (from the save). */
+  metaLevels?: Record<string, number>;
 }
 
 // =====================================================================================
@@ -511,7 +597,36 @@ export class GameEngine {
   private summaryCache: RunSummary | null = null;
   private renderWorld: RenderWorld;
 
+  // ---- Phase C: loadout (fixed for the engine's lifetime)
+  private character: PlayableCharacter | null = null;
+  private mutatorIds: MutatorId[] = [];
+  private mut: MutatorMultipliers = computeMutatorMultipliers([]);
+  private meta: MetaBonuses = computeMetaBonuses({});
+
+  // ---- Phase C: per-run state
+  private synergies: SynergyDefinition[] = [];
+  private syn: SynergyTotals = { ...ZERO_SYNERGY };
+  private recentJudgments: number[] = [];
+  private styleScore = 0;
+  private styleRank: StyleRank = 'D';
+  private peakStyleRank: StyleRank = 'D';
+  private lastStyleActionTime = 0;
+  private feverTimer = 0;
+  private feverCooldown = 0;
+  private feverCount = 0;
+  private rerollsLeft = FREE_REROLLS;
+  private bossesDefeated = 0;
+  private perfectChain = 0;
+  private maxPerfectChain = 0;
+  /** Extra subgenre modifiers rolled per phase by the Chaos Mods mutator. */
+  private chaosMods: SubgenreModifier[] = [];
+  private creditsEarned = 0;
+
   constructor(options: GameEngineOptions) {
+    this.character = options.characterId ? CHARACTERS[options.characterId as PlayableCharacterId] ?? null : null;
+    this.mutatorIds = Array.from(new Set(options.mutators ?? [])).filter((id): id is MutatorId => id in MUTATOR_MAP);
+    this.mut = computeMutatorMultipliers(this.mutatorIds);
+    this.meta = computeMetaBonuses(options.metaLevels ?? {});
     this.track = { ...options.track };
     this.settings = {
       crtScanlines: true,
@@ -561,7 +676,8 @@ export class GameEngine {
   private resetState(): void {
     this.rng = mulberry32(this.seed);
     this.durationSec = this.track.durationSec > 0 ? this.track.durationSec : DEFAULT_DURATION_SEC;
-    const finalAt = Math.min(PHASE_TIMES.finalBoss, this.durationSec * 0.75);
+    // Boss Rush compresses the whole set so bosses arrive sooner.
+    const finalAt = Math.min(PHASE_TIMES.finalBoss, this.durationSec * 0.75) * clamp(this.mut.bossTimerMult, 0.2, 1.5);
     const scale = finalAt / PHASE_TIMES.finalBoss;
     this.phaseTimes = {
       verse: PHASE_TIMES.verse * scale,
@@ -578,6 +694,7 @@ export class GameEngine {
     this.lastSixteenth = -1;
     this.lastTriplet = -1;
     this.nextUid = 1;
+    const startHp = this.startingMaxHp();
     this.player = {
       x: WORLD_WIDTH / 2,
       y: WORLD_HEIGHT / 2,
@@ -585,12 +702,12 @@ export class GameEngine {
       vy: 0,
       aimAngle: 0,
       radius: PLAYER_RADIUS,
-      hp: PLAYER_BASE_HP,
-      maxHp: PLAYER_BASE_HP,
+      hp: startHp,
+      maxHp: startHp,
       xp: 0,
       xpToNext: 10,
       level: 1,
-      groove: 0,
+      groove: clamp(this.meta.startingGroove, 0, MAX_GROOVE),
       dashCooldown: 0,
       invulnTimer: 0,
       hitFlashTimer: 0,
@@ -641,7 +758,29 @@ export class GameEngine {
     this.flash = { color: '#ffffff', alpha: 0 };
     this.seenDefs.clear();
     this.summaryCache = null;
+    this.synergies = [];
+    this.syn = { ...ZERO_SYNERGY };
+    this.recentJudgments = [];
+    this.styleScore = 0;
+    this.styleRank = 'D';
+    this.peakStyleRank = 'D';
+    this.lastStyleActionTime = 0;
+    this.feverTimer = 0;
+    this.feverCooldown = 0;
+    this.feverCount = 0;
+    this.rerollsLeft = FREE_REROLLS + Math.max(0, Math.floor(this.meta.relicRerolls));
+    this.bossesDefeated = 0;
+    this.perfectChain = 0;
+    this.maxPerfectChain = 0;
+    this.chaosMods = [];
+    this.creditsEarned = 0;
     this.updateCamera(1, true);
+  }
+
+  /** Max HP at run start: DJ Class base (or classic 100) × Glass Cannon + Armor Chassis. */
+  private startingMaxHp(): number {
+    const base = this.character?.baseHp ?? PLAYER_BASE_HP;
+    return Math.max(1, Math.round(base * this.mut.playerHpMult + this.meta.maxHpBonus));
   }
 
   // ===================================================================================
@@ -651,7 +790,9 @@ export class GameEngine {
   start(): void {
     this.resetState();
     this.status = 'PLAYING';
-    this.clock.start(this.track.bpm, this.track.beatOffsetMs);
+    // Double Time speeds up the synth tempo; streamed/local audio keeps its real BPM so beats stay in sync.
+    const bpm = this.track.source === 'synth' ? this.track.bpm * this.mut.bpmMult : this.track.bpm;
+    this.clock.start(bpm, this.track.beatOffsetMs);
     this.lastBeat = this.clock.getBeatIndex();
     this.emit({ type: 'start' });
     this.emit({ type: 'phase_change', phase: this.phase });
@@ -840,6 +981,8 @@ export class GameEngine {
     }
     this.audio?.playBreakBurst?.();
     this.emit({ type: 'break_burst' });
+    // Groove burst kicks the set into FEVER OVERDRIVE (bypasses the rank cooldown).
+    this.activateFever(true);
     return true;
   }
 
@@ -852,6 +995,7 @@ export class GameEngine {
     this.applyInstantUpgrade(choice);
     this.pendingChoices = [];
     this.emit({ type: 'upgrade_chosen', upgradeId: choice.id, stacks });
+    this.checkSynergies();
     this.pendingLevelUps--;
     if (this.pendingLevelUps > 0) {
       this.openLevelUp();
@@ -860,6 +1004,69 @@ export class GameEngine {
       this.status = 'PLAYING';
     }
     return true;
+  }
+
+  /**
+   * Relic Reroll: replaces the pending level-up choices, consuming one reroll charge.
+   * Returns false when not choosing an upgrade or out of charges.
+   */
+  rerollUpgrades(): boolean {
+    if (this.status !== 'LEVEL_UP' || this.rerollsLeft <= 0) return false;
+    const previous = new Set(this.pendingChoices.map((u) => u.id));
+    const n = Math.max(1, this.pendingChoices.length);
+    // Prefer fresh relics; fall back to any available ones if the pool is nearly exhausted.
+    let next = this.rollUpgradeChoices(n, previous);
+    if (next.length < n) {
+      next = [...next, ...this.rollUpgradeChoices(n - next.length, new Set(next.map((u) => u.id)))];
+    }
+    if (next.length === 0) return false;
+    this.rerollsLeft--;
+    this.pendingChoices = next;
+    this.emit({ type: 'reroll', choices: [...next], rerollsLeft: this.rerollsLeft });
+    return true;
+  }
+
+  getRerollsLeft(): number {
+    return this.rerollsLeft;
+  }
+
+  /** Synergies that picking `upgradeId` right now would newly complete (for UI highlights). */
+  synergiesCompletedBy(upgradeId: string): SynergyDefinition[] {
+    if ((this.activeUpgrades[upgradeId] ?? 0) > 0) return [];
+    const owned = new Set(this.synergies.map((s) => s.id));
+    const hypothetical = { ...this.activeUpgrades, [upgradeId]: 1 };
+    return findActiveSynergies(hypothetical).filter((s) => !owned.has(s.id));
+  }
+
+  getActiveSynergies(): SynergyDefinition[] {
+    return [...this.synergies];
+  }
+
+  getCharacter(): PlayableCharacter | null {
+    return this.character;
+  }
+
+  getMutators(): MutatorId[] {
+    return [...this.mutatorIds];
+  }
+
+  /** Combined Remix Mutator multipliers (score/credit bonuses etc.). */
+  getMutatorMultipliers(): MutatorMultipliers {
+    return { ...this.mut };
+  }
+
+  getStyleRank(): StyleRank {
+    return this.styleRank;
+  }
+
+  isFeverActive(): boolean {
+    return this.feverTimer > 0;
+  }
+
+  /** Beat Credits for the run so far (final once the run has ended). */
+  getCreditsEarned(): number {
+    if (this.status === 'VICTORY' || this.status === 'GAME_OVER') return this.creditsEarned;
+    return this.computeCredits(false);
   }
 
   togglePause(): void {
@@ -924,6 +1131,7 @@ export class GameEngine {
     }
 
     this.time += dt;
+    this.updateStyle(dt);
     this.processBeats();
     this.updateDirector();
     this.updatePlayer(dt);
@@ -1108,6 +1316,25 @@ export class GameEngine {
     this.emit({ type: 'phase_change', phase });
     const label = phase === 'FINAL_BOSS' ? 'FINAL BOSS' : phase;
     this.spawnText(this.player.x, this.player.y - 70, `— ${label} —`, this.genre.palette.highlight, 2);
+    if (this.mut.extraChaosMods) this.rollChaosMods();
+  }
+
+  /** Chaos Mods mutator: re-roll 1–2 random extra subgenre modifiers for the new phase. */
+  private rollChaosMods(): void {
+    const pool = (Object.values(SUBGENRES) as SubgenreModifier[]).filter(
+      (m) => !this.activeMods.some((a) => a.id === m.id),
+    );
+    this.chaosMods = [];
+    const count = this.phase === 'CHORUS' || this.phase === 'ENCORE' || this.phase === 'FINAL_BOSS' ? 2 : 1;
+    for (let i = 0; i < count && pool.length > 0; i++) {
+      const idx = Math.floor(this.rng() * pool.length);
+      this.chaosMods.push(pool[idx]);
+      pool.splice(idx, 1);
+    }
+    if (this.chaosMods.length > 0) {
+      const names = this.chaosMods.map((m) => `${m.badgeIcon} ${m.name}`).join(' + ');
+      this.spawnText(this.player.x, this.player.y - 92, `CHAOS MOD: ${names}`, '#c78bff', 2.2);
+    }
   }
 
   private updateDirector(): void {
@@ -1151,8 +1378,16 @@ export class GameEngine {
     const cfg = PHASE_CONFIG[this.phase];
     if (beat % cfg.spawnEveryBeats !== 0) return;
     const alive = this.enemies.reduce((n, e) => n + (e.dead ? 0 : 1), 0);
-    const cap = cfg.cap + (this.encore ? this.encoreLevel * 4 : 0);
-    const count = Math.min(cfg.perSpawn + (this.encore ? Math.floor(this.encoreLevel / 2) : 0), cap - alive);
+    const density = clamp(this.mut.spawnDensityMult, 0.25, 4);
+    const cap = Math.round((cfg.cap + (this.encore ? this.encoreLevel * 4 : 0)) * density);
+    const basePer = cfg.perSpawn + (this.encore ? Math.floor(this.encoreLevel / 2) : 0);
+    let per = basePer;
+    if (density !== 1) {
+      // Fractional densities carry over stochastically so e.g. 1.5x averages out correctly.
+      const scaled = basePer * density;
+      per = Math.floor(scaled) + (this.rng() < scaled - Math.floor(scaled) ? 1 : 0);
+    }
+    const count = Math.min(per, cap - alive);
     for (let i = 0; i < count; i++) {
       const def = this.pickEnemyDef(cfg.tierWeights);
       this.spawnEnemy(def, cfg.modChance);
@@ -1207,7 +1442,7 @@ export class GameEngine {
       behaviors.add(m.behaviorTag);
     }
     const hp = def.hp * hpScale * clamp(hpMult, 0.5, 2.5);
-    let speed = def.speed * clamp(speedMult, 0.6, 1.8);
+    let speed = def.speed * clamp(speedMult, 0.6, 1.8) * clamp(this.mut.enemySpeedMult, 0.5, 2);
     const damage = def.damage * clamp(damageMult, 0.6, 2.2);
     const radius = def.radius * clamp(sizeMult, 0.7, 1.6);
     let cadence = Math.max(1, def.beatCadence);
@@ -1316,6 +1551,8 @@ export class GameEngine {
   private spawnEnemy(def: EnemyDefinition, modChance: number, at?: { x: number; y: number }): SimEnemy {
     const pos = at ?? this.spawnPosition(440);
     const mods = this.activeMods.filter(() => this.rng() < modChance);
+    // Chaos Mods: phase-rolled extra modifiers stack on top (at most 3 total to stay readable).
+    for (const m of this.chaosMods) if (mods.length < 3 && this.rng() < 0.6) mods.push(m);
     const e = this.createEnemy(def, pos.x, pos.y, mods, this.difficultyScale());
     this.registerEnemy(e);
     for (let i = 0; i < 8; i++) {
@@ -1382,7 +1619,7 @@ export class GameEngine {
       p.vy = this.dashDirY * DASH_SPEED;
       if (this.rng() < 0.6) this.spawnParticle(p.x, p.y, 0, 0, this.genre.palette.highlight, 4, 0.25);
     } else {
-      const speed = PLAYER_BASE_SPEED * this.moveSpeedMult() * slow;
+      const speed = (this.character?.moveSpeed ?? PLAYER_BASE_SPEED) * this.moveSpeedMult() * slow;
       const tx = this.moveX * speed;
       const ty = this.moveY * speed;
       const k = 1 - Math.exp(-dt * 14);
@@ -1402,12 +1639,15 @@ export class GameEngine {
   }
 
   private updateOrbitals(): void {
-    const n = this.upgradeStacks('orbital_disc');
+    const upgradeDiscs = this.upgradeStacks('orbital_disc');
+    // Scratch Necro's starting disc + synergy evolutions add to the relic discs.
+    const n = upgradeDiscs + (this.character?.startingOrbitals ?? 0) + Math.max(0, Math.floor(this.syn.extraOrbitals));
     this.orbitals.length = 0;
     if (n <= 0) return;
     const p = this.player;
     const orbitR = 64 + n * 4;
-    const dmg = absAmount(this.upgradeTotal('orbital_disc') / n, 10) * this.damageMult();
+    const perDisc = upgradeDiscs > 0 ? absAmount(this.upgradeTotal('orbital_disc') / upgradeDiscs, 10) : 10;
+    const dmg = perDisc * this.damageMult();
     for (let i = 0; i < n; i++) {
       const a = this.time * 3.4 + (i / n) * Math.PI * 2;
       this.orbitals.push({ x: p.x + Math.cos(a) * orbitR, y: p.y + Math.sin(a) * orbitR, radius: 9 });
@@ -1430,10 +1670,11 @@ export class GameEngine {
 
   private performAttack(judgment: BeatJudgment, errorMs: number): void {
     const p = this.player;
-    this.attackCooldown = ATTACK_COOLDOWN;
+    const style = this.character?.weaponStyle;
+    this.attackCooldown = ATTACK_COOLDOWN * this.attackCooldownMult();
     p.attackAnimTimer = ATTACK_ANIM_TIME;
-    const arc = BASE_ATTACK_ARC * this.arcMult();
-    const range = BASE_ATTACK_RANGE * this.rangeMult();
+    const arc = (this.character?.attackArc ?? BASE_ATTACK_ARC) * this.arcMult();
+    const range = (this.character?.attackRange ?? BASE_ATTACK_RANGE) * this.rangeMult();
     this.attackVisual = {
       active: true,
       angle: p.aimAngle,
@@ -1442,13 +1683,18 @@ export class GameEngine {
       judgment,
       timer: ATTACK_ANIM_TIME,
       maxTimer: ATTACK_ANIM_TIME,
+      style,
     };
     this.lastJudgment = judgment;
     this.lastJudgmentTime = this.songTime;
 
-    if (judgment === 'OFF' && this.settings.strictBeatMode) {
+    if (judgment === 'OFF' && this.isStrictBeat()) {
       this.offHits++;
       this.combo = 0;
+      this.perfectChain = 0;
+      // Iron Beat: off-beat misses also bleed Groove.
+      if (this.mut.strictBeatWindow) p.groove = Math.max(0, p.groove - 10);
+      this.registerStyle('OFF');
       this.spawnText(p.x, p.y - 30, 'MISS', JUDGMENT_COLOR.OFF, 0.6);
       this.audio?.playSlash?.('OFF');
       this.emit({ type: 'miss' });
@@ -1460,18 +1706,23 @@ export class GameEngine {
     if (judgment === 'PERFECT') {
       this.perfectHits++;
       this.combo++;
-      mult *= 1 + pct(this.upgradeTotal('crit_perfect'));
-      this.score += 50 * (1 + Math.min(this.combo, 100) * 0.02);
+      this.perfectChain++;
+      this.maxPerfectChain = Math.max(this.maxPerfectChain, this.perfectChain);
+      mult *= 1 + pct(this.upgradeTotal('crit_perfect')) + this.perfectCritBonus();
+      this.addScore(50 * (1 + Math.min(this.combo, 100) * 0.02));
     } else if (judgment === 'GOOD') {
       this.goodHits++;
       this.combo++;
-      this.score += 20 * (1 + Math.min(this.combo, 100) * 0.02);
+      this.perfectChain = 0;
+      this.addScore(20 * (1 + Math.min(this.combo, 100) * 0.02));
     } else {
       this.offHits++;
       this.combo = 0;
+      this.perfectChain = 0;
     }
     this.addGroove(JUDGMENT_GROOVE[judgment]);
     this.maxCombo = Math.max(this.maxCombo, this.combo);
+    this.registerStyle(judgment);
 
     const comboBonus = 1 + Math.min(this.combo, 50) * 0.01;
     const dmg = BASE_ATTACK_DAMAGE * this.damageMult() * mult * comboBonus;
@@ -1485,10 +1736,16 @@ export class GameEngine {
       if (d > range + e.radius) continue;
       const tolerance = d > 0 ? Math.asin(Math.min(1, e.radius / d)) : Math.PI;
       if (Math.abs(wrapAngle(Math.atan2(dy, dx) - p.aimAngle)) > arc / 2 + tolerance) continue;
-      const kb = e.isBoss ? 40 : judgment === 'PERFECT' ? 320 : 220;
-      this.damageEnemy(e, dmg, judgment, (dx / (d || 1)) * kb, (dy / (d || 1)) * kb, false);
+      let kb = e.isBoss ? 40 : judgment === 'PERFECT' ? 320 : 220;
+      if (style === 'hammer') kb *= e.isBoss ? 1.5 : 2.2; // Subwoofer Hammer: crushing knockback
+      const nx = dx / (d || 1);
+      const ny = dy / (d || 1);
+      this.damageEnemy(e, dmg, judgment, nx * kb, ny * kb, false);
+      // Twin Break-Daggers: a second, lighter cross-slash on every hit.
+      if (style === 'daggers' && !e.dead) this.damageEnemy(e, dmg * 0.55, judgment, nx * kb * 0.3, ny * kb * 0.3, false);
       hitAny = true;
     }
+    this.weaponFlavor(style, judgment, dmg, range);
 
     // Enemy projectiles can be parried by an on-beat slash.
     if (judgment !== 'OFF') {
@@ -1545,6 +1802,76 @@ export class GameEngine {
     this.emit({ type: 'judgment', judgment, combo: this.combo, errorMs });
   }
 
+  /** Per-DJ-Class signature effects layered on top of the core beat-slash. */
+  private weaponFlavor(style: WeaponStyle | undefined, judgment: BeatJudgment, dmg: number, range: number): void {
+    if (!style || judgment === 'OFF') return;
+    const p = this.player;
+    const ax = Math.cos(p.aimAngle);
+    const ay = Math.sin(p.aimAngle);
+    const color = this.character?.accentColor ?? JUDGMENT_COLOR[judgment];
+
+    if (style === 'hammer') {
+      // Ground slam shockwave at the hammer's impact point.
+      this.addHazard({
+        kind: 'nova',
+        fromPlayer: true,
+        x: clamp(p.x + ax * range * 0.6, 0, WORLD_WIDTH),
+        y: clamp(p.y + ay * range * 0.6, 0, WORLD_HEIGHT),
+        radius: 12,
+        maxRadius: range * (judgment === 'PERFECT' ? 0.9 : 0.65),
+        damagePerTick: dmg * 0.45,
+        slowFactor: 1,
+        life: 0.35,
+        color,
+        ring: true,
+        oneShot: true,
+      });
+      if (judgment === 'PERFECT') this.addTrauma(0.2);
+    } else if (style === 'laser') {
+      // Laser Keytar: a long piercing beam down the aim line.
+      const speed = 900;
+      const life = (range * 2.4) / speed;
+      this.projectiles.push({
+        uid: this.nextUid++,
+        fromPlayer: true,
+        x: p.x + ax * 18,
+        y: p.y + ay * 18,
+        vx: ax * speed,
+        vy: ay * speed,
+        radius: 7,
+        damage: dmg * 0.7,
+        life,
+        maxLife: life,
+        color,
+        pierce: judgment === 'PERFECT' ? 8 : 4,
+        dead: false,
+        hitSet: new Set(),
+      });
+    } else if (style === 'bomb') {
+      // Downbeat Bass-Bombs: explosive AoE at the aim point; downbeats hit harder and wider.
+      const downbeat = ((this.clock.getBeatIndex() % 4) + 4) % 4 === 0;
+      const big = judgment === 'PERFECT' || downbeat;
+      const bx = clamp(p.x + ax * range * 0.75, 0, WORLD_WIDTH);
+      const by = clamp(p.y + ay * range * 0.75, 0, WORLD_HEIGHT);
+      this.addHazard({
+        kind: 'nova',
+        fromPlayer: true,
+        x: bx,
+        y: by,
+        radius: 10,
+        maxRadius: big ? 110 : 70,
+        damagePerTick: dmg * (big ? 1.1 : 0.7),
+        slowFactor: 1,
+        life: 0.4,
+        color,
+        ring: true,
+        oneShot: true,
+      });
+      this.spawnBurst(bx, by, color, big ? 18 : 8);
+      if (big) this.addTrauma(0.25);
+    }
+  }
+
   private addGroove(amount: number): void {
     if (amount <= 0) return;
     const before = this.player.groove;
@@ -1563,6 +1890,9 @@ export class GameEngine {
     p.invulnTimer = HURT_INVULN;
     p.hitFlashTimer = 0.25;
     this.combo = 0;
+    // Taking a hit tanks Style: two "misses" into the recent-accuracy window.
+    this.recentJudgments.push(0, 0);
+    while (this.recentJudgments.length > STYLE_RECENT) this.recentJudgments.shift();
     const a = Math.atan2(p.y - sourceY, p.x - sourceX);
     p.vx += Math.cos(a) * knockback;
     p.vy += Math.sin(a) * knockback;
@@ -1616,9 +1946,11 @@ export class GameEngine {
     this.emit({ type: 'level_up', level: this.player.level, choices: [...choices] });
   }
 
-  private rollUpgradeChoices(n: number): UpgradeDefinition[] {
+  private rollUpgradeChoices(n: number, exclude?: ReadonlySet<string>): UpgradeDefinition[] {
     const weight: Record<UpgradeDefinition['rarity'], number> = { COMMON: 60, RARE: 28, LEGENDARY: 9 };
-    const avail = this.upgradePool.filter((u) => (this.activeUpgrades[u.id] ?? 0) < Math.max(1, u.maxStacks));
+    const avail = this.upgradePool.filter(
+      (u) => (this.activeUpgrades[u.id] ?? 0) < Math.max(1, u.maxStacks) && !exclude?.has(u.id),
+    );
     const result: UpgradeDefinition[] = [];
     while (result.length < n && avail.length > 0) {
       const total = avail.reduce((s, u) => s + (weight[u.rarity] ?? 30), 0);
@@ -1665,28 +1997,178 @@ export class GameEngine {
   }
 
   private damageMult(): number {
-    return Math.max(0.1, 1 + pct(this.upgradeTotal('damage_pct')));
+    const relics = Math.max(0.1, 1 + pct(this.upgradeTotal('damage_pct')) + this.syn.damagePct);
+    const loadout = (this.character?.damageMult ?? 1) * this.meta.damageMult * this.mut.playerDamageMult;
+    return Math.max(0.1, relics * loadout);
   }
   private arcMult(): number {
     return clamp(1 + pct(this.upgradeTotal('attack_arc')), 0.5, 3.2);
   }
   private rangeMult(): number {
-    return clamp(1 + pct(this.upgradeTotal('attack_range')), 0.5, 3);
+    return clamp(1 + pct(this.upgradeTotal('attack_range')) + this.syn.rangePct, 0.5, 3.5);
   }
   private moveSpeedMult(): number {
     return clamp(1 + pct(this.upgradeTotal('move_speed')), 0.5, 2.5);
   }
   private beatWindowScale(): number {
-    return clamp(1 + pct(this.upgradeTotal('beat_window')), 0.5, 2.5);
+    const relics = clamp(1 + pct(this.upgradeTotal('beat_window')), 0.5, 2.5);
+    const tightSync = 1 + Math.max(0, this.meta.beatWindowMs) / PERFECT_WINDOW_MS;
+    const iron = this.mut.strictBeatWindow ? 0.8 : 1;
+    return clamp(relics * tightSync * iron, 0.4, 3);
   }
   private dashCooldownMult(): number {
     return clamp(1 - pct(this.upgradeTotal('dash_cooldown')), 0.25, 1);
   }
   private grooveGainMult(): number {
-    return Math.max(0, 1 + pct(this.upgradeTotal('groove_gain')));
+    const relics = Math.max(0, 1 + pct(this.upgradeTotal('groove_gain')) + this.syn.grooveGainPct);
+    return relics * (this.character?.grooveGainMult ?? 1);
   }
   private magnetRange(): number {
-    return 70 * (1 + pct(this.upgradeTotal('xp_magnet')));
+    const necro = this.character?.weaponStyle === 'orbital' ? 1.5 : 1; // Scratch Necro's spectral pull
+    return 70 * (1 + pct(this.upgradeTotal('xp_magnet'))) * this.meta.magnetMult * necro;
+  }
+
+  // ---- Phase C helpers
+
+  private isStrictBeat(): boolean {
+    return this.settings.strictBeatMode || this.mut.strictBeatWindow;
+  }
+
+  /** Attack cooldown multiplier from DJ Class weapon weight and FEVER cadence. */
+  private attackCooldownMult(): number {
+    const style = this.character?.weaponStyle;
+    const weight = style === 'daggers' ? 0.7 : style === 'hammer' ? 1.3 : 1;
+    return weight / (this.feverTimer > 0 ? FEVER_CADENCE_MULT : 1);
+  }
+
+  /** Extra PERFECT crit multiplier from DJ Class, Gold Stylus meta, and synergies. */
+  private perfectCritBonus(): number {
+    const cls = this.character ? this.character.critPerfectBonus * 0.4 : 0;
+    return cls + this.meta.critPerfectBonus + this.syn.critMult;
+  }
+
+  /** All score flows through here: Remix Mutator bonus × FEVER multiplier. */
+  private addScore(amount: number): void {
+    if (!(amount > 0)) return;
+    this.score += amount * this.mut.scoreMult * (this.feverTimer > 0 ? FEVER_REWARD_MULT : 1);
+  }
+
+  private scaledXp(amount: number): number {
+    const mult = this.mut.xpMult * (this.feverTimer > 0 ? FEVER_REWARD_MULT : 1);
+    return mult === 1 ? amount : Math.max(1, Math.round(amount * mult));
+  }
+
+  /** Records a strike in the recent-accuracy window and refreshes Style Rank. */
+  private registerStyle(judgment: BeatJudgment): void {
+    this.recentJudgments.push(judgment === 'PERFECT' ? 1 : judgment === 'GOOD' ? 0.55 : 0);
+    while (this.recentJudgments.length > STYLE_RECENT) this.recentJudgments.shift();
+    this.lastStyleActionTime = this.time;
+    this.refreshStyle();
+  }
+
+  /** Style score (0..100): half from combo, half from recent beat accuracy, minus idle decay. */
+  private computeStyleScore(): number {
+    const comboPart = (Math.min(this.combo, 40) / 40) * 50;
+    const n = this.recentJudgments.length;
+    // Accuracy only counts fully once the window has some history.
+    const acc = n > 0 ? this.recentJudgments.reduce((s, v) => s + v, 0) / Math.max(n, 6) : 0;
+    const idle = Math.max(0, this.time - this.lastStyleActionTime - STYLE_IDLE_GRACE) * STYLE_IDLE_DECAY;
+    return clamp(comboPart + acc * 50 - idle, 0, 100);
+  }
+
+  private refreshStyle(): void {
+    this.styleScore = this.computeStyleScore();
+    const next = styleRankFor(this.styleScore);
+    if (next === this.styleRank) return;
+    const prev = this.styleRank;
+    const up = STYLE_RANKS.indexOf(next) > STYLE_RANKS.indexOf(prev);
+    this.styleRank = next;
+    if (STYLE_RANKS.indexOf(next) > STYLE_RANKS.indexOf(this.peakStyleRank)) this.peakStyleRank = next;
+    this.emit({ type: 'style_rank', rank: next, previous: prev });
+    if (up && STYLE_RANKS.indexOf(next) >= 3) {
+      this.spawnText(this.player.x, this.player.y - 78, `STYLE ${next}!`, STYLE_RANK_COLOR[next], 1.1);
+    }
+    if (up && STYLE_RANKS.indexOf(next) >= FEVER_RANK_INDEX) this.activateFever(false);
+  }
+
+  private updateStyle(dt: number): void {
+    if (this.feverTimer > 0) {
+      this.feverTimer = Math.max(0, this.feverTimer - dt);
+      if (this.feverTimer > 0 && Math.floor(this.time * 20) % 2 === 0) {
+        const a = this.time * 7;
+        this.spawnParticle(this.player.x + Math.cos(a) * 18, this.player.y + Math.sin(a) * 18, 0, -40, FEVER_GOLD, 2, 0.4);
+      }
+      if (this.feverTimer === 0) {
+        this.feverCooldown = FEVER_COOLDOWN;
+        this.emit({ type: 'fever', active: false });
+      }
+    } else if (this.feverCooldown > 0) {
+      this.feverCooldown = Math.max(0, this.feverCooldown - dt);
+      // Still riding S+ when the cooldown ends? Re-ignite.
+      if (this.feverCooldown === 0 && STYLE_RANKS.indexOf(this.styleRank) >= FEVER_RANK_INDEX) this.activateFever(false);
+    }
+    this.refreshStyle();
+  }
+
+  /** Enters (or extends) FEVER OVERDRIVE. `forced` = groove burst, ignoring the cooldown. */
+  private activateFever(forced: boolean): void {
+    if (this.status !== 'PLAYING') return;
+    if (!forced && (this.feverTimer > 0 || this.feverCooldown > 0)) return;
+    const duration = FEVER_BASE_DURATION * (1 + Math.max(0, this.syn.feverDurationPct));
+    const wasActive = this.feverTimer > 0;
+    this.feverTimer = Math.max(this.feverTimer, duration);
+    this.feverCooldown = 0;
+    if (wasActive) return;
+    this.feverCount++;
+    const p = this.player;
+    this.flash = { color: FEVER_GOLD, alpha: 0.5 };
+    this.addTrauma(0.3);
+    this.spawnText(p.x, p.y - 100, '★ FEVER OVERDRIVE ★', FEVER_GOLD, 2);
+    this.spawnText(p.x, p.y - 82, 'x2 SCORE · x2 XP · +35% CADENCE', '#fff6a8', 1.6);
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2;
+      this.spawnParticle(p.x, p.y, Math.cos(a) * 240, Math.sin(a) * 240, FEVER_GOLD, 3, 0.6);
+    }
+    this.emit({ type: 'fever', active: true });
+  }
+
+  /** Activates any newly-completed Overclocked Relic Synergies. */
+  private checkSynergies(): void {
+    const owned = new Set(this.synergies.map((s) => s.id));
+    const fresh = findActiveSynergies(this.activeUpgrades).filter((s) => !owned.has(s.id));
+    if (fresh.length === 0) return;
+    const p = this.player;
+    fresh.forEach((s, i) => {
+      this.synergies.push(s);
+      const y = p.y - 110 - i * 22;
+      this.spawnText(p.x, y, `${s.icon} SYNERGY: ${s.name.toUpperCase()} ${s.icon}`, s.color, 2.6);
+      this.spawnText(p.x, y + 14, `[${s.effectTag}] ${s.bonusDescription}`, '#ffffff', 2.2);
+      this.spawnBurst(p.x, p.y, s.color, 40);
+      this.emit({ type: 'synergy', id: s.id, name: s.name, icon: s.icon, color: s.color });
+    });
+    this.recomputeSynergyBonuses();
+    this.flash = { color: fresh[0].color, alpha: 0.6 };
+    this.addTrauma(0.4);
+  }
+
+  private recomputeSynergyBonuses(): void {
+    const t: SynergyTotals = { ...ZERO_SYNERGY };
+    for (const s of this.synergies) {
+      for (const k of Object.keys(t) as (keyof SynergyTotals)[]) t[k] += s.statBonuses[k] ?? 0;
+    }
+    this.syn = t;
+  }
+
+  private computeCredits(victory: boolean): number {
+    return computeRunCredits({
+      score: this.score,
+      kills: this.kills,
+      bossesDefeated: this.bossesDefeated,
+      victory,
+      levelReached: this.player.level,
+      mutatorCreditMult: this.mut.creditMult,
+      metaCreditMult: this.meta.creditMult,
+    });
   }
 
   // ===================================================================================
@@ -2572,7 +3054,7 @@ export class GameEngine {
       this.audio?.playHit?.();
     }
 
-    const steal = pct(this.upgradeTotal('lifesteal'));
+    const steal = pct(this.upgradeTotal('lifesteal')) + this.syn.lifestealPct;
     if (steal > 0 && judgment !== null) this.healPlayer(dmg * steal * 0.25);
 
     if (e.behaviors.has('break_clone') && !e.cloned && e.hp > 0 && e.hp < e.maxHp * 0.5) {
@@ -2615,7 +3097,8 @@ export class GameEngine {
 
     if (rewards) {
       this.kills++;
-      this.score += Math.round(e.xpValue * 10 * (1 + Math.min(this.combo, 100) * 0.05) * (e.isBoss ? 5 : 1));
+      if (e.isBoss) this.bossesDefeated++;
+      this.addScore(Math.round(e.xpValue * 10 * (1 + Math.min(this.combo, 100) * 0.05) * (e.isBoss ? 5 : 1)));
       const orbs = e.isBoss ? 12 : 1;
       for (let i = 0; i < orbs; i++) {
         const a = this.rng() * Math.PI * 2;
@@ -2898,8 +3381,8 @@ export class GameEngine {
       if (d <= collectR) {
         pk.dead = true;
         if (pk.kind === 'xp') {
-          this.score += pk.value;
-          this.gainXp(pk.value);
+          this.addScore(pk.value);
+          this.gainXp(this.scaledXp(pk.value));
         } else if (pk.kind === 'heal') {
           this.healPlayer(pk.value);
         } else {
@@ -2984,6 +3467,12 @@ export class GameEngine {
     this.moveX = 0;
     this.moveY = 0;
     this.summaryCache = null;
+    if (this.feverTimer > 0) {
+      this.feverTimer = 0;
+      this.emit({ type: 'fever', active: false });
+    }
+    // An encore run already cleared the track, so it keeps the victory bonus.
+    this.creditsEarned = this.computeCredits(victory || this.encore);
     const summary = this.getRunSummary();
     this.emit(victory ? { type: 'victory', summary } : { type: 'game_over', summary });
   }
@@ -3004,6 +3493,14 @@ export class GameEngine {
       accuracyPct: total > 0 ? Math.round(((this.perfectHits + this.goodHits * 0.5) / total) * 1000) / 10 : 0,
       durationSec: Math.round(this.songTime),
       levelReached: this.player.level,
+      characterId: this.character?.id,
+      mutators: [...this.mutatorIds],
+      creditsEarned: this.getCreditsEarned(),
+      peakStyleRank: this.peakStyleRank,
+      synergies: this.synergies.map((s) => s.id),
+      bossesDefeated: this.bossesDefeated,
+      feverCount: this.feverCount,
+      maxPerfectChain: this.maxPerfectChain,
     };
     if (this.status === 'VICTORY' || this.status === 'GAME_OVER') this.summaryCache = summary;
     return summary;
@@ -3041,6 +3538,15 @@ export class GameEngine {
       pendingUpgradeChoices: [...this.pendingChoices],
       activeBoss: boss ? this.toEnemyEntity(boss) : null,
       enemyCount: this.enemies.length,
+      styleRank: this.styleRank,
+      styleScore: this.styleScore,
+      feverActive: this.feverTimer > 0,
+      feverTimer: this.feverTimer,
+      activeSynergies: this.synergies.map((s) => s.id),
+      rerollsLeft: this.rerollsLeft,
+      characterId: this.character?.id,
+      mutators: [...this.mutatorIds],
+      creditsEarned: this.getCreditsEarned(),
     };
   }
 

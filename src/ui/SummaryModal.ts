@@ -1,3 +1,5 @@
+import { SYNERGIES } from '../data/synergies';
+import type { TrophyDef } from '../data/trophies';
 import type { RunSummary } from '../types/game';
 import { getGenre, getSubgenre } from './adapters';
 import { button, fmtNum, fmtTime, h, kbd } from './dom';
@@ -10,6 +12,15 @@ export interface SummaryHandlers {
   onEncore?: () => void;
 }
 
+export interface SummaryExtras {
+  /** Trophies unlocked by this run. */
+  newTrophies?: TrophyDef[];
+  /** Beat Credits balance after payout. */
+  totalCredits?: number;
+  /** Credits paid out for this run (defaults to run.creditsEarned). */
+  creditsPaid?: number;
+}
+
 function grade(acc: number, victory: boolean): string {
   if (!victory) return acc >= 85 ? 'B' : acc >= 65 ? 'C' : 'D';
   return acc >= 95 ? 'S' : acc >= 85 ? 'A' : acc >= 70 ? 'B' : 'C';
@@ -19,8 +30,12 @@ export class SummaryModal {
   readonly el: HTMLElement;
   private readonly victory: boolean;
 
-  constructor(run: RunSummary, isNewBest: boolean, private readonly handlers: SummaryHandlers) {
+  constructor(run: RunSummary, isNewBest: boolean, private readonly handlers: SummaryHandlers, extras: SummaryExtras = {}) {
     this.victory = run.victory;
+    const credits = extras.creditsPaid ?? run.creditsEarned;
+    const synergies = (run.synergies ?? []).map((id) => SYNERGIES.find((s) => s.id === id)).filter((s) => s !== undefined);
+    const trophies = extras.newTrophies ?? [];
+    const trophyBonus = trophies.reduce((n, t) => n + t.creditReward, 0);
     const g = getGenre(run.parentGenre);
     const acc = Math.max(0, Math.min(100, run.accuracyPct));
     this.el = h(
@@ -58,7 +73,39 @@ export class SummaryModal {
           stat('KILLS', fmtNum(run.kills)),
           stat('LEVEL', `${run.levelReached}`),
           stat('TIME', fmtTime(run.durationSec)),
+          run.peakStyleRank ? stat('PEAK STYLE', run.peakStyleRank) : null,
+          credits !== undefined ? stat('BEAT CREDITS', `+¢${fmtNum(credits)}`) : null,
         ),
+        credits !== undefined
+          ? h(
+              'div',
+              { class: 'credit-payout ps1-inset' },
+              h('span', { class: 'credit-pill' }, `+¢ ${fmtNum(credits + trophyBonus)}`),
+              trophyBonus > 0 ? h('span', { class: 'ps1-sub' }, ` (incl. ¢${fmtNum(trophyBonus)} trophy rewards)`) : null,
+              extras.totalCredits !== undefined ? h('span', { class: 'ps1-sub' }, ` · BALANCE ¢ ${fmtNum(extras.totalCredits)}`) : null,
+              run.mutators && run.mutators.length > 0 ? h('span', { class: 'ps1-sub' }, ` · ${run.mutators.length} MUTATOR${run.mutators.length === 1 ? '' : 'S'}`) : null,
+            )
+          : null,
+        synergies.length > 0
+          ? h(
+              'div',
+              { class: 'summary-section' },
+              h('div', { class: 'shop-label' }, 'OVERCLOCKED SYNERGIES'),
+              h('div', { class: 'chip-row' }, synergies.map((s) => h('span', { class: 'pill', style: { '--pill-color': s.color }, attrs: { title: s.bonusDescription } }, `${s.icon} ${s.name}`))),
+            )
+          : null,
+        trophies.length > 0
+          ? h(
+              'div',
+              { class: 'summary-section' },
+              h('div', { class: 'shop-label' }, '🏆 NEW TROPHIES'),
+              h(
+                'div',
+                { class: 'chip-row' },
+                trophies.map((t) => h('span', { class: 'pill trophy-pill', style: { '--pill-color': t.color }, attrs: { title: t.description } }, `${t.icon} ${t.name} · ${t.tier} · +¢${t.creditReward}`)),
+              ),
+            )
+          : null,
         isNewBest ? h('p', { class: 'press-start', style: 'text-align:center;margin:14px 0 0' }, '★ NEW HIGH SCORE SAVED TO MEMORY CARD ★') : null,
         h(
           'div',

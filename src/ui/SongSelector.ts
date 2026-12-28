@@ -13,6 +13,7 @@ import {
   type TrackMeta,
 } from './adapters';
 import { button, clamp, clear, h } from './dom';
+import { LoadoutBar, type LoadoutOptions } from './LoadoutBar';
 
 export type SongSelectorTab = 'youtube' | 'jukebox' | 'synth' | 'local';
 
@@ -276,13 +277,17 @@ export class SongSelector {
   private readonly body: HTMLElement;
   private tab: SongSelectorTab;
   private localUrl: string | null = null;
+  /** DJ Class + Remix Mutator picker (present when `loadout` options are given). */
+  readonly loadout: LoadoutBar | null;
 
   constructor(
     initialTab: SongSelectorTab,
     private readonly savedTracks: SongTrack[],
     private readonly handlers: SongSelectorHandlers,
+    loadout?: LoadoutOptions,
   ) {
     this.tab = initialTab;
+    this.loadout = loadout ? new LoadoutBar(loadout) : null;
     this.tabBar = h('div', { class: 'tabs', attrs: { role: 'tablist' } });
     this.body = h('div', { class: 'tab-panel', attrs: { role: 'tabpanel' } });
     this.el = h(
@@ -297,6 +302,7 @@ export class SongSelector {
           h('h2', { class: 'ps1-title', style: 'font-size:16px' }, '◆ SELECT TRACK'),
           button('◀ Back', () => handlers.onBack(), 'ps1-btn--small'),
         ),
+        this.loadout?.el ?? null,
         this.tabBar,
         h('div', { class: 'ps1-win' }, this.body),
       ),

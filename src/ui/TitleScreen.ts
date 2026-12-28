@@ -6,14 +6,18 @@ export interface TitleScreenHandlers {
   onQuickJam(): void;
   onCodex(): void;
   onSettings(): void;
+  /** Opens the Beat Shop & DJ Classes room (optional for backward compatibility). */
+  onShop?(): void;
 }
 
 export class TitleScreen {
   readonly el: HTMLElement;
   private readonly scoreEl: HTMLElement;
+  private readonly creditsEl: HTMLElement;
 
-  constructor(highScore: number, runs: number, private readonly handlers: TitleScreenHandlers) {
+  constructor(highScore: number, runs: number, private readonly handlers: TitleScreenHandlers, credits = 0) {
     this.scoreEl = h('div', { class: 'memcard-value' }, fmtNum(highScore));
+    this.creditsEl = h('span', { class: 'credit-pill', attrs: { title: 'Beat Credits', 'aria-live': 'polite' } }, `¢ ${fmtNum(credits)}`);
 
     const logo = h(
       'h1',
@@ -37,6 +41,7 @@ export class TitleScreen {
       button('Curated Jukebox', () => handlers.onPlay('jukebox'), 'ps1-btn--block'),
       h('hr', { class: 'ps1-divider' }),
       button(['⚡ Quick Synth Jam'], () => handlers.onQuickJam(), 'ps1-btn--go ps1-btn--block'),
+      handlers.onShop ? button(['💾 Beat Shop & Classes'], () => handlers.onShop?.(), 'ps1-btn--shop ps1-btn--block') : null,
       button('Bestiary Codex', () => handlers.onCodex(), 'ps1-btn--block'),
       button('Settings', () => handlers.onSettings(), 'ps1-btn--block'),
     );
@@ -52,6 +57,7 @@ export class TitleScreen {
         this.scoreEl,
         h('div', { class: 'memcard-teeth' }),
       ),
+      this.creditsEl,
       runs > 0 ? h('div', { class: 'badge' }, `${runs} RUN${runs === 1 ? '' : 'S'}`) : null,
     );
 
@@ -76,6 +82,10 @@ export class TitleScreen {
 
   setHighScore(score: number): void {
     this.scoreEl.textContent = fmtNum(score);
+  }
+
+  setCredits(credits: number): void {
+    this.creditsEl.textContent = `¢ ${fmtNum(credits)}`;
   }
 
   /** Title-only shortcuts. Returns true if handled. */

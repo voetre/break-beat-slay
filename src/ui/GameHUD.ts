@@ -49,8 +49,12 @@ export class GameHUD {
   private readonly muteBtn: HTMLButtonElement;
   private readonly volSlider: HTMLInputElement;
   private readonly deckDisc: HTMLElement;
+  private readonly styleCell: HTMLElement;
+  private readonly styleBadge: HTMLElement;
+  private readonly feverTag: HTMLElement;
+  private readonly synergyPill: HTMLElement;
 
-  private last = { hp: -1, maxHp: -1, level: -1, score: -1, kills: -1, combo: -1, phase: '' };
+  private last = { hp: -1, maxHp: -1, level: -1, score: -1, kills: -1, combo: -1, phase: '', rank: '', fever: false, synergies: -1 };
 
   constructor(track: SongTrack, volume: number, handlers: HUDHandlers) {
     /* --- top bar --- */
@@ -65,6 +69,11 @@ export class GameHUD {
     this.killsVal = h('span', { class: 'hud-value' }, '0');
     this.comboVal = h('span', { class: 'hud-value' }, '0');
     this.phaseVal = h('span', { class: 'hud-value phase-tag' }, 'INTRO');
+    this.styleBadge = h('span', { class: 'style-rank rank-D', attrs: { 'aria-label': 'Style rank D' } }, 'D');
+    this.feverTag = h('span', { class: 'fever-tag' }, 'FEVER!');
+    this.styleCell = cell('STYLE', h('span', { class: 'style-wrap' }, this.styleBadge, this.feverTag));
+    this.styleCell.classList.add('style-cell');
+    this.synergyPill = h('span', { class: 'synergy-pill', attrs: { title: 'Active Overclocked Relic Synergies' } }, '🧬 0');
 
     const top = h(
       'div',
@@ -76,6 +85,8 @@ export class GameHUD {
       cell('KILLS', this.killsVal),
       cell('COMBO', this.comboVal),
       cell('PHASE', this.phaseVal),
+      this.styleCell,
+      cell('SYNERGY', this.synergyPill),
       h('div', { class: 'hud-spacer' }),
       button(['❚❚ ', kbd('ESC')], () => handlers.onPause(), 'hud-pause ps1-btn--small', { 'aria-label': 'Pause' }),
     );
@@ -213,7 +224,38 @@ export class GameHUD {
       this.last.phase = s.phase;
     }
 
+    this.renderStyle(s);
     this.renderBeat(s.beatIndex, s.beatProgress);
+  }
+
+  /** Style Rank badge (pulses on rank change) + FEVER glow + synergy count. */
+  private renderStyle(s: GameStateSnapshot): void {
+    const rank = s.styleRank ?? 'D';
+    if (rank !== this.last.rank) {
+      this.styleBadge.textContent = rank;
+      this.styleBadge.className = `style-rank rank-${rank}`;
+      void this.styleBadge.offsetWidth; // restart pulse animation
+      this.styleBadge.classList.add('is-pulse');
+      this.styleBadge.setAttribute('aria-label', `Style rank ${rank}`);
+      this.last.rank = rank;
+    }
+    const fever = !!s.feverActive;
+    if (fever !== this.last.fever) {
+      this.styleCell.classList.toggle('is-fever', fever);
+      this.el.classList.toggle('hud--fever', fever);
+      this.last.fever = fever;
+    }
+    const syn = s.activeSynergies?.length ?? 0;
+    if (syn !== this.last.synergies) {
+      this.synergyPill.textContent = `🧬 ${syn}`;
+      this.synergyPill.classList.toggle('is-on', syn > 0);
+      if (syn > this.last.synergies && this.last.synergies >= 0) {
+        this.synergyPill.classList.remove('is-pop');
+        void this.synergyPill.offsetWidth;
+        this.synergyPill.classList.add('is-pop');
+      }
+      this.last.synergies = syn;
+    }
   }
 
   /** Driven by the engine's `judgment` events so every hit flashes, even repeats. */

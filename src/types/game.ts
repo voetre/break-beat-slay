@@ -444,7 +444,24 @@ export interface GameStateSnapshot {
   pendingUpgradeChoices: UpgradeDefinition[];
   activeBoss: EnemyEntity | null;
   enemyCount: number;
+  // ---- Phase C extras (optional for backward compatibility)
+  /** Live Style Rank: D, C, B, A, S, SS, SSS. */
+  styleRank?: StyleRank;
+  /** 0..100 style meter driving the rank. */
+  styleScore?: number;
+  feverActive?: boolean;
+  /** Seconds of FEVER OVERDRIVE remaining. */
+  feverTimer?: number;
+  /** Active Overclocked Relic Synergy ids. */
+  activeSynergies?: string[];
+  rerollsLeft?: number;
+  characterId?: string;
+  mutators?: string[];
+  /** Beat Credits earned (final once the run has ended). */
+  creditsEarned?: number;
 }
+
+export type StyleRank = 'D' | 'C' | 'B' | 'A' | 'S' | 'SS' | 'SSS';
 
 export interface RunSummary {
   id: string;
@@ -459,6 +476,28 @@ export interface RunSummary {
   accuracyPct: number;
   durationSec: number;
   levelReached: number;
+  // ---- Phase C extras (optional for backward compatibility)
+  characterId?: string;
+  mutators?: string[];
+  creditsEarned?: number;
+  /** Highest Style Rank reached during the run. */
+  peakStyleRank?: StyleRank;
+  synergies?: string[];
+  bossesDefeated?: number;
+  feverCount?: number;
+  /** Longest streak of consecutive PERFECT strikes. */
+  maxPerfectChain?: number;
+}
+
+/** Lifetime counters used for career trophies. */
+export interface CareerStats {
+  kills: number;
+  bossesDefeated: number;
+  fevers: number;
+  runs: number;
+  victories: number;
+  /** Parent genres with at least one completed (victorious) run. */
+  genresCleared: string[];
 }
 
 export interface SaveData {
@@ -469,4 +508,13 @@ export interface SaveData {
   runHistory: RunSummary[];
   highScore: number;
   settings: GameSettings;
+  // ---- Phase C meta-progression (optional in old saves; sanitized with defaults)
+  beatCredits?: number;
+  metaLevels?: Record<string, number>;
+  unlockedCharacters?: string[];
+  selectedCharacter?: string;
+  unlockedTrophies?: string[];
+  /** Last-used Remix Mutators. */
+  selectedMutators?: string[];
+  careerStats?: CareerStats;
 }

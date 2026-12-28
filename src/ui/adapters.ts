@@ -25,7 +25,7 @@ import { Renderer, INTERNAL_HEIGHT, INTERNAL_WIDTH, type RenderWorld as DrawWorl
 import { BeatClock } from '../audio/BeatClock';
 import { SynthEngine } from '../audio/SynthEngine';
 import { YouTubeBridge, fetchYouTubeMetadata, analyzeLocalAudioBpm } from '../audio/YouTubeBridge';
-import { GameEngine } from '../game/GameEngine';
+import { GameEngine, type GameEngineOptions } from '../game/GameEngine';
 import type { SaveManager } from '../game/SaveManager';
 
 export { analyzeLocalAudioBpm };
@@ -347,8 +347,10 @@ export class GameView {
     track: SongTrack,
     settings: GameSettings,
     deck: MusicDeck,
+    /** DJ Class / Remix Mutators / Meta-Shop levels for this run. */
+    loadout: Pick<GameEngineOptions, 'characterId' | 'mutators' | 'metaLevels'> = {},
   ) {
-    this.engine = new GameEngine({ track, settings, audio: deck.synth, clock: deck.clock });
+    this.engine = new GameEngine({ track, settings, audio: deck.synth, clock: deck.clock, ...loadout });
     this.genre = GENRES[track.parentGenre];
     this.subgenres = track.subgenres.map((s) => SUBGENRES[s]).filter((s): s is SubgenreModifier => s !== undefined);
     this.buffer = document.createElement('canvas');

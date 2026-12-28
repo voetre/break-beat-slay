@@ -918,6 +918,24 @@ export class Renderer {
     ctx.ellipse(x, y + 6, 7, 3, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    // FEVER OVERDRIVE: pulsing golden aura behind the player
+    if (state.feverActive) {
+      const r = 15 + beatPulse * 5;
+      ctx.save();
+      ctx.globalAlpha = 0.35 + beatPulse * 0.3;
+      ctx.fillStyle = '#ffd23f';
+      ctx.beginPath();
+      ctx.ellipse(x, y - 4, r, r * 0.9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = '#fff6a8';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(x, y - 4, r + 3, (r + 3) * 0.9, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     const speed = Math.hypot(p.vx, p.vy);
     const frame = speed > 8 ? Math.floor(p.walkPhase * 8) : Math.floor(state.beatIndex) & 1;
     const attacking = p.attackAnimTimer > 0;
