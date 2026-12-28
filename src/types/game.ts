@@ -34,7 +34,19 @@ export type ParentGenreId =
   | 'chiptune'
   | 'celtic'
   | 'bossa'
-  | 'world';
+  | 'world'
+  | 'soul'
+  | 'gospel'
+  | 'opera'
+  | 'swing'
+  | 'surf'
+  | 'emo'
+  | 'shoegaze'
+  | 'vaporwave'
+  | 'hyperpop'
+  | 'hardcore'
+  | 'flamenco'
+  | 'enka';
 
 export type SubgenreId =
   | 'acid'
@@ -96,7 +108,19 @@ export type SubgenreId =
   | 'mariachi'
   | 'klezmer'
   | 'taiko'
-  | 'dungeon_synth';
+  | 'dungeon_synth'
+  | 'motown'
+  | 'symphonic'
+  | 'mathcore'
+  | 'speedcore'
+  | 'witchhouse'
+  | 'nightcore'
+  | 'futurebass'
+  | 'ukgarage'
+  | 'soca'
+  | 'zydeco'
+  | 'polka'
+  | 'gregorian';
 
 export type FloorPattern =
   | 'grid'
@@ -588,6 +612,9 @@ export interface SaveData {
   unlockedCharacters?: string[];
   selectedCharacter?: string;
   unlockedTrophies?: string[];
+  // ---- Phase F Daily Challenge persistence
+  dailyCompletedDates?: string[];
+  dailyBestScores?: Record<string, number>;
   /** Last-used Remix Mutators. */
   selectedMutators?: string[];
   careerStats?: CareerStats;
