@@ -129,6 +129,7 @@ const MAX_AFTERIMAGES = 14;
 const MAX_DECALS = 48;
 const MAX_GLOW_CACHE = 64;
 const DUST_COUNT = 26;
+const BOSS_WARNING_DURATION = 1.8;
 
 export class Renderer {
   private scanlineCanvas: HTMLCanvasElement | null = null;
@@ -143,6 +144,9 @@ export class Renderer {
   private speedLineTimer = 0;
   private chromaFlashTimer = 0;
   private lastKillCount = 0;
+  private lastBossUid: number | null = null;
+  private bossWarningTimer = 0;
+  private bossWarningName = '';
 
   private getGlowSprite(color: string): HTMLCanvasElement {
     const existing = this.glowCache.get(color);
@@ -221,7 +225,24 @@ export class Renderer {
       this.chromaFlashTimer = 0;
       this.lastKillCount = state.kills;
       this.ghostTimer = 0;
+      this.lastBossUid = null;
+      this.bossWarningTimer = 0;
+      this.bossWarningName = '';
       this.ensureDustMotes();
+    }
+
+    // Track boss spawn for PS1 BOSS WARNING splash banner
+    if (state.elapsedSec < 1 || !state.activeBoss) {
+      this.lastBossUid = null;
+      this.bossWarningTimer = 0;
+      this.bossWarningName = '';
+    } else if (state.activeBoss.hp > 0 && state.activeBoss.uid !== this.lastBossUid) {
+      this.lastBossUid = state.activeBoss.uid;
+      this.bossWarningTimer = BOSS_WARNING_DURATION;
+      this.bossWarningName = state.activeBoss.name.toUpperCase();
+    }
+    if (this.bossWarningTimer > 0) {
+      this.bossWarningTimer = Math.max(0, this.bossWarningTimer - dt);
     }
 
     // Track enemy deaths between frames to spawn fading arena floor decals
@@ -529,13 +550,21 @@ export class Renderer {
       this.drawBossBar(ctx, state.activeBoss, genre, beatPulse);
     }
 
-    // 14. Optional PS1 CRT scanlines & vignette
+    // 13b. PS1 BOSS WARNING splash banner
+    if (this.bossWarningTimer > 0 && this.bossWarningName.length > 0) {
+      this.drawBossWarningBanner(ctx, state.elapsedSec, genre, beatPulse);
+    }
+
+    // 14. Optional PS1 CRT scanlines, vignette & FEVER corner pulse
     this.ensureOverlays();
     if (crtScanlines && this.scanlineCanvas) {
       ctx.drawImage(this.scanlineCanvas, 0, 0);
     }
     if (this.vignetteCanvas) {
       ctx.drawImage(this.vignetteCanvas, 0, 0);
+    }
+    if (state.feverActive) {
+      this.drawFeverVignettePulse(ctx, state.beatProgress, state.elapsedSec);
     }
 
     ctx.restore();
@@ -677,15 +706,68 @@ export class Renderer {
       }
 
       case 'laser': {
-        ctx.globalAlpha = 0.85 * lifeFrac;
+        const pulse = 0.85 + 0.15 * Math.sin(time * 36 + hz.uid * 1.7);
+        const outerR = Math.max(4, Math.round(r * (1.55 + 0.18 * Math.sin(time * 28 + hz.uid))));
+        const midR = Math.max(2, Math.round(r * 1.05));
+        const coreR = Math.max(1, Math.round(r * 0.48 * pulse));
+        const beamLen = Math.max(r * 1.9, 10);
+
+        // Glowing outer bloom (additive for crisp energy falloff)
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.36 * lifeFrac;
         ctx.fillStyle = hz.color;
         ctx.beginPath();
-        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.arc(x, y, outerR, 0, Math.PI * 2);
         ctx.fill();
+
+        // Cross-flare beam streaks along the laser radius/length
+        ctx.globalAlpha = 0.5 * lifeFrac * pulse;
+        ctx.fillStyle = hz.color;
+        ctx.fillRect(Math.round(x - beamLen), y - 2, Math.round(beamLen * 2), 4);
+        ctx.fillRect(x - 2, Math.round(y - beamLen * 0.72), 4, Math.round(beamLen * 1.44));
+
+        // White-hot horizontal/vertical filament
+        ctx.globalAlpha = 0.82 * lifeFrac;
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(Math.round(x - beamLen * 0.82), y - 1, Math.round(beamLen * 1.64), 2);
+        ctx.fillRect(x - 1, Math.round(y - beamLen * 0.58), 2, Math.round(beamLen * 1.16));
+        ctx.restore();
+
+        // Solid laser body
+        ctx.globalAlpha = 0.9 * lifeFrac;
+        ctx.fillStyle = hz.color;
+        ctx.beginPath();
+        ctx.arc(x, y, midR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Hot tint ring
+        ctx.globalAlpha = 0.92 * lifeFrac;
+        ctx.fillStyle = '#ffeef8';
+        ctx.beginPath();
+        ctx.arc(x, y, Math.max(1, Math.round(midR * 0.68)), 0, Math.PI * 2);
+        ctx.fill();
+
+        // Bright white-hot inner core
+        ctx.globalAlpha = 0.98 * lifeFrac;
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(x, y, Math.max(1, Math.round(r * 0.45)), 0, Math.PI * 2);
+        ctx.arc(x, y, coreR, 0, Math.PI * 2);
         ctx.fill();
+
+        // Animated impact spark dots crackling along its radius/length
+        const sparkCount = 6;
+        for (let i = 0; i < sparkCount; i++) {
+          const seed = hz.uid * 13.7 + i * 2.13;
+          const phase = (time * 5.2 + seed) % 1;
+          const angle = i * (Math.PI * 2 / sparkCount) + Math.floor(time * 12 + i) * 0.45;
+          const dist = r * 0.55 + phase * (beamLen * 0.65);
+          const sx = Math.round(x + Math.cos(angle) * dist);
+          const sy = Math.round(y + Math.sin(angle) * dist * 0.85);
+          ctx.globalAlpha = (1 - phase) * lifeFrac;
+          ctx.fillStyle = i % 2 === 0 ? '#ffffff' : '#fff08a';
+          ctx.fillRect(sx, sy, 2, 2);
+        }
         break;
       }
     }
@@ -817,7 +899,9 @@ export class Renderer {
       if (hz.kind === 'tar') continue;
       const lifeFrac = Math.max(0, Math.min(1, hz.life / Math.max(0.01, hz.maxLife)));
       const col = hz.kind === 'flame' ? '#ff6a1a' : hz.color;
-      this.drawGlow(ctx, hz.x, hz.y, hz.radius * 1.45, col, 0.18 * lifeFrac + 0.05);
+      const glowRadius = hz.kind === 'laser' ? hz.radius * 2.35 : hz.radius * 1.45;
+      const glowAlpha = hz.kind === 'laser' ? 0.3 * lifeFrac + 0.09 : 0.18 * lifeFrac + 0.05;
+      this.drawGlow(ctx, hz.x, hz.y, glowRadius, col, glowAlpha);
     }
 
     // Pickups
@@ -1280,6 +1364,144 @@ export class Renderer {
       'center',
       'bold 6px monospace'
     );
+  }
+
+  private drawBossWarningBanner(
+    ctx: CanvasRenderingContext2D,
+    elapsedSec: number,
+    genre: GenreDefinition,
+    beatPulse: number
+  ): void {
+    const t = Math.max(0, Math.min(1, 1 - this.bossWarningTimer / BOSS_WARNING_DURATION));
+    const intro = Math.min(1, t / 0.12);
+    const outro = Math.min(1, (1 - t) / 0.16);
+    const env = Math.max(0, Math.min(intro, outro));
+    const ease = 1 - (1 - env) * (1 - env);
+
+    const centerY = 84;
+    const stripeH = 8;
+    const fullBodyH = 28;
+    const bodyH = Math.max(2, Math.round(fullBodyH * ease));
+    const topY = Math.round(centerY - bodyH / 2);
+    const bottomY = topY + bodyH;
+    const flash = Math.floor(elapsedSec * 14) % 2 === 0;
+
+    ctx.save();
+
+    // Subtle pulsing crimson alert wash across viewport
+    ctx.fillStyle = `rgba(180, 12, 34, ${(0.08 + beatPulse * 0.08) * env})`;
+    ctx.fillRect(0, 0, INTERNAL_WIDTH, INTERNAL_HEIGHT);
+
+    // Top & bottom caution tape strips with horizontal scrolling diagonal stripes
+    const drawTapeStrip = (sy: number, dir: number): void => {
+      const h = Math.max(1, Math.round(stripeH * ease));
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, sy, INTERNAL_WIDTH, h);
+      ctx.clip();
+
+      // Yellow base
+      ctx.fillStyle = '#ffd84d';
+      ctx.fillRect(0, sy, INTERNAL_WIDTH, h);
+
+      // Scrolling diagonal red & black caution bars
+      const period = 24;
+      const offset = ((elapsedSec * 72 * dir) % period + period) % period;
+      for (let x = -period - h; x < INTERNAL_WIDTH + period; x += period) {
+        const px = Math.round(x + offset);
+        // Black chevron bar
+        ctx.fillStyle = '#0d0a12';
+        ctx.beginPath();
+        ctx.moveTo(px, sy);
+        ctx.lineTo(px + 9, sy);
+        ctx.lineTo(px + 9 + h, sy + h);
+        ctx.lineTo(px + h, sy + h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Red accent bar
+        ctx.fillStyle = '#d91e36';
+        ctx.beginPath();
+        ctx.moveTo(px + 12, sy);
+        ctx.lineTo(px + 17, sy);
+        ctx.lineTo(px + 17 + h, sy + h);
+        ctx.lineTo(px + 12 + h, sy + h);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+
+    const tapeH = Math.max(1, Math.round(stripeH * ease));
+    drawTapeStrip(topY - tapeH, 1);
+    drawTapeStrip(bottomY, -1);
+
+    // Dark center warning band
+    ctx.fillStyle = `rgba(13, 10, 18, ${0.9 * env})`;
+    ctx.fillRect(0, topY, INTERNAL_WIDTH, bodyH);
+
+    // Crisp horizontal bevel borders
+    ctx.fillStyle = flash ? '#ff3b5c' : '#ffd84d';
+    ctx.fillRect(0, topY, INTERNAL_WIDTH, 1);
+    ctx.fillRect(0, bottomY - 1, INTERNAL_WIDTH, 1);
+
+    // Subtle red scan tint inside banner
+    ctx.fillStyle = `rgba(217, 30, 54, ${(0.16 + 0.08 * beatPulse) * env})`;
+    ctx.fillRect(0, topY + 1, INTERNAL_WIDTH, Math.max(0, bodyH - 2));
+
+    if (ease > 0.55) {
+      ctx.globalAlpha = Math.min(1, (ease - 0.55) / 0.35);
+      drawOutlinedText(
+        ctx,
+        '⚠ WARNING — BOSS APPROACHES ⚠',
+        INTERNAL_WIDTH / 2,
+        centerY - 7,
+        flash ? '#ffd84d' : '#ff6b81',
+        'center',
+        'bold 7px monospace'
+      );
+      drawOutlinedText(
+        ctx,
+        this.bossWarningName,
+        INTERNAL_WIDTH / 2,
+        centerY + 5,
+        beatPulse > 0.65 ? '#fff6b8' : genre.palette.highlight || '#ffffff',
+        'center',
+        'bold 10px monospace'
+      );
+    }
+
+    ctx.restore();
+  }
+
+  private drawFeverVignettePulse(
+    ctx: CanvasRenderingContext2D,
+    beatProgress: number,
+    elapsedSec: number
+  ): void {
+    const bp = Math.max(0, Math.min(1, beatProgress));
+    const beatEnv = Math.pow(1 - bp, 1.8);
+    const breathe = 0.5 + 0.5 * Math.sin(elapsedSec * 4.5);
+    const alpha = 0.06 + beatEnv * 0.11 + breathe * 0.025;
+    const radius = 155 + beatEnv * 32;
+
+    const corners: Array<{ x: number; y: number; r: number; g: number; b: number }> = [
+      { x: 0, y: 0, r: 255, g: 204, b: 64 }, // top-left gold
+      { x: INTERNAL_WIDTH, y: 0, r: 255, g: 58, b: 162 }, // top-right magenta
+      { x: 0, y: INTERNAL_HEIGHT, r: 255, g: 58, b: 162 }, // bottom-left magenta
+      { x: INTERNAL_WIDTH, y: INTERNAL_HEIGHT, r: 255, g: 204, b: 64 }, // bottom-right gold
+    ];
+
+    ctx.save();
+    for (const c of corners) {
+      const grad = ctx.createRadialGradient(c.x, c.y, 4, c.x, c.y, radius);
+      grad.addColorStop(0, `rgba(${c.r}, ${c.g}, ${c.b}, ${alpha.toFixed(3)})`);
+      grad.addColorStop(0.55, `rgba(${c.r}, ${c.g}, ${c.b}, ${(alpha * 0.35).toFixed(3)})`);
+      grad.addColorStop(1, `rgba(${c.r}, ${c.g}, ${c.b}, 0)`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, INTERNAL_WIDTH, INTERNAL_HEIGHT);
+    }
+    ctx.restore();
   }
 
   // ===================================================================================

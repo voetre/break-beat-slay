@@ -3,12 +3,14 @@ import { BATCH1_ENEMIES } from './enemies/batch1';
 import { BATCH2_ENEMIES } from './enemies/batch2';
 import { BATCH3_ENEMIES } from './enemies/batch3';
 import { BATCH4_ENEMIES } from './enemies/batch4';
+import { BATCH5_ENEMIES } from './enemies/batch5';
 
 export const ENEMIES: EnemyDefinition[] = [
   ...BATCH1_ENEMIES,
   ...BATCH2_ENEMIES,
   ...BATCH3_ENEMIES,
   ...BATCH4_ENEMIES,
+  ...BATCH5_ENEMIES,
 ];
 
 const GENRE_IDS: ParentGenreId[] = [
@@ -48,6 +50,18 @@ const GENRE_IDS: ParentGenreId[] = [
   'celtic',
   'bossa',
   'world',
+  'soul',
+  'gospel',
+  'opera',
+  'swing',
+  'surf',
+  'emo',
+  'shoegaze',
+  'vaporwave',
+  'hyperpop',
+  'hardcore',
+  'flamenco',
+  'enka',
 ];
 
 function groupByGenre(isBoss: boolean): Record<ParentGenreId, EnemyDefinition[]> {

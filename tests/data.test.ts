@@ -5,9 +5,9 @@ import { ENEMIES, ENEMIES_BY_GENRE, BOSSES_BY_GENRE, ENEMY_MAP } from '../src/da
 import { UPGRADES } from '../src/data/upgrades';
 import { CURATED_TRACKS } from '../src/data/jukebox';
 
-describe('Break Beat Slay — Mega Expansion Data Integrity (36 Genres / 432 Creatures)', () => {
-  it('defines exactly 36 parent genres with valid palettes, floor patterns, and BPM ranges', () => {
-    expect(GENRE_LIST.length).toBe(36);
+describe('Break Beat Slay — Mega Expansion Data Integrity (48 Genres / 576 Creatures)', () => {
+  it('defines exactly 48 parent genres with valid palettes, floor patterns, and BPM ranges', () => {
+    expect(GENRE_LIST.length).toBe(48);
     const floorPatterns = new Set(GENRE_LIST.map((g) => g.floorPattern));
     expect(floorPatterns.size).toBe(12);
     for (const genre of GENRE_LIST) {
@@ -19,8 +19,8 @@ describe('Break Beat Slay — Mega Expansion Data Integrity (36 Genres / 432 Cre
     }
   });
 
-  it('defines exactly 60 subgenre modifiers including acid and all 36 behavior tags', () => {
-    expect(SUBGENRE_LIST.length).toBe(60);
+  it('defines exactly 72 subgenre modifiers including acid and all 36 behavior tags', () => {
+    expect(SUBGENRE_LIST.length).toBe(72);
     expect(SUBGENRES.acid).toBeDefined();
     expect(SUBGENRES.acid.behaviorTag).toBe('acid_pool');
     const behaviorTags = new Set(SUBGENRE_LIST.map((s) => s.behaviorTag));
@@ -36,7 +36,7 @@ describe('Break Beat Slay — Mega Expansion Data Integrity (36 Genres / 432 Cre
     }
   });
 
-  it('defines exactly 8 base enemies and 4 bosses per parent genre (432 unique total)', () => {
+  it('defines exactly 8 base enemies and 4 bosses per parent genre (576 unique total)', () => {
     const seenIds = new Set<string>();
     const seenSeeds = new Set<number>();
     const seenShapes = new Set<string>();
@@ -71,8 +71,8 @@ describe('Break Beat Slay — Mega Expansion Data Integrity (36 Genres / 432 Cre
         expect(ENEMY_MAP[b.id]).toBe(b);
       }
     }
-    expect(ENEMIES.length).toBe(432);
-    expect(seenIds.size).toBe(432);
+    expect(ENEMIES.length).toBe(576);
+    expect(seenIds.size).toBe(576);
     expect(seenShapes.size).toBe(24);
     expect(seenArchetypes.size).toBe(10);
     expect(seenSeeds.size).toBeGreaterThanOrEqual(400);
@@ -86,8 +86,8 @@ describe('Break Beat Slay — Mega Expansion Data Integrity (36 Genres / 432 Cre
     expect(effects.size).toBe(16);
   });
 
-  it('curated jukebox has 72+ tracks covering all 36 parent genres with valid YouTube IDs', () => {
-    expect(CURATED_TRACKS.length).toBeGreaterThanOrEqual(72);
+  it('curated jukebox has 108+ tracks covering all 48 parent genres with valid YouTube IDs', () => {
+    expect(CURATED_TRACKS.length).toBeGreaterThanOrEqual(108);
     const covered = new Set(CURATED_TRACKS.map((t) => t.parentGenre));
     for (const genre of GENRE_LIST) {
       expect(covered.has(genre.id)).toBe(true);
