@@ -341,6 +341,7 @@ export class GameView {
   private readonly genre: GenreDefinition;
   private readonly subgenres: SubgenreModifier[];
   private view = { ox: 0, oy: 0, scale: 1 };
+  private parryShake = 0;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -361,6 +362,11 @@ export class GameView {
     this.bctx = ctx;
   }
 
+  triggerParryFlash(x: number, y: number): void {
+    this.renderer.triggerParryFlash(x, y);
+    this.parryShake = 3;
+  }
+
   /** Draws the current engine state and returns the snapshot used. */
   render(settings: GameSettings, spectrum?: Uint8Array | null): GameStateSnapshot {
     const snap = this.engine.getSnapshot();
@@ -369,6 +375,8 @@ export class GameView {
     const atk = w.playerAttack;
     const p = w.player;
     const pal = w.genre.palette;
+    const parryShake = this.parryShake > 0.1 ? this.parryShake : 0;
+    this.parryShake *= 0.72;
     const world: DrawWorld = {
       width: w.worldWidth,
       height: w.worldHeight,
@@ -382,7 +390,7 @@ export class GameView {
       particles: w.particles as DrawWorld['particles'],
       floatingTexts: w.floatingTexts as DrawWorld['floatingTexts'],
       hitstop: w.screenFlash.alpha > 0.25 ? 1 : 0,
-      shake: settings.screenShake ? Math.hypot(cam.shakeX, cam.shakeY) : 0,
+      shake: settings.screenShake ? Math.hypot(cam.shakeX, cam.shakeY) + parryShake : 0,
       orbitals: w.orbitals.map((o) => ({ x: o.x, y: o.y })),
       slashArc: atk.active
         ? {

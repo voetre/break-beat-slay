@@ -72,13 +72,14 @@ function infoBullet(badge: string, badgeCls: string, title: string, desc: string
 const COMBAT_CONTROLS: RefRow[] = [
   { keys: ['WASD', { sep: '/' }, 'Arrows'], label: 'Move', note: '8-way movement across the arena floor' },
   { keys: ['LMB', { sep: '/' }, 'J'], label: 'Beat-Synced Attack', note: 'Slash toward cursor or aim direction on the pulse' },
-  { keys: ['Shift', { sep: '/' }, 'RMB'], label: 'Beat Dash', note: 'Invulnerable burst step; perfect timing extends flow' },
+  { keys: ['Shift', { sep: '/' }, 'RMB'], label: 'Beat Dash / On-Beat Dash Parry', note: 'Invulnerable burst step; on-beat dash reflects enemy projectiles for bonus Groove & score' },
   { keys: ['Space', { sep: '/' }, 'E'], label: 'Break Burst', note: 'Radial shockwave & projectile clear at 100% Groove' },
 ];
 
 const HOTKEY_ROWS: RefRow[] = [
   { keys: ['Tab'], label: 'Build / Synergy Drawer', note: 'Inspect active relics, overclocked & 1-away synergies' },
   { keys: ['R'], label: 'Relic Reroll', note: 'Re-roll level-up vinyl choices when rerolls remain' },
+  { keys: ['X'], label: 'Relic Banish', note: 'In Level-Up modal, toggles banish mode to seal a relic out of the drop pool for the run' },
   { keys: ['T'], label: 'Tap BPM', note: 'Tap repeatedly on the beat to re-lock live tempo' },
   { keys: ['['], label: 'Offset -10 ms', note: 'Shift beat judgment window earlier' },
   { keys: [']'], label: 'Offset +10 ms', note: 'Shift beat judgment window later' },

@@ -7,6 +7,10 @@ export interface UpgradeModalExtras {
   rerollsLeft?: number;
   /** Requests a reroll (R). Omit to hide the button. */
   onReroll?: () => void;
+  /** Remaining Relic Banish charges. */
+  banishesLeft?: number;
+  /** Requests banishing card at `index` (X toggles banish mode). Omit to hide the button. */
+  onBanish?: (index: number) => void;
   /** Synergies each choice would newly complete, keyed by upgrade id. */
   synergyHints?: Record<string, SynergyDefinition[]>;
 }
@@ -20,6 +24,9 @@ export class UpgradeModal {
   readonly el: HTMLElement;
   private readonly openedAt = performance.now();
   private done = false;
+  private banishMode = false;
+  private readonly gridEl: HTMLElement | null;
+  private readonly banishBtn: HTMLButtonElement | null;
 
   constructor(
     private readonly choices: UpgradeDefinition[],
@@ -56,6 +63,24 @@ export class UpgradeModal {
       return card;
     });
 
+    this.gridEl = cards.length > 0 ? h('div', { class: 'upgrade-grid' }, cards) : null;
+    const banishesLeft = Math.max(0, extras.banishesLeft ?? 0);
+    this.banishBtn =
+      extras.onBanish && cards.length > 0
+        ? button(
+            ['🚫 Banish ', kbd('X'), ` ×${banishesLeft}`],
+            () => this.toggleBanishMode(),
+            'ps1-btn--banish',
+            {
+              disabled: banishesLeft <= 0,
+              'aria-pressed': 'false',
+              'aria-label': `Toggle banish mode, ${banishesLeft} left`,
+            },
+          )
+        : null;
+
+    const showActionRow = cards.length > 0 && Boolean(extras.onReroll || this.banishBtn);
+
     this.el = h(
       'div',
       { class: 'modal-backdrop', attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Choose an upgrade' } },
@@ -64,24 +89,37 @@ export class UpgradeModal {
         { class: 'ps1-win' },
         h('h2', { class: 'ps1-title', style: 'text-align:center;font-size:16px' }, `★ LEVEL ${level} ★`),
         h('p', { class: 'ps1-sub', style: 'text-align:center' }, 'Slot a relic into your memory card. Press ', kbd('1'), ' ', kbd('2'), ' or ', kbd('3'), '.'),
-        cards.length > 0
-          ? h('div', { class: 'upgrade-grid' }, cards)
+        this.gridEl
+          ? this.gridEl
           : h('div', { class: 'empty-state' }, 'ALL RELICS MAXED. +SCORE!', h('br'), h('button', { class: 'ps1-btn', attrs: { type: 'button' }, on: { click: () => this.skip() } }, 'Continue')),
-        extras.onReroll && cards.length > 0
+        showActionRow
           ? h(
               'div',
               { class: 'modal-actions reroll-row' },
-              button(
-                ['🎲 Reroll ', kbd('R'), ` ×${Math.max(0, extras.rerollsLeft ?? 0)}`],
-                () => this.reroll(),
-                (extras.rerollsLeft ?? 0) > 0 ? 'ps1-btn--shop' : '',
-                { disabled: (extras.rerollsLeft ?? 0) <= 0, 'aria-label': `Reroll relics, ${extras.rerollsLeft ?? 0} left` },
-              ),
+              extras.onReroll
+                ? button(
+                    ['🎲 Reroll ', kbd('R'), ` ×${Math.max(0, extras.rerollsLeft ?? 0)}`],
+                    () => this.reroll(),
+                    (extras.rerollsLeft ?? 0) > 0 ? 'ps1-btn--shop' : '',
+                    { disabled: (extras.rerollsLeft ?? 0) <= 0, 'aria-label': `Reroll relics, ${extras.rerollsLeft ?? 0} left` },
+                  )
+                : null,
+              this.banishBtn,
             )
           : null,
       ),
     );
     window.setTimeout(() => cards[0]?.focus({ preventScroll: true }), 260);
+  }
+
+  private toggleBanishMode(): void {
+    if (this.done || !this.extras.onBanish || (this.extras.banishesLeft ?? 0) <= 0) return;
+    this.banishMode = !this.banishMode;
+    this.gridEl?.classList.toggle('is-banish-mode', this.banishMode);
+    if (this.banishBtn) {
+      this.banishBtn.classList.toggle('is-active', this.banishMode);
+      this.banishBtn.setAttribute('aria-pressed', String(this.banishMode));
+    }
   }
 
   private reroll(): void {
@@ -96,7 +134,11 @@ export class UpgradeModal {
     const up = this.choices[i];
     if (!up) return;
     this.done = true;
-    this.onPick(up, i);
+    if (this.banishMode && this.extras.onBanish) {
+      this.extras.onBanish(i);
+    } else {
+      this.onPick(up, i);
+    }
   }
 
   private skip(): void {
@@ -113,6 +155,10 @@ export class UpgradeModal {
     }
     if (e.key.toLowerCase() === 'r' && this.extras.onReroll) {
       this.reroll();
+      return true;
+    }
+    if (e.key.toLowerCase() === 'x' && this.extras.onBanish && (this.extras.banishesLeft ?? 0) > 0) {
+      this.toggleBanishMode();
       return true;
     }
     if (this.choices.length === 0 && (e.key === 'Enter' || e.key === ' ')) {

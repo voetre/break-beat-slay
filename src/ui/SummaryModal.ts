@@ -120,6 +120,7 @@ export class SummaryModal {
           stat('ACCURACY', `${acc.toFixed(1)}%`),
           stat('MAX COMBO', `x${run.maxCombo}`),
           stat('KILLS', fmtNum(run.kills)),
+          stat('PARRIES', fmtNum(run.parries ?? 0)),
           stat('LEVEL', `${run.levelReached}`),
           stat('TIME', fmtTime(run.durationSec)),
           run.peakStyleRank ? stat('PEAK STYLE', run.peakStyleRank) : null,

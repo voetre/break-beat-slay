@@ -200,6 +200,40 @@ const VICTORY_CONFETTI_COLORS = [
 ];
 const SYNERGY_BANNER_DURATION = 2.0;
 const COMBO_CALLOUT_DURATION = 1.6;
+const WEATHER_PARTICLE_COUNT = 28;
+const PARRY_FLASH_POOL_SIZE = 4;
+const PARRY_FLASH_DURATION = 0.28;
+const PARRY_FLASH_BURST_SEC = 0.045;
+const PARRY_SPARK_COUNT = 10;
+
+type WeatherStyle = 'neon_rain' | 'embers' | 'petals' | 'fireflies' | 'starlight';
+
+interface WeatherParticle {
+  x: number;
+  y: number;
+  speed: number;
+  size: number;
+  phase: number;
+  alpha: number;
+  variant: number;
+}
+
+interface ParrySpark {
+  angle: number;
+  speed: number;
+  size: number;
+  color: string;
+}
+
+interface ParryFlash {
+  active: boolean;
+  x: number;
+  y: number;
+  age: number;
+  duration: number;
+  sparks: ParrySpark[];
+}
+
 const COMBO_MILESTONES: ReadonlyArray<{ threshold: number; text: string; color: string }> = [
   { threshold: 25, text: '25 HIT — ON FIRE!', color: '#ff9b42' },
   { threshold: 50, text: '50 HIT — GROOVE MASTER!', color: '#00f0ff' },
@@ -239,6 +273,194 @@ export class Renderer {
   private comboCalloutTimer = 0;
   private comboCalloutText = '';
   private comboCalloutColor = '#ffe066';
+  private weatherParticles: WeatherParticle[] = [];
+  private weatherStyle: WeatherStyle = 'starlight';
+  private parryFlashes: ParryFlash[] = [];
+  private nextParrySlot = 0;
+
+  constructor() {
+    this.initWeatherParticles();
+    this.initParryFlashPool();
+  }
+
+  private initWeatherParticles(): void {
+    let seed = 0x9e3779b9;
+    const rand = (): number => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 0xffffffff;
+    };
+    this.weatherParticles.length = 0;
+    for (let i = 0; i < WEATHER_PARTICLE_COUNT; i++) {
+      this.weatherParticles.push({
+        x: rand() * INTERNAL_WIDTH,
+        y: rand() * INTERNAL_HEIGHT,
+        speed: 0.72 + rand() * 0.68,
+        size: i % 4 === 0 ? 2 : 1,
+        phase: rand() * Math.PI * 2,
+        alpha: 0.34 + rand() * 0.44,
+        variant: i % 3,
+      });
+    }
+  }
+
+  private initParryFlashPool(): void {
+    this.parryFlashes.length = 0;
+    for (let s = 0; s < PARRY_FLASH_POOL_SIZE; s++) {
+      const sparks: ParrySpark[] = [];
+      for (let i = 0; i < PARRY_SPARK_COUNT; i++) {
+        sparks.push({
+          angle: (i / PARRY_SPARK_COUNT) * Math.PI * 2,
+          speed: 54 + (i % 3) * 20,
+          size: i % 3 === 0 ? 2 : 1,
+          color: i % 2 === 0 ? '#fde047' : '#ffffff',
+        });
+      }
+      this.parryFlashes.push({
+        active: false,
+        x: 0,
+        y: 0,
+        age: 0,
+        duration: PARRY_FLASH_DURATION,
+        sparks,
+      });
+    }
+    this.nextParrySlot = 0;
+  }
+
+  public triggerParryFlash(x: number, y: number): void {
+    const slot = this.parryFlashes[this.nextParrySlot];
+    this.nextParrySlot = (this.nextParrySlot + 1) % PARRY_FLASH_POOL_SIZE;
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.age = 0;
+    slot.duration = PARRY_FLASH_DURATION;
+    for (let i = 0; i < PARRY_SPARK_COUNT; i++) {
+      const sp = slot.sparks[i];
+      sp.angle = (i / PARRY_SPARK_COUNT) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+      sp.speed = 52 + Math.random() * 64;
+      sp.size = i % 3 === 0 ? 2 : 1;
+      sp.color = i % 2 === 0 ? '#fde047' : '#ffffff';
+    }
+  }
+
+  private resolveWeatherStyle(parentGenre: string, floorPattern: string): WeatherStyle {
+    const g = parentGenre.toLowerCase();
+    const f = floorPattern.toLowerCase();
+    const has = (tokens: ReadonlyArray<string>): boolean => {
+      for (let i = 0; i < tokens.length; i++) {
+        const tok = tokens[i];
+        if (g.includes(tok) || f.includes(tok)) return true;
+      }
+      return false;
+    };
+
+    if (
+      has([
+        'synthwave',
+        'cyber',
+        'techno',
+        'dnb',
+        'industrial',
+        'trap',
+        'acid_techno',
+        'gabber',
+        'breakcore',
+        'darksynth',
+        'dubstep',
+        'neurofunk',
+        'footwork',
+        'grime',
+        'drill',
+        'phonk',
+        'hardcore',
+        'breakbeat',
+        'garage',
+        'idm',
+        'hyperpop',
+        'electronic',
+        'grid',
+        'neon',
+        'circuit',
+      ])
+    ) {
+      return 'neon_rain';
+    }
+    if (
+      has([
+        'metal',
+        'rock',
+        'lava',
+        'volcanic',
+        'thrash',
+        'hardstyle',
+        'doommetal',
+        'deathmetal',
+        'blackmetal',
+        'numetal',
+        'punk',
+        'grunge',
+        'stoner',
+        'emo',
+        'postpunk',
+        'magma',
+        'forge',
+        'inferno',
+      ])
+    ) {
+      return 'embers';
+    }
+    if (
+      has([
+        'jpop',
+        'kpop',
+        'citypop',
+        'bossa',
+        'fado',
+        'dreampop',
+        'stained_glass',
+        'shoegaze',
+        'vaporwave',
+        'enka',
+        'chillwave',
+        'flamenco',
+        'tango',
+        'salsa',
+        'sakura',
+        'blossom',
+        'cathedral',
+      ])
+    ) {
+      return 'petals';
+    }
+    if (
+      has([
+        'folk',
+        'ambient',
+        'celtic',
+        'lofi',
+        'country',
+        'qawwali',
+        'highlife',
+        'amapiano',
+        'bluegrass',
+        'reggae',
+        'dub',
+        'afrobeat',
+        'gamelan',
+        'tuareg',
+        'klezmer',
+        'calypso',
+        'polka',
+        'world',
+        'forest',
+        'meadow',
+      ])
+    ) {
+      return 'fireflies';
+    }
+    return 'starlight';
+  }
 
   public reset(): void {
     this.afterimages.length = 0;
@@ -264,6 +486,10 @@ export class Renderer {
     this.comboCalloutTimer = 0;
     this.comboCalloutText = '';
     this.comboCalloutColor = '#ffe066';
+    for (let i = 0; i < this.parryFlashes.length; i++) {
+      this.parryFlashes[i].active = false;
+      this.parryFlashes[i].age = 0;
+    }
   }
 
   private formatSynergyName(raw: string): string {
@@ -362,6 +588,10 @@ export class Renderer {
       this.comboCalloutTimer = 0;
       this.comboCalloutText = '';
       this.comboCalloutColor = '#ffe066';
+      for (let i = 0; i < this.parryFlashes.length; i++) {
+        this.parryFlashes[i].active = false;
+        this.parryFlashes[i].age = 0;
+      }
       this.ensureDustMotes();
     }
 
@@ -403,6 +633,17 @@ export class Renderer {
       this.bossShatterHalos[i].age += dt;
       if (this.bossShatterHalos[i].age >= this.bossShatterHalos[i].duration) {
         this.bossShatterHalos.splice(i, 1);
+      }
+    }
+
+    // Advance pooled Parry Impact Flashes
+    for (let i = 0; i < this.parryFlashes.length; i++) {
+      const pf = this.parryFlashes[i];
+      if (!pf.active) continue;
+      pf.age += dt;
+      if (pf.age >= pf.duration) {
+        pf.active = false;
+        pf.age = 0;
       }
     }
 
@@ -576,6 +817,53 @@ export class Renderer {
       if (m.x > INTERNAL_WIDTH + 6) m.x = -6;
       if (m.y < -6) m.y = INTERNAL_HEIGHT + 6;
       if (m.y > INTERNAL_HEIGHT + 6) m.y = -6;
+    }
+
+    // Update pooled genre-themed weather particles (zero per-frame allocations)
+    const safeDt = dt > 0 ? Math.min(0.08, dt) : 0;
+    const style = this.weatherStyle;
+    for (let i = 0; i < this.weatherParticles.length; i++) {
+      const wp = this.weatherParticles[i];
+      if (style === 'neon_rain') {
+        wp.x -= 52 * wp.speed * safeDt;
+        wp.y += 168 * wp.speed * safeDt;
+        if (wp.y > INTERNAL_HEIGHT + 8) {
+          wp.y = -8;
+          wp.x = ((i * 73 + Math.round(elapsed * 31)) % (INTERNAL_WIDTH + 32));
+        } else if (wp.x < -8) {
+          wp.x = INTERNAL_WIDTH + 6;
+        }
+      } else if (style === 'embers') {
+        wp.x += Math.sin(elapsed * 2.4 + wp.phase) * 14 * safeDt;
+        wp.y -= (24 + wp.speed * 22) * safeDt;
+        if (wp.y < -6) {
+          wp.y = INTERNAL_HEIGHT + 4;
+          wp.x = (i * 53 + Math.round(elapsed * 19)) % INTERNAL_WIDTH;
+        }
+        if (wp.x < -4) wp.x = INTERNAL_WIDTH + 2;
+        if (wp.x > INTERNAL_WIDTH + 4) wp.x = -2;
+      } else if (style === 'petals') {
+        wp.x += (16 + Math.sin(elapsed * 1.9 + wp.phase) * 12) * wp.speed * safeDt;
+        wp.y += (18 + Math.cos(elapsed * 1.4 + wp.phase) * 4) * wp.speed * safeDt;
+        if (wp.y > INTERNAL_HEIGHT + 6) {
+          wp.y = -6;
+          wp.x = (i * 61 + Math.round(elapsed * 13)) % INTERNAL_WIDTH;
+        }
+        if (wp.x > INTERNAL_WIDTH + 6) wp.x = -6;
+      } else if (style === 'fireflies') {
+        wp.x += Math.sin(elapsed * 0.9 + wp.phase) * 10 * safeDt;
+        wp.y += Math.cos(elapsed * 1.3 + wp.phase * 1.3) * 8 * safeDt;
+        if (wp.x < -6) wp.x = INTERNAL_WIDTH + 4;
+        if (wp.x > INTERNAL_WIDTH + 6) wp.x = -4;
+        if (wp.y < -6) wp.y = INTERNAL_HEIGHT + 4;
+        if (wp.y > INTERNAL_HEIGHT + 6) wp.y = -4;
+      } else {
+        wp.x += 4 * wp.speed * safeDt;
+        wp.y += Math.sin(elapsed * 0.8 + wp.phase) * 3 * safeDt;
+        if (wp.x > INTERNAL_WIDTH + 4) wp.x = -4;
+        if (wp.y < -4) wp.y = INTERNAL_HEIGHT + 4;
+        if (wp.y > INTERNAL_HEIGHT + 4) wp.y = -4;
+      }
     }
   }
 
@@ -996,6 +1284,10 @@ export class Renderer {
     const subgenreMap = new Map<string, SubgenreModifier>();
     for (const sg of subgenres) subgenreMap.set(sg.id, sg);
 
+    this.weatherStyle = this.resolveWeatherStyle(
+      state.track?.parentGenre ?? '',
+      genre.floorPattern ?? ''
+    );
     this.updateEffects(state, world, palette, subgenreMap);
 
     // Clear outer backdrop
@@ -1023,6 +1315,12 @@ export class Renderer {
 
     // 1b. Fading arena floor decals from defeated enemies
     this.drawDecals(ctx);
+
+    // 1b2. Genre-themed atmospheric weather particles (just above floor, behind entities/HUD)
+    ctx.save();
+    ctx.translate(camX, camY);
+    this.drawWeatherParticles(ctx, state, palette, beatPulse);
+    ctx.restore();
 
     // 1c. Phase E arena objects (world-provided, else snapshot-provided)
     const arena = state.arena;
@@ -1128,6 +1426,9 @@ export class Renderer {
       this.drawBossShatterHalos(ctx);
     }
 
+    // 10c. Parry Impact Flash (world-space crisp hit-stop burst + double golden ring + 10 radial sparks)
+    this.drawParryFlashes(ctx);
+
     // 11. Floating text
     for (const ft of world.floatingTexts) {
       const alpha = Math.max(0, Math.min(1, ft.life / Math.max(0.01, ft.maxLife)));
@@ -1148,6 +1449,11 @@ export class Renderer {
 
     // 11c. Perimeter beat spectrum equalizer (live Web Audio FFT when available)
     this.drawPerimeterEqualizer(ctx, state, palette, beatPulse, spectrum);
+
+    // 11d. Sleek PS1 Bottom Beat-Highway (active gameplay only)
+    if (state.status === 'PLAYING') {
+      this.drawBeatHighway(ctx, state, palette, beatPulse);
+    }
 
     // 12. Chromatic edge flash & Katana ZERO radial speed lines on big hits / Groove 100
     if (this.speedLineTimer > 0) {
@@ -1556,6 +1862,204 @@ export class Renderer {
       ctx.restore();
       this.drawGlow(ctx, g.x, g.y, 12, g.color, t * 0.16);
     }
+  }
+
+  private drawWeatherParticles(
+    ctx: CanvasRenderingContext2D,
+    state: GameStateSnapshot,
+    palette: GenreDefinition['palette'],
+    beatPulse: number
+  ): void {
+    const style = this.weatherStyle;
+    const t = state.elapsedSec;
+    ctx.save();
+    for (let i = 0; i < this.weatherParticles.length; i++) {
+      const wp = this.weatherParticles[i];
+      const rx = Math.round(wp.x);
+      const ry = Math.round(wp.y);
+
+      if (style === 'neon_rain') {
+        ctx.globalAlpha = wp.alpha * (0.65 + beatPulse * 0.25);
+        ctx.fillStyle = wp.variant === 0 ? '#67e8f9' : palette.accent;
+        ctx.fillRect(rx, ry, 1, 2);
+        ctx.fillRect(rx + 1, ry - 2, 1, 2);
+      } else if (style === 'embers') {
+        const flicker = 0.65 + 0.35 * Math.sin(t * 9 + wp.phase);
+        ctx.globalAlpha = wp.alpha * flicker;
+        ctx.fillStyle = wp.variant === 0 ? '#fde047' : wp.variant === 1 ? '#fb923c' : '#ef4444';
+        ctx.fillRect(rx, ry, wp.size, wp.size);
+      } else if (style === 'petals') {
+        ctx.globalAlpha = wp.alpha * 0.85;
+        ctx.fillStyle = wp.variant === 0 ? '#fdf2f8' : wp.variant === 1 ? '#f9a8d4' : '#f472b6';
+        ctx.fillRect(rx, ry, wp.size, 1);
+        if (wp.size > 1) ctx.fillRect(rx + 1, ry + 1, 1, 1);
+      } else if (style === 'fireflies') {
+        const glow = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 3.8 + wp.phase));
+        ctx.globalAlpha = wp.alpha * glow;
+        ctx.fillStyle = wp.variant === 0 ? '#fde047' : wp.variant === 1 ? '#6ee7b7' : '#a7f3d0';
+        ctx.fillRect(rx, ry, wp.size, wp.size);
+      } else {
+        const twinkle = 0.3 + 0.7 * Math.abs(Math.sin(t * 2.6 + wp.phase));
+        ctx.globalAlpha = wp.alpha * twinkle;
+        ctx.fillStyle = wp.variant === 0 ? '#cffafe' : wp.variant === 1 ? '#fde047' : palette.highlight;
+        ctx.fillRect(rx, ry, wp.size, wp.size);
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawBeatHighway(
+    ctx: CanvasRenderingContext2D,
+    state: GameStateSnapshot,
+    palette: GenreDefinition['palette'],
+    beatPulse: number
+  ): void {
+    const cx = 240;
+    const cy = 256;
+    const halfW = 70;
+    const railW = halfW * 2;
+    const leftX = cx - halfW;
+    const rightX = cx + halfW;
+
+    ctx.save();
+
+    // Subtle translucent dark backing rail
+    ctx.globalAlpha = 0.58;
+    ctx.fillStyle = '#09070f';
+    ctx.fillRect(leftX, cy - 3, railW, 7);
+
+    // Thin center horizontal guide line
+    ctx.globalAlpha = 0.45;
+    ctx.fillStyle = palette.highlight;
+    ctx.fillRect(leftX + 1, cy, railW - 2, 1);
+
+    // Crisp pixel end caps
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = palette.accent;
+    ctx.fillRect(leftX, cy - 4, 2, 9);
+    ctx.fillRect(rightX - 2, cy - 4, 2, 9);
+
+    // Thin center tick
+    ctx.globalAlpha = 0.7;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(cx, cy - 6, 1, 13);
+
+    // 3 pairs of converging diamonds over 3-beat runway
+    const p = Math.max(0, Math.min(1, state.beatProgress));
+    for (let i = 0; i < 3; i++) {
+      const distFrac = (i + (1 - p)) / 3;
+      const offset = Math.round(distFrac * halfW);
+      const fadeIn = distFrac > 0.78 ? Math.max(0, (1 - distFrac) / 0.22) : 1;
+      const nearCenter = distFrac < 0.14;
+      const diamondR = nearCenter ? 4 : 3;
+      const color = nearCenter ? '#fde047' : state.feverActive ? '#f472b6' : palette.highlight;
+
+      ctx.globalAlpha = Math.max(0, Math.min(1, fadeIn * (nearCenter ? 1 : 0.78)));
+      // Left converging diamond
+      this.fillPixelDiamond(ctx, cx - offset, cy, diamondR, color);
+      // Right converging diamond
+      this.fillPixelDiamond(ctx, cx + offset, cy, diamondR, color);
+    }
+
+    // Center pulsing diamond target
+    const recentPerfect =
+      state.lastJudgment === 'PERFECT' && state.elapsedSec - state.lastJudgmentTime < 0.24;
+    let centerColor = palette.accent;
+    if (recentPerfect) {
+      centerColor = '#fde047';
+    } else if (state.feverActive) {
+      const alt = ((state.beatIndex + (p >= 0.5 ? 1 : 0)) & 1) === 0;
+      centerColor = alt ? '#fde047' : '#f472b6';
+    }
+    const centerR = Math.round(4 + beatPulse * 2 + (recentPerfect ? 1 : 0));
+
+    ctx.globalAlpha = 0.9;
+    this.fillPixelDiamond(ctx, cx, cy, centerR + 1, '#09070f');
+    ctx.globalAlpha = 1;
+    this.fillPixelDiamond(ctx, cx, cy, centerR, centerColor);
+    this.fillPixelDiamond(ctx, cx, cy, Math.max(1, centerR - 2), '#ffffff');
+
+    ctx.restore();
+  }
+
+  private fillPixelDiamond(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    r: number,
+    color: string
+  ): void {
+    const ix = Math.round(cx);
+    const iy = Math.round(cy);
+    ctx.fillStyle = color;
+    for (let dy = -r; dy <= r; dy++) {
+      const span = r - Math.abs(dy);
+      ctx.fillRect(ix - span, iy + dy, span * 2 + 1, 1);
+    }
+  }
+
+  private drawParryFlashes(ctx: CanvasRenderingContext2D): void {
+    let anyActive = false;
+    for (let i = 0; i < this.parryFlashes.length; i++) {
+      if (this.parryFlashes[i].active) {
+        anyActive = true;
+        break;
+      }
+    }
+    if (!anyActive) return;
+
+    ctx.save();
+    for (let i = 0; i < this.parryFlashes.length; i++) {
+      const pf = this.parryFlashes[i];
+      if (!pf.active) continue;
+      const px = Math.round(pf.x);
+      const py = Math.round(pf.y);
+      const t = Math.max(0, Math.min(1, pf.age / pf.duration));
+      const easeOut = 1 - Math.pow(1 - t, 3);
+
+      // Crisp ~45ms hit-stop white/gold glow burst
+      if (pf.age <= PARRY_FLASH_BURST_SEC) {
+        const bEnv = 1 - pf.age / PARRY_FLASH_BURST_SEC;
+        this.drawGlow(ctx, px, py, 24 + bEnv * 10, '#ffffff', bEnv * 0.85);
+        this.drawGlow(ctx, px, py, 18 + bEnv * 8, '#fde047', bEnv * 0.72);
+        ctx.globalAlpha = bEnv;
+        this.fillPixelDiamond(ctx, px, py, 6, '#ffffff');
+      }
+
+      // Expanding double golden ring (#fde047 outer, #ffffff inner)
+      const ringAlpha = Math.max(0, (1 - t) * (1 - t * 0.3));
+      const outerR = Math.round(6 + easeOut * 28);
+      const innerR = Math.round(3 + easeOut * 21);
+
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = ringAlpha;
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = Math.max(1, 2.5 * (1 - t * 0.65));
+      ctx.beginPath();
+      ctx.arc(px, py, outerR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(1, 1.8 * (1 - t * 0.6));
+      ctx.beginPath();
+      ctx.arc(px, py, innerR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalCompositeOperation = 'source-over';
+
+      // 10 radial spark pixels flying outward
+      const sparkAlpha = Math.max(0, 1 - t * 1.15);
+      ctx.globalAlpha = sparkAlpha;
+      const distEase = 1 - (1 - t) * (1 - t);
+      for (let s = 0; s < pf.sparks.length; s++) {
+        const sp = pf.sparks[s];
+        const dist = sp.speed * distEase * pf.duration;
+        const sx = Math.round(px + Math.cos(sp.angle) * dist);
+        const sy = Math.round(py + Math.sin(sp.angle) * dist);
+        ctx.fillStyle = sp.color;
+        ctx.fillRect(sx, sy, sp.size, sp.size);
+      }
+    }
+    ctx.restore();
   }
 
   private drawAmbientDust(

@@ -1,10 +1,10 @@
-# BREAK BEAT SLAY — Phase Q Edition
+# BREAK BEAT SLAY — Phase R Edition
 
 A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **YouTube Music** / YouTube track, drop in a local audio file, or jam with the built-in **120-genre PS1 synthesizer** — every song dynamically shapes the arena, enemy roster, bosses, music layering, and subgenre combat modifiers.
 
 **Play Live:** https://voetre.github.io/break-beat-slay/
 
-## Phase Q Highlights
+## Phase R Highlights
 
 - **120 Parent Genres & 1,440 Unique Creatures** (`960 base enemies + 480 bosses`):
   - Spanning electronic, rock, metal, hip-hop, pop, R&B, jazz, blues, classical, funk, reggae, punk, folk, world, Japanese, Latin, African, retro VGM, rave, and experimental music (including **Cumbia, Bachata, Merengue, Samba, Fado, Qawwali, Raï, Highlife, Amapiano, Kuduro, Blackgaze, Power Metal, Thrash Metal, Speed Garage, Big Beat, Acid Techno, Minimal Techno, Gabber, Breakcore, and Hardbass**) — **8 unique base enemies + 4 unique bosses per genre** across **48 procedural PS1 pixel-art silhouettes** (including `leviathan`, `behemoth`, `seraph`, `lichen`, `mimic`, `scorp`, `owl`, `manticore`, `minotaur`, `cerberus`, `djinn`, `anubis`, `cyclops`, `chimera`, `mantis`, `beetle`, `sphinx`, `hydra`, `vampire`, `reaper`, `gargoyle`, `scarecrow`, `valkyrie`, `ufo`) and **20 beat-reactive floor patterns** (including `stained_glass`, `circuit_gold`, `volcanic`, `starfield`, `prism`, `cyber_hex`, `bamboo`, `vinyl_ring`).
@@ -26,13 +26,16 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
   - *Hades / Vampire Survivors / Balatro* style evolutions highlighted on upgrade cards, announced with a **⚡ OVERCLOCK SYNERGY! ⚡** PS1 ribbon splash banner, plus **Relic Rerolls (`R`)**.
 - **Style Rank (`D → SSS`), Arcade Combo Callouts & FEVER OVERDRIVE**:
   - On-beat streaks trigger arcade stamp callouts (`25/50/100/150/200/300 HIT!`) and ignite Fever Overdrive: faster attacks, 2× score & XP, golden aura, corner vignette pulse, and radial speed lines.
+- **On-Beat Scratch Parry & Relic Banish (`X`)**:
+  - Dash on-beat (`Shift` / `Right Click`) to **reflect enemy projectiles** as piercing golden counter-shots (`+150` score, Groove boost, Style Rank jump, double-ring hit-stop flash & crisp blip!).
+  - Press **`X`** in the Level-Up modal to **Banish** an unwanted relic out of the drop pool for the rest of the run.
 - **Beat Shop, Run Log, 12 Remix Mutators & 42 PS1 Trophies**:
-  - Earn **Beat Credits (¢)** to buy 8 permanent upgrades and unlock classes. Toggle **12 Remix Mutators** (*Double-Time*, *Glass Cannon*, *Boss Rush*, *Chaos Mods*, *Iron Beat*, *Encore Horde*, *Turbo Bosses*, *Hyper Groove*, *Vampiric Arena*, *No Dash*, *Lucky Crates*, *Bullet Storm*) for score & credit multipliers. **42 PS1 Memory-Card Trophies** spanning 120-genre exploration, 1,400+ bestiary discovery, combo mastery, boss titan milestones, and SSS clears, plus a **`4: Run Log`** tab tracking career totals and your last 20 runs!
+  - Earn **Beat Credits (¢)** to buy **10 permanent upgrades** (including *Scratch Deflector* & *Dust Sleeve*) and unlock classes. Toggle **12 Remix Mutators** (*Double-Time*, *Glass Cannon*, *Boss Rush*, *Chaos Mods*, *Iron Beat*, *Encore Horde*, *Turbo Bosses*, *Hyper Groove*, *Vampiric Arena*, *No Dash*, *Lucky Crates*, *Bullet Storm*) for score & credit multipliers. **42 PS1 Memory-Card Trophies** spanning 120-genre exploration, 1,400+ bestiary discovery, combo mastery, boss titan milestones, and SSS clears, plus a **`4: Run Log`** tab tracking career totals and your last 20 runs!
 - **Live PS1 Attract-Mode Title & Audio Calibration Wizard**:
   - The Title Screen features a live **480×270 pixelated Attract-Mode Canvas** cycling through 16 genres with scrolling floor patterns, spotlights, equalizer bars, and parading 2-frame pixel creatures (paused automatically during gameplay).
   - Built-in **8-Tap Audio/Visual Beat Calibration Wizard** plays a 120 BPM metronome click synced to a converging diamond reticle to auto-compute and persist your `globalBeatOffsetMs`.
 - **GOTY Pixel-Art Eye Candy & Interactive Arena**:
-  - Fixed `480×270` internal pixel-art canvas with a **PS1 Parallax Void & Distant Skyline Horizon**, **chunky beveled LED Arena Rim Walls**, **real-time Web Audio FFT spectrum equalizer**, **Clutch Low-HP Heartbeat Vignette**, **Aim Reticle Beat Pulse** (gold cross-ticks on `PERFECT`), **PS1 BOSS WARNING** caution-tape banners, **Boss HP phase notches (50%/25%) & crackling Enrage Lightning Arcs (<=35% HP)**, **Boss Shatter Radiant Halo**, **PS1 Victory Confetti Shower**, **OVERCLOCK SYNERGY** ribbon banners, **Arcade Combo Callouts**, **true glowing laser beams**, sweeping stage spotlight cones, genre-themed corner props, additive glow pools, afterimages, squash-and-stretch, dust motes & pixel notes, chromatic/speed-line bursts, fading floor decals, and toggleable CRT scanlines.
+  - Fixed `480×270` internal pixel-art canvas with a **Bottom Beat-Highway** (converging diamonds + `FEVER`/`PERFECT` target flash), **Genre-Themed Weather Particles** (`neon_rain`, `embers`, `petals`, `fireflies`, `starlight`), **Parry Impact Flash** (double gold rings + radial sparks), **PS1 Parallax Void & Distant Skyline Horizon**, **chunky beveled LED Arena Rim Walls**, **real-time Web Audio FFT spectrum equalizer**, **Clutch Low-HP Heartbeat Vignette**, **Aim Reticle Beat Pulse** (gold cross-ticks on `PERFECT`), **PS1 BOSS WARNING** caution-tape banners, **Boss HP phase notches (50%/25%) & crackling Enrage Lightning Arcs (<=35% HP)**, **Boss Shatter Radiant Halo**, **PS1 Victory Confetti Shower**, **OVERCLOCK SYNERGY** ribbon banners, **Arcade Combo Callouts**, **true glowing laser beams**, sweeping stage spotlight cones, genre-themed corner props, additive glow pools, afterimages, squash-and-stretch, dust motes & pixel notes, chromatic/speed-line bursts, fading floor decals, and toggleable CRT scanlines.
   - **Build & Synergy Inspector Drawer (`Tab`)**: View active Relics, Overclocked Synergies, and **"1 RELIC AWAY!"** near-miss synergy hints mid-run.
   - **Destructible Vinyl Crates & Boomboxes**, **Risk/Reward Beat Shrines**, and **Spinning PS1 Memory-Card Boss Chests**.
 - **YouTube Music, 252-Track Curated Jukebox & Local Audio**:
@@ -46,7 +49,7 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 | --- | --- |
 | `W A S D` / Arrow Keys / Left Stick | Move DJ |
 | Mouse Aim + `Left Click` / `J` / `A` | Beat-Synced Attack |
-| `Shift` / `Right Click` / `B` | Beat Dash (i-frames) |
+| `Shift` / `Right Click` / `B` | Beat Dash (i-frames + On-Beat Scratch Parry!) |
 | `Space` / `E` / `Y` | Break Beat Burst (at 100% Groove) |
 | `D` (Title) | Launch Today's Daily Challenge |
 | `A` (Title) | Open Album Tour Picker |
@@ -57,6 +60,7 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 | `[` / `]` | Nudge Beat Offset (-/+ 10ms) |
 | `1` / `2` / `3` | Pick Level-Up Relic |
 | `R` | Reroll Level-Up Relics |
+| `X` | Toggle Relic Banish Mode |
 | `Tab` | Toggle Build & Synergy Drawer |
 | `H` / `?` | PS1 Instruction Manual |
 | `/` (in Codex) | Search Creatures & Modifiers |
@@ -68,6 +72,6 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm test         # Vitest suite (69 tests across 13 suites)
+npm test         # Vitest suite (72 tests across 14 suites)
 npm run build    # Zero-warning code-split production build (6 lean chunks)
 ```

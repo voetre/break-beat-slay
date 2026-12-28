@@ -174,6 +174,8 @@ export class ShopModal {
       pill(`+${Math.round(bonuses.critPerfectBonus * 100)}% CRIT`, '#fb923c'),
       pill(`+${bonuses.beatWindowMs}ms WINDOW`, '#22d3ee'),
       pill(`x${bonuses.creditMult.toFixed(2)} ¢`, '#fbbf24'),
+      bonuses.parryRadiusMult > 1 ? pill(`+${Math.round((bonuses.parryRadiusMult - 1) * 100)}% PARRY`, '#ff3b5c') : null,
+      bonuses.relicBanishes > 0 ? pill(`+${bonuses.relicBanishes} BANISH`, '#f43f5e') : null,
     );
     return h('div', null, h('div', { class: 'shop-label' }, 'ACTIVE BONUSES'), summary, h('div', { class: 'meta-grid' }, cards));
   }

@@ -191,6 +191,8 @@ export function buildStageProps(genre: GenreDefinition, worldW = WORLD_WIDTH, wo
 
 /** Base relic reroll charges every run gets for free. */
 export const FREE_REROLLS = 1;
+/** Base relic banish charges every run gets for free. */
+export const FREE_BANISHES = 1;
 
 export function styleRankFor(score: number): StyleRank {
   let idx = 0;
@@ -291,6 +293,8 @@ export type GameEvent =
   | { type: 'style_rank'; rank: StyleRank; previous: StyleRank }
   | { type: 'fever'; active: boolean }
   | { type: 'reroll'; choices: UpgradeDefinition[]; rerollsLeft: number }
+  | { type: 'parry'; x: number; y: number }
+  | { type: 'banish'; upgradeId: string; choices: UpgradeDefinition[]; banishesLeft: number }
   // ---- Phase E: interactive arena objects
   | { type: 'crate_shattered'; uid: number; perfect: boolean; drop: Pickup['kind'] }
   | { type: 'shrine_spawn'; uid: number; x: number; y: number }
@@ -645,6 +649,7 @@ export class GameEngine {
   private moveX = 0;
   private moveY = 0;
   private dashTimer = 0;
+  private dashOnBeat = false;
   private dashDirX = 1;
   private dashDirY = 0;
   private attackCooldown = 0;
@@ -725,6 +730,9 @@ export class GameEngine {
   private feverCooldown = 0;
   private feverCount = 0;
   private rerollsLeft = FREE_REROLLS;
+  private banishesLeft = FREE_BANISHES;
+  private banishedUpgrades = new Set<string>();
+  private parries = 0;
   private bossesDefeated = 0;
   private perfectChain = 0;
   private maxPerfectChain = 0;
@@ -842,6 +850,7 @@ export class GameEngine {
     this.moveX = 0;
     this.moveY = 0;
     this.dashTimer = 0;
+    this.dashOnBeat = false;
     this.attackCooldown = 0;
     this.hazardTickTimer = 0;
     this.lastGrooveGainTime = 0;
@@ -893,6 +902,9 @@ export class GameEngine {
     this.feverCooldown = 0;
     this.feverCount = 0;
     this.rerollsLeft = FREE_REROLLS + Math.max(0, Math.floor(this.meta.relicRerolls));
+    this.banishesLeft = FREE_BANISHES + Math.max(0, Math.floor(this.meta.relicBanishes || 0));
+    this.banishedUpgrades.clear();
+    this.parries = 0;
     this.bossesDefeated = 0;
     this.perfectChain = 0;
     this.maxPerfectChain = 0;
@@ -1038,8 +1050,9 @@ export class GameEngine {
     this.player.dashCooldown = DASH_COOLDOWN * this.dashCooldownMult();
     this.player.invulnTimer = Math.max(this.player.invulnTimer, DASH_TIME + 0.08);
 
-    // On-beat dash bonus: small groove reward.
+    // On-beat dash bonus: small groove reward and enables scratch parry.
     const j = this.clock.judgeTiming(this.beatWindowScale());
+    this.dashOnBeat = j === 'PERFECT' || j === 'GOOD';
     if (j !== 'OFF') this.addGroove(j === 'PERFECT' ? 4 : 2);
 
     const lightning = this.upgradeTotal('dash_lightning');
@@ -1169,6 +1182,36 @@ export class GameEngine {
 
   getRerollsLeft(): number {
     return this.rerollsLeft;
+  }
+
+  /**
+   * Relic Banish: seals an offered relic out of the drop pool for the rest of the run,
+   * consuming one banish charge and replacing that slot with a fresh eligible relic.
+   */
+  banishUpgrade(index: number): boolean {
+    if (this.status !== 'LEVEL_UP' || this.banishesLeft <= 0) return false;
+    const banished = this.pendingChoices[index];
+    if (!banished) return false;
+    this.banishedUpgrades.add(banished.id);
+    this.banishesLeft--;
+    const exclude = new Set(this.pendingChoices.map((u) => u.id));
+    const [replacement] = this.rollUpgradeChoices(1, exclude);
+    if (replacement) {
+      this.pendingChoices[index] = replacement;
+    } else {
+      this.pendingChoices.splice(index, 1);
+    }
+    this.emit({
+      type: 'banish',
+      upgradeId: banished.id,
+      choices: [...this.pendingChoices],
+      banishesLeft: this.banishesLeft,
+    });
+    return true;
+  }
+
+  getBanishesLeft(): number {
+    return this.banishesLeft;
   }
 
   /** Synergies that picking `upgradeId` right now would newly complete (for UI highlights). */
@@ -1769,6 +1812,7 @@ export class GameEngine {
 
     if (this.dashTimer > 0) {
       this.dashTimer -= dt;
+      if (this.dashTimer <= 0) this.dashOnBeat = false;
       p.vx = this.dashDirX * DASH_SPEED;
       p.vy = this.dashDirY * DASH_SPEED;
       if (this.rng() < 0.6) this.spawnParticle(p.x, p.y, 0, 0, this.genre.palette.highlight, 4, 0.25);
@@ -2128,7 +2172,10 @@ export class GameEngine {
   private rollUpgradeChoices(n: number, exclude?: ReadonlySet<string>): UpgradeDefinition[] {
     const weight: Record<UpgradeDefinition['rarity'], number> = { COMMON: 60, RARE: 28, LEGENDARY: 9 };
     const avail = this.upgradePool.filter(
-      (u) => (this.activeUpgrades[u.id] ?? 0) < Math.max(1, u.maxStacks) && !exclude?.has(u.id),
+      (u) =>
+        (this.activeUpgrades[u.id] ?? 0) < Math.max(1, u.maxStacks) &&
+        !exclude?.has(u.id) &&
+        !this.banishedUpgrades.has(u.id),
     );
     const result: UpgradeDefinition[] = [];
     while (result.length < n && avail.length > 0) {
@@ -3406,14 +3453,38 @@ export class GameEngine {
             }
           }
         }
-      } else if (dist2(pr.x, pr.y, p.x, p.y) <= (pr.radius + p.radius) ** 2) {
-        if (p.invulnTimer <= 0 && this.dashTimer <= 0) {
-          const hit = this.hurtPlayer(pr.damage, pr.x, pr.y);
-          if (hit && pr.slowOnHit) {
-            this.playerSlowTimer = Math.max(this.playerSlowTimer, pr.slowOnHit);
-            this.spawnText(p.x, p.y - 40, 'DRAGGED', '#8a4dff', 0.6);
+      } else {
+        const parryRadius = (p.radius + pr.radius + 18) * (this.meta.parryRadiusMult || 1);
+        if (this.dashTimer > 0 && this.dashOnBeat && dist2(pr.x, pr.y, p.x, p.y) <= parryRadius * parryRadius) {
+          pr.fromPlayer = true;
+          pr.vx = -pr.vx * 1.65;
+          pr.vy = -pr.vy * 1.65;
+          pr.damage = Math.max(18, Math.round(pr.damage * 2.5));
+          pr.color = '#fde047';
+          pr.life = Math.max(pr.life, 1.4);
+          pr.pierce = Math.max(pr.pierce, 1);
+          pr.orbitOwner = undefined;
+          pr.hitSet = new Set();
+          this.parries++;
+          this.addGroove(12 + (this.meta.parryGrooveBonus || 0));
+          this.addScore(150);
+          this.registerStyle('PERFECT');
+          for (let i = 0; i < 8; i++) {
+            const a = (i / 8) * Math.PI * 2 + (this.rng() - 0.5) * 0.4;
+            const s = 90 + this.rng() * 140;
+            this.spawnParticle(pr.x, pr.y, Math.cos(a) * s, Math.sin(a) * s, '#fde047', 2 + this.rng() * 2, 0.35 + this.rng() * 0.15);
           }
-          if (pr.orbitOwner === undefined) this.expireProjectile(pr);
+          this.spawnText(p.x, p.y - 34, 'PARRY!', '#fde047', 0.9);
+          this.emit({ type: 'parry', x: pr.x, y: pr.y });
+        } else if (dist2(pr.x, pr.y, p.x, p.y) <= (pr.radius + p.radius) ** 2) {
+          if (p.invulnTimer <= 0 && this.dashTimer <= 0) {
+            const hit = this.hurtPlayer(pr.damage, pr.x, pr.y);
+            if (hit && pr.slowOnHit) {
+              this.playerSlowTimer = Math.max(this.playerSlowTimer, pr.slowOnHit);
+              this.spawnText(p.x, p.y - 40, 'DRAGGED', '#8a4dff', 0.6);
+            }
+            if (pr.orbitOwner === undefined) this.expireProjectile(pr);
+          }
         }
       }
     }
@@ -4017,6 +4088,7 @@ export class GameEngine {
       bossesDefeated: this.bossesDefeated,
       feverCount: this.feverCount,
       maxPerfectChain: this.maxPerfectChain,
+      parries: this.parries,
     };
     if (this.status === 'VICTORY' || this.status === 'GAME_OVER') this.summaryCache = summary;
     return summary;
@@ -4060,6 +4132,9 @@ export class GameEngine {
       feverTimer: this.feverTimer,
       activeSynergies: this.synergies.map((s) => s.id),
       rerollsLeft: this.rerollsLeft,
+      banishesLeft: this.banishesLeft,
+      parries: this.parries,
+      perfectChain: this.perfectChain,
       characterId: this.character?.id,
       mutators: [...this.mutatorIds],
       creditsEarned: this.getCreditsEarned(),

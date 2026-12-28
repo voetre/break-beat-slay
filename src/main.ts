@@ -638,7 +638,12 @@ function onEngineEvent(r: Run, e: GameEvent): void {
       toast(uiRoot, `${e.icon} OVERCLOCKED SYNERGY: ${e.name.toUpperCase()} ${e.icon}`, 2600);
       break;
     case 'reroll':
+    case 'banish':
       showUpgrade(r, e.choices, r.view.engine.getSnapshot().player.level);
+      break;
+    case 'parry':
+      r.view.triggerParryFlash(e.x, e.y);
+      deck.synth.playBlip(true);
       break;
     case 'victory':
       finishRun(r, e.summary);
@@ -716,10 +721,15 @@ function showUpgrade(r: Run, choices: UpgradeDefinition[], level: number): void 
       },
       {
         rerollsLeft: engine.getRerollsLeft(),
+        banishesLeft: engine.getBanishesLeft(),
         synergyHints,
         // Success emits a `reroll` event that reopens the modal with fresh relics.
         onReroll: () => {
           if (!engine.rerollUpgrades()) showUpgrade(r, choices, level);
+        },
+        // Success emits a `banish` event that reopens the modal with updated choices & remaining banishes.
+        onBanish: (idx) => {
+          if (!engine.banishUpgrade(idx)) return;
         },
       },
     ),
