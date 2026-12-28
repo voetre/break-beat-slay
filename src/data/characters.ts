@@ -10,7 +10,11 @@ export type PlayableCharacterId =
   | 'dub_alchemist'
   | 'clockwork_maestro'
   | 'pixel_paladin'
-  | 'neon_ronin';
+  | 'neon_ronin'
+  | 'amapiano_sage'
+  | 'gabber_berserker'
+  | 'breakcore_phantom'
+  | 'valkyrie_maestro';
 
 export type WeaponStyle = 'blade' | 'hammer' | 'daggers' | 'laser' | 'orbital' | 'bomb';
 
@@ -288,6 +292,90 @@ export const CHARACTERS: Record<PlayableCharacterId, PlayableCharacter> = {
     startingOrbitals: 0,
     passiveDesc: 'Blazing cyber-footwork and devastating PERFECT crit multipliers with twin daggers.',
     unlockCost: 720,
+  },
+  amapiano_sage: {
+    id: 'amapiano_sage',
+    name: 'Amapiano Sage',
+    title: 'Log-Drum Mystic',
+    icon: '🪘',
+    primaryColor: '#ea580c',
+    accentColor: '#2dd4bf',
+    visorColor: '#ffedd5',
+    weaponName: 'Log-Drum Halo',
+    weaponStyle: 'orbital',
+    baseHp: 118,
+    moveSpeed: 245,
+    damageMult: 1.08,
+    attackRange: 118,
+    attackArc: Math.PI * 0.84,
+    grooveGainMult: 1.48,
+    critPerfectBonus: 0.72,
+    startingOrbitals: 2,
+    passiveDesc: 'Starts with 2 orbiting log-drum discs and unrivaled Groove flow.',
+    unlockCost: 780,
+  },
+  gabber_berserker: {
+    id: 'gabber_berserker',
+    name: 'Gabber Berserker',
+    title: '180-BPM Juggernaut',
+    icon: '💢',
+    primaryColor: '#dc2626',
+    accentColor: '#facc15',
+    visorColor: '#fef08a',
+    weaponName: 'Overdrive Kick-Maul',
+    weaponStyle: 'hammer',
+    baseHp: 162,
+    moveSpeed: 220,
+    damageMult: 1.42,
+    attackRange: 120,
+    attackArc: Math.PI * 0.96,
+    grooveGainMult: 1.02,
+    critPerfectBonus: 0.88,
+    startingOrbitals: 0,
+    passiveDesc: 'Maximum HP and ferocious 180 BPM kick-drum shockwaves.',
+    unlockCost: 840,
+  },
+  breakcore_phantom: {
+    id: 'breakcore_phantom',
+    name: 'Breakcore Phantom',
+    title: 'Amen-Slice Wraith',
+    icon: '🔪',
+    primaryColor: '#6366f1',
+    accentColor: '#f472b6',
+    visorColor: '#c7d2fe',
+    weaponName: 'Amen-Slice Twin Blades',
+    weaponStyle: 'daggers',
+    baseHp: 86,
+    moveSpeed: 308,
+    damageMult: 1.22,
+    attackRange: 98,
+    attackArc: Math.PI * 0.7,
+    grooveGainMult: 1.32,
+    critPerfectBonus: 1.45,
+    startingOrbitals: 0,
+    passiveDesc: 'Hyper-fast phantom footwork with lethal chopped-break PERFECT crits.',
+    unlockCost: 900,
+  },
+  valkyrie_maestro: {
+    id: 'valkyrie_maestro',
+    name: 'Valkyrie Maestro',
+    title: 'Astral Conductor',
+    icon: '🪽',
+    primaryColor: '#e2e8f0',
+    accentColor: '#38bdf8',
+    visorColor: '#bae6fd',
+    weaponName: 'Starfall Baton Spear',
+    weaponStyle: 'laser',
+    baseHp: 124,
+    moveSpeed: 252,
+    damageMult: 1.28,
+    attackRange: 178,
+    attackArc: Math.PI * 0.94,
+    grooveGainMult: 1.22,
+    critPerfectBonus: 0.9,
+    startingOrbitals: 1,
+    passiveDesc: 'Celestial long-range beams, high poise, and an orbiting valkyrie disc.',
+    unlockCost: 960,
   },
 };
 

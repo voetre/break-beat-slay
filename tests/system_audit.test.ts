@@ -14,7 +14,7 @@ import { mapGenreNameToParent } from '../src/audio/YouTubeBridge';
 import type { SongPhase, RunSummary } from '../src/types/game';
 
 describe('Break Beat Slay — Full System Audit', () => {
-  it('verifies all 100 genres run cleanly through SynthEngine.setIntensity and YouTubeBridge.guessGenreFromText', () => {
+  it('verifies all 120 genres run cleanly through SynthEngine.setIntensity and YouTubeBridge.guessGenreFromText', () => {
     const synth = new SynthEngine();
     const phases: SongPhase[] = ['INTRO', 'VERSE', 'CHORUS', 'MINIBOSS', 'BRIDGE', 'FINAL_BOSS', 'ENCORE'];
 
@@ -31,15 +31,15 @@ describe('Break Beat Slay — Full System Audit', () => {
     }
   });
 
-  it('verifies exact Century+ content roster invariants', () => {
-    expect(GENRE_LIST).toHaveLength(100);
+  it('verifies exact Phase Q content roster invariants', () => {
+    expect(GENRE_LIST).toHaveLength(120);
     expect(SUBGENRE_LIST).toHaveLength(144);
-    expect(ENEMIES).toHaveLength(1200);
-    expect(CHARACTER_LIST).toHaveLength(12);
+    expect(ENEMIES).toHaveLength(1440);
+    expect(CHARACTER_LIST).toHaveLength(16);
     expect(UPGRADES).toHaveLength(100);
     expect(SYNERGIES).toHaveLength(36);
-    expect(ALBUM_TOURS).toHaveLength(12);
-    expect(TROPHIES).toHaveLength(36);
+    expect(ALBUM_TOURS).toHaveLength(16);
+    expect(TROPHIES).toHaveLength(42);
   });
 
   it('verifies TrophyChecker awards trophies cleanly against SaveManager without throwing', () => {

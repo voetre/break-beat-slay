@@ -141,8 +141,8 @@ describe('Phase O — Boss Rush + Turbo Bosses & Sound Test 100-Genre Cycle', ()
     }
   });
 
-  it('cycles all 100 GENRE_LIST entries through a single SynthEngine + BeatClock safely in Node', () => {
-    expect(GENRE_LIST).toHaveLength(100);
+  it('cycles all 120 GENRE_LIST entries through a single SynthEngine + BeatClock safely in Node', () => {
+    expect(GENRE_LIST).toHaveLength(120);
 
     const synth = new SynthEngine();
     const clock = new BeatClock();

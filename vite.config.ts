@@ -12,25 +12,13 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (
-            id.includes('/src/data/enemies/batch1') ||
-            id.includes('/src/data/enemies/batch2') ||
-            id.includes('/src/data/enemies/batch3')
-          ) {
+          if (/\/src\/data\/enemies\/batch(?:1|2|3)\.ts$/.test(id)) {
             return 'bestiary-a';
           }
-          if (
-            id.includes('/src/data/enemies/batch4') ||
-            id.includes('/src/data/enemies/batch5') ||
-            id.includes('/src/data/enemies/batch6')
-          ) {
+          if (/\/src\/data\/enemies\/batch(?:4|5|6)\.ts$/.test(id)) {
             return 'bestiary-b';
           }
-          if (
-            id.includes('/src/data/enemies/batch7') ||
-            id.includes('/src/data/enemies/batch8') ||
-            id.includes('/src/data/enemies/batch9')
-          ) {
+          if (/\/src\/data\/enemies\/batch(?:7|8|9)\.ts$/.test(id)) {
             return 'bestiary-c';
           }
           if (id.includes('/src/data/enemies/')) {

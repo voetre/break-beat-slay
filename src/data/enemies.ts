@@ -9,6 +9,8 @@ import { BATCH7_ENEMIES } from './enemies/batch7';
 import { BATCH8_ENEMIES } from './enemies/batch8';
 import { BATCH9_ENEMIES } from './enemies/batch9';
 import { BATCH10_ENEMIES } from './enemies/batch10';
+import { BATCH11_ENEMIES } from './enemies/batch11';
+import { BATCH12_ENEMIES } from './enemies/batch12';
 
 export const ENEMIES: EnemyDefinition[] = [
   ...BATCH1_ENEMIES,
@@ -21,6 +23,8 @@ export const ENEMIES: EnemyDefinition[] = [
   ...BATCH8_ENEMIES,
   ...BATCH9_ENEMIES,
   ...BATCH10_ENEMIES,
+  ...BATCH11_ENEMIES,
+  ...BATCH12_ENEMIES,
 ];
 
 const GENRE_IDS: ParentGenreId[] = [
@@ -124,6 +128,26 @@ const GENRE_IDS: ParentGenreId[] = [
   'gamelan',
   'tuareg',
   'choral',
+  'cumbia',
+  'bachata',
+  'merengue',
+  'samba',
+  'fado',
+  'qawwali',
+  'rai',
+  'highlife',
+  'amapiano',
+  'kuduro',
+  'blackgaze',
+  'power_metal',
+  'thrash_metal',
+  'speed_garage',
+  'big_beat',
+  'acid_techno',
+  'minimal_techno',
+  'gabber',
+  'breakcore',
+  'hardbass',
 ];
 
 function groupByGenre(isBoss: boolean): Record<ParentGenreId, EnemyDefinition[]> {

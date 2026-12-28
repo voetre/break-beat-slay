@@ -34,7 +34,7 @@ function fmtTrackIndex(idx: number, total: number): string {
 
 /**
  * Classic PS1 SOUND TEST boombox modal:
- * browse all 100 parent genres, audition live procedural synth tracks with
+ * browse all parent genres, audition live procedural synth tracks with
  * phase layering, BPM override, and a 32-bar real-time FFT visualizer.
  */
 export class SoundTestModal {
@@ -145,7 +145,7 @@ export class SoundTestModal {
       class: 'ps1-input soundtest-search',
       attrs: {
         type: 'search',
-        placeholder: 'Search 100 genres… (e.g. synthwave, metal, bossa)',
+        placeholder: `Search ${this.genres.length} genres… (e.g. synthwave, metal, bossa)`,
         'aria-label': 'Search genres',
       },
       on: {

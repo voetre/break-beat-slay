@@ -6,13 +6,13 @@ import { CHARACTERS } from '../src/data/characters';
 import { MUTATOR_MAP } from '../src/data/mutators';
 
 describe('Phase F — Album Tours & Daily Challenge', () => {
-  it('defines 12 themed Album Tours with 3 valid synth tracks each', () => {
-    expect(ALBUM_TOURS.length).toBe(12);
+  it('defines 16 themed Album Tours with 3+ valid synth tracks each', () => {
+    expect(ALBUM_TOURS.length).toBe(16);
     const ids = new Set<string>();
     for (const tour of ALBUM_TOURS) {
       expect(ids.has(tour.id)).toBe(false);
       ids.add(tour.id);
-      expect(tour.tracks).toHaveLength(3);
+      expect(tour.tracks.length).toBeGreaterThanOrEqual(3);
       expect(tour.creditBonus).toBeGreaterThan(0);
       for (const track of tour.tracks) {
         expect(track.source).toBe('synth');
