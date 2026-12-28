@@ -19,8 +19,10 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
   - Maintain on-beat streaks to ignite Fever Overdrive: faster attacks, 2× score & XP, golden aura, and radial speed lines.
 - **Beat Shop, 6 Remix Mutators & 18 PS1 Trophies**:
   - Earn **Beat Credits (¢)** each run to buy 8 permanent upgrades and unlock classes. Toggle Remix Mutators (*Double-Time*, *Glass Cannon*, *Boss Rush*, *Chaos Mods*, *Iron Beat*, *Encore Horde*) for risk-reward score & credit multipliers.
-- **GOTY Pixel-Art Eye Candy**:
-  - Fixed `480×270` internal pixel-art canvas with additive glow pools, perimeter beat spectrum equalizer, dash/combo afterimage ghosts, beat squash-and-stretch, drifting dust motes & pixel notes, chromatic/speed-line bursts, fading arena floor decals, and toggleable CRT scanlines.
+- **GOTY Pixel-Art Eye Candy & Interactive Stage**:
+  - Fixed `480×270` internal pixel-art canvas with additive glow pools, sweeping stage spotlight cones, genre-themed corner stage props (`speaker_stack`, `lantern`, `obelisk`, `amp_wall`), perimeter beat spectrum equalizer, dash/combo afterimage ghosts, beat squash-and-stretch, drifting dust motes & pixel notes, chromatic/speed-line bursts, fading arena floor decals, and toggleable CRT scanlines.
+- **Interactive Arena Objects**:
+  - **Destructible Vinyl Crates & Boomboxes** (PERFECT shatter doubles drops + confetti), **Risk/Reward Beat Shrines** (4 on-beat hits inside the ring → +25¢, FEVER surge, +15 HP & guaranteed RARE/LEGENDARY relic draft), and **Spinning PS1 Memory-Card Boss Chests** (dropped by Mini-Bosses & Encore bosses → +30¢, +20 HP, +50 Groove & bonus relic draft).
 - **YouTube Music, 84-Track Curated Jukebox & Local Audio**:
   - Paste any YouTube Music / YouTube URL for auto-detected title, artist, genre, subgenres, thumbnail, and BPM (graceful fallback to the 36-genre PS1 Web Audio synth if an embed is blocked), plus `MP3`/`WAV`/`OGG` local BPM detection.
 - **Searchable Bestiary Codex**:
@@ -47,6 +49,6 @@ A **PS1 2D pixel-art rhythm roguelite** that runs in the browser. Connect any **
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm test         # Vitest suite (39 tests across 6 suites)
+npm test         # Vitest suite (50 tests across 7 suites)
 npm run build    # Production build
 ```
