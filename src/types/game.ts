@@ -82,7 +82,23 @@ export type ParentGenreId =
   | 'salsa'
   | 'mariachi'
   | 'ragtime'
-  | 'gregorian';
+  | 'gregorian'
+  | 'dreampop'
+  | 'chillwave'
+  | 'darksynth'
+  | 'french_house'
+  | 'deep_house'
+  | 'psytrance'
+  | 'neurofunk'
+  | 'footwork'
+  | 'electroswing'
+  | 'neoclassical'
+  | 'acid_jazz'
+  | 'reggaeton'
+  | 'dancehall'
+  | 'gamelan'
+  | 'tuareg'
+  | 'choral';
 
 export type SubgenreId =
   | 'acid'
@@ -192,7 +208,19 @@ export type SubgenreId =
   | 'jazz_rap'
   | 'conscious_hiphop'
   | 'dub_techno'
-  | 'ambient_house';
+  | 'ambient_house'
+  | 'melodic_techno'
+  | 'future_funk'
+  | 'hard_bop'
+  | 'cool_jazz'
+  | 'thrash_punk'
+  | 'skate_punk'
+  | 'power_pop'
+  | 'art_pop'
+  | 'trap_metal'
+  | 'boom_trap'
+  | 'desert_blues'
+  | 'neofolk';
 
 export type FloorPattern =
   | 'grid'
