@@ -606,7 +606,7 @@ export class Renderer {
 
     // 13. Boss HP bar at top
     if (state.activeBoss && state.activeBoss.hp > 0) {
-      this.drawBossBar(ctx, state.activeBoss, genre, beatPulse);
+      this.drawBossBar(ctx, state.activeBoss, genre, beatPulse, state.elapsedSec);
     }
 
     // 13b. PS1 BOSS WARNING splash banner
@@ -1279,6 +1279,20 @@ export class Renderer {
       ctx.fillStyle = tint ?? palette.highlight;
       ctx.fillRect(Math.round(x - sparkOffset), haloY, 2, 1);
       ctx.restore();
+
+      // Crackling enrage lightning arcs around low-HP bosses (<= 35% HP)
+      if (enemy.hp > 0 && enemy.hp / Math.max(1, enemy.maxHp) <= 0.35) {
+        this.drawBossEnrageLightning(
+          ctx,
+          x,
+          drawY + sprite.height / 2,
+          sprite.width,
+          sprite.height,
+          enemy.uid,
+          state.elapsedSec,
+          beatPulse
+        );
+      }
     }
 
     // Slow indicator ring
@@ -1396,34 +1410,190 @@ export class Renderer {
     ctx.restore();
   }
 
+  private drawBossEnrageLightning(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    spriteW: number,
+    spriteH: number,
+    uid: number,
+    elapsedSec: number,
+    beatPulse: number
+  ): void {
+    // Re-randomize cleanly on an animated discrete tick (~15 Hz)
+    const tick = Math.floor(elapsedSec * 15);
+    const hash = (n: number): number => {
+      const s = Math.sin(n * 127.1 + uid * 311.7 + tick * 74.7) * 43758.5453123;
+      return s - Math.floor(s);
+    };
+
+    const drawPixelStepLine = (
+      x0: number,
+      y0: number,
+      x1: number,
+      y1: number,
+      size: number
+    ): void => {
+      let px = Math.round(x0);
+      let py = Math.round(y0);
+      const tx = Math.round(x1);
+      const ty = Math.round(y1);
+      const dx = Math.abs(tx - px);
+      const dy = Math.abs(ty - py);
+      const sx = px < tx ? 1 : -1;
+      const sy = py < ty ? 1 : -1;
+      let err = dx - dy;
+      const half = Math.floor(size / 2);
+      for (let guard = 0; guard < 48; guard++) {
+        ctx.fillRect(px - half, py - half, size, size);
+        if (px === tx && py === ty) break;
+        const e2 = err * 2;
+        if (e2 > -dy) {
+          err -= dy;
+          px += sx;
+        }
+        if (e2 < dx) {
+          err += dx;
+          py += sy;
+        }
+      }
+    };
+
+    const arcCount = beatPulse < 0.12 ? 2 : 3;
+    const rx = Math.max(10, spriteW * 0.52);
+    const ry = Math.max(10, spriteH * 0.48);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    for (let a = 0; a < arcCount; a++) {
+      const seedBase = a * 31 + 7;
+      const isCrimson = (a + tick) % 2 === 0;
+      const arcColor = isCrimson ? '#ff2a4b' : '#ffe066';
+      const coreColor = isCrimson ? '#ff99aa' : '#fff7cc';
+
+      const startAngle = hash(seedBase) * Math.PI * 2;
+      const dir = hash(seedBase + 1) > 0.5 ? 1 : -1;
+      const sweep = (0.75 + hash(seedBase + 2) * 0.85) * dir;
+      const segs = 5 + (hash(seedBase + 3) > 0.5 ? 2 : 0);
+
+      const pts: Array<{ x: number; y: number }> = [];
+      for (let s = 0; s <= segs; s++) {
+        const u = s / segs;
+        const ang = startAngle + sweep * u;
+        const jitter =
+          s === 0 || s === segs
+            ? 0.96 + hash(seedBase + 10 + s) * 0.18
+            : (s % 2 === 0 ? 1.12 : 0.86) + (hash(seedBase + 10 + s) - 0.5) * 0.34;
+        pts.push({
+          x: Math.round(cx + Math.cos(ang) * rx * jitter),
+          y: Math.round(cy + Math.sin(ang) * ry * jitter),
+        });
+      }
+
+      // Soft additive pixel glow halo
+      ctx.globalAlpha = 0.28 + beatPulse * 0.16;
+      ctx.fillStyle = arcColor;
+      for (let s = 0; s < pts.length - 1; s++) {
+        drawPixelStepLine(pts[s].x, pts[s].y, pts[s + 1].x, pts[s + 1].y, 3);
+      }
+
+      // Crisp alternating crimson/gold bolt
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = arcColor;
+      for (let s = 0; s < pts.length - 1; s++) {
+        drawPixelStepLine(pts[s].x, pts[s].y, pts[s + 1].x, pts[s + 1].y, 1);
+      }
+
+      // Hot electric vertex sparks
+      ctx.globalAlpha = 0.95;
+      ctx.fillStyle = coreColor;
+      for (let s = 1; s < pts.length - 1; s += 2) {
+        ctx.fillRect(pts[s].x, pts[s].y, 1, 1);
+      }
+    }
+
+    ctx.restore();
+  }
+
   private drawBossBar(
     ctx: CanvasRenderingContext2D,
     boss: EnemyEntity,
     genre: GenreDefinition,
-    beatPulse: number
+    beatPulse: number,
+    elapsedSec = 0
   ): void {
     const barW = 240;
     const barH = 9;
     const bx = Math.round((INTERNAL_WIDTH - barW) / 2);
     const by = 14;
     const pct = Math.max(0, Math.min(1, boss.hp / Math.max(1, boss.maxHp)));
+    const isEnraged = pct <= 0.35;
+    const pulsePhase = Math.sin(elapsedSec * 14 + beatPulse * 3);
+    const borderPrimary = pulsePhase >= 0 ? '#ff2a4b' : '#ffe066';
+    const borderSecondary = pulsePhase >= 0 ? '#ffe066' : '#ff2a4b';
 
     // Nameplate
-    drawOutlinedText(
-      ctx,
-      boss.name.toUpperCase(),
-      INTERNAL_WIDTH / 2,
-      by - 5,
-      beatPulse > 0.6 ? '#fff6a1' : genre.palette.highlight,
-      'center',
-      'bold 7px monospace'
-    );
+    const bossName = boss.name.toUpperCase();
+    const nameFont = 'bold 7px monospace';
+    const nameColor = isEnraged
+      ? pulsePhase >= 0
+        ? '#ffe066'
+        : '#ff526c'
+      : beatPulse > 0.6
+        ? '#fff6a1'
+        : genre.palette.highlight;
+    drawOutlinedText(ctx, bossName, INTERNAL_WIDTH / 2, by - 5, nameColor, 'center', nameFont);
 
-    // Outer beveled frame
-    ctx.fillStyle = '#0d0a12';
-    ctx.fillRect(bx - 2, by - 2, barW + 4, barH + 4);
-    ctx.fillStyle = '#2d1e3b';
-    ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
+    // Crisp mini ENRAGED tag next to boss name when HP <= 35%
+    if (isEnraged) {
+      ctx.save();
+      ctx.font = nameFont;
+      const nameW = ctx.measureText(bossName).width;
+      const tagLabel = 'ENRAGED';
+      const tagFont = 'bold 5px monospace';
+      ctx.font = tagFont;
+      const tagW = Math.ceil(ctx.measureText(tagLabel).width) + 6;
+      const tagH = 8;
+      const tagX = Math.min(
+        INTERNAL_WIDTH - tagW - 4,
+        Math.round(INTERNAL_WIDTH / 2 + nameW / 2 + 5)
+      );
+      const tagY = Math.round(by - 9);
+
+      ctx.fillStyle = '#0d0a12';
+      ctx.fillRect(tagX - 1, tagY - 1, tagW + 2, tagH + 2);
+      ctx.fillStyle = borderPrimary;
+      ctx.fillRect(tagX, tagY, tagW, tagH);
+      ctx.fillStyle = '#1b070e';
+      ctx.fillRect(tagX + 1, tagY + 1, tagW - 2, tagH - 2);
+      ctx.fillStyle = borderSecondary;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tagLabel, Math.round(tagX + tagW / 2), Math.round(tagY + tagH / 2 + 0.5));
+      ctx.restore();
+    }
+
+    // Outer beveled frame (pulses crimson/gold when enraged)
+    if (isEnraged) {
+      ctx.fillStyle = '#0d0a12';
+      ctx.fillRect(bx - 3, by - 3, barW + 6, barH + 6);
+      ctx.fillStyle = borderPrimary;
+      ctx.fillRect(bx - 2, by - 2, barW + 4, barH + 4);
+      ctx.fillStyle = borderSecondary;
+      ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
+      // Corner spark pixels
+      ctx.fillStyle = '#fff6c2';
+      ctx.fillRect(bx - 2, by - 2, 1, 1);
+      ctx.fillRect(bx + barW + 1, by - 2, 1, 1);
+      ctx.fillRect(bx - 2, by + barH + 1, 1, 1);
+      ctx.fillRect(bx + barW + 1, by + barH + 1, 1, 1);
+    } else {
+      ctx.fillStyle = '#0d0a12';
+      ctx.fillRect(bx - 2, by - 2, barW + 4, barH + 4);
+      ctx.fillStyle = '#2d1e3b';
+      ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
+    }
 
     // Background track
     ctx.fillStyle = '#160f1f';
@@ -1431,17 +1601,32 @@ export class Renderer {
 
     // HP fill
     const fillW = Math.ceil(barW * pct);
-    ctx.fillStyle = genre.palette.accent;
+    ctx.fillStyle = isEnraged ? (pulsePhase >= 0 ? '#ff2a4b' : '#d91e3b') : genre.palette.accent;
     ctx.fillRect(bx, by, fillW, barH);
 
     // Top highlight strip
-    ctx.fillStyle = genre.palette.highlight;
+    ctx.fillStyle = isEnraged ? (beatPulse > 0.45 ? '#ffe066' : '#ff7b8e') : genre.palette.highlight;
     ctx.fillRect(bx, by, fillW, 2);
 
-    // Subtle segment ticks
+    // Subtle 75% divider tick inside track
     ctx.fillStyle = 'rgba(13, 10, 18, 0.45)';
-    for (let i = 1; i < 4; i++) {
-      ctx.fillRect(bx + Math.round((barW * i) / 4), by, 1, barH);
+    ctx.fillRect(bx + Math.round(barW * 0.75), by, 1, barH);
+
+    // Crisp vertical pixel phase notches at 50% and 25% HP
+    const phaseNotches: Array<{ frac: number; color: string }> = [
+      { frac: 0.5, color: '#f5eeff' },
+      { frac: 0.25, color: isEnraged ? borderPrimary : '#ffe066' },
+    ];
+    for (const notch of phaseNotches) {
+      const nx = bx + Math.round(barW * notch.frac);
+      // Dark outline caps above and below the bar
+      ctx.fillStyle = '#0d0a12';
+      ctx.fillRect(nx - 1, by - 2, 3, 2);
+      ctx.fillRect(nx - 1, by + barH, 3, 2);
+      ctx.fillRect(nx - 1, by, 3, barH);
+      // Crisp bright pixel column
+      ctx.fillStyle = notch.color;
+      ctx.fillRect(nx, by - 2, 1, barH + 4);
     }
 
     // HP numbers

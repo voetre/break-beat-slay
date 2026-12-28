@@ -400,7 +400,7 @@ export function cleanSongTitle(title: string): string {
  * before rnb, "Big Band" before jazz, "Opera" before classical, "Happy Hardcore" before techno,
  * "Nu Metal" before metal/hiphop, "Phonk" before trap before hiphop, "Post-Punk" before goth/punk,
  * "UK Garage" before house, "Soundtrack" before classical, "Tango" before latin.
- * Covers all 72 ParentGenreIds and the common iTunes primaryGenreName values.
+ * Covers all 84 ParentGenreIds and the common iTunes primaryGenreName values.
  */
 const GENRE_KEYWORDS: Array<[ParentGenreId, RegExp]> = [
   // iTunes umbrella categories that would otherwise be stolen by a narrower keyword.
@@ -419,6 +419,19 @@ const GENRE_KEYWORDS: Array<[ParentGenreId, RegExp]> = [
   ['drill', /\bdrill\b|uk drill|brooklyn drill|chicago drill|ny drill/i],
   ['grime', /\bgrime\b|eskibeat|uk grime/i],
   ['dub', /\bdub\b(?!step|\s*plate.*step|\s*techno)|king tubby|lee scratch|dubwise|steppers dub|roots dub/i],
+  // ---- Phase I (12 new parent genres — most specific first)
+  ['gregorian', /gregorian|plainchant|plainsong|organum|liturgical chant|monastic chant|\bchant\b/i],
+  ['mariachi', /mariachi|ranchera|son jalisciense|guitarr[oó]n|vihuela/i],
+  ['calypso', /calypso|\bsoca\b|steel ?drum|steelpan|trinidad/i],
+  ['salsa', /\bsalsa\b|son cubano|mambo|cha[\s-]?cha|timba|boogaloo|descarga/i],
+  ['ragtime', /ragtime|stride piano|scott joplin|honky[\s-]?tonk piano|novelty piano/i],
+  ['boogie', /boogie[\s-]?woogie|electro[\s-]?boogie|\bboogie\b/i],
+  ['krautrock', /kraut ?rock|motorik|kosmische/i],
+  ['mathrock', /math[\s-]?rock|midwest math|tapping rock/i],
+  ['postrock', /post[\s-]?rock|crescendo core|instrumental post/i],
+  ['stoner', /stoner[\s-]?(?:rock|metal)|\bstoner\b(?!\s*doom)|desert rock/i],
+  ['glam', /glam[\s-]?(?:rock|metal|punk)|hair metal|arena glam|\bglam\b/i],
+  ['idm', /\bidm\b|intelligent dance music|braindance|glitch hop|wonky/i],
   // ---- Phase G (most specific first)
   ['hardstyle', /hard ?style|rawstyle|jumpstyle|euphoric hard|hard ?dance|hardbass/i],
   ['numetal', /nu[\s-]?metal|rap[\s-]?(?:metal|rock|core)|funk[\s-]?metal|alt(?:ernative)?[\s-]?metal/i],

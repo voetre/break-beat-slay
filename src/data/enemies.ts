@@ -6,6 +6,7 @@ import { BATCH4_ENEMIES } from './enemies/batch4';
 import { BATCH5_ENEMIES } from './enemies/batch5';
 import { BATCH6_ENEMIES } from './enemies/batch6';
 import { BATCH7_ENEMIES } from './enemies/batch7';
+import { BATCH8_ENEMIES } from './enemies/batch8';
 
 export const ENEMIES: EnemyDefinition[] = [
   ...BATCH1_ENEMIES,
@@ -15,6 +16,7 @@ export const ENEMIES: EnemyDefinition[] = [
   ...BATCH5_ENEMIES,
   ...BATCH6_ENEMIES,
   ...BATCH7_ENEMIES,
+  ...BATCH8_ENEMIES,
 ];
 
 const GENRE_IDS: ParentGenreId[] = [
@@ -90,6 +92,18 @@ const GENRE_IDS: ParentGenreId[] = [
   'drill',
   'ambient_dnb',
   'klezmer',
+  'glam',
+  'krautrock',
+  'mathrock',
+  'postrock',
+  'stoner',
+  'idm',
+  'boogie',
+  'calypso',
+  'salsa',
+  'mariachi',
+  'ragtime',
+  'gregorian',
 ];
 
 function groupByGenre(isBoss: boolean): Record<ParentGenreId, EnemyDefinition[]> {
