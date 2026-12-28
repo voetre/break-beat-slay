@@ -234,7 +234,11 @@ export type FloorPattern =
   | 'tatami'
   | 'mosaic'
   | 'lava'
-  | 'neon_tile';
+  | 'neon_tile'
+  | 'prism'
+  | 'cyber_hex'
+  | 'bamboo'
+  | 'vinyl_ring';
 
 export interface GenrePalette {
   bg: string;
@@ -346,7 +350,15 @@ export type SpriteShape =
   | 'oni'
   | 'phoenix'
   | 'kraken'
-  | 'clockwork';
+  | 'clockwork'
+  | 'sphinx'
+  | 'hydra'
+  | 'vampire'
+  | 'reaper'
+  | 'gargoyle'
+  | 'scarecrow'
+  | 'valkyrie'
+  | 'ufo';
 
 export interface EnemyDefinition {
   id: string;
