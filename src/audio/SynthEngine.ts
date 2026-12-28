@@ -1,11 +1,12 @@
-import type { BeatJudgment, ParentGenreId } from '../types/game';
+import type { BeatJudgment, ParentGenreId, SongPhase } from '../types/game';
 import type { BeatClock } from './BeatClock';
 
 /**
  * Procedural PS1-flavoured synthesizer.
  *
- * - 36 genre patterns (drums / perc / bass / lead / chord stabs / pads) scheduled on a 16th-note
+ * - 48 genre patterns (drums / perc / bass / lead / chord stabs / pads) scheduled on a 16th-note
  *   grid from the BeatClock. Bars may be 16 steps (4/4), 12 (6/8 jig) or 14 (7/8 prog).
+ * - Dynamic phase layering (`setIntensity(phase, fever)`): intro → verse → chorus → boss → fever sparkle.
  * - Retro SFX for game events.
  * - Lo-fi master chain: soft bit-crush waveshaper + short feedback delay "room".
  * - Every public method is a safe no-op when Web Audio is unavailable (Node / Vitest / SSR).
@@ -92,7 +93,33 @@ export interface GenrePattern {
   chordSize?: number;
   /** Fixed chord voicing (semitones above chord root) overriding diatonic stacking. */
   voicing?: number[];
+  /** Amplitude tremolo on lead / stabs / pads, in cycles per beat (surf spring amp, Rhodes). */
+  tremolo?: number;
+  /** Tremolo depth 0..1 (default 0.6). */
+  tremoloDepth?: number;
+  /** Double the lead an octave up (emo octave lead, choir). */
+  leadOctaveDouble?: boolean;
+  /** Lead pitch scoop: each note starts this many semitones off and glides in (hyperpop glitch, shamisen suri). */
+  leadBend?: number;
+  /** Pad oscillator detune in cents (shoegaze wash). */
+  padDetune?: number;
 }
+
+/** The 12 Phase F parent genres. Union-merged so this file compiles before and after `ParentGenreId` grows. */
+type PhaseFGenreId =
+  | 'soul'
+  | 'gospel'
+  | 'opera'
+  | 'swing'
+  | 'surf'
+  | 'emo'
+  | 'shoegaze'
+  | 'vaporwave'
+  | 'hyperpop'
+  | 'hardcore'
+  | 'flamenco'
+  | 'enka';
+type AudioGenreId = ParentGenreId | PhaseFGenreId;
 
 const MINOR = [0, 2, 3, 5, 7, 8, 10];
 const MAJOR = [0, 2, 4, 5, 7, 9, 11];
@@ -105,10 +132,14 @@ const PHRYGIAN = [0, 1, 3, 5, 7, 8, 10];
 const BLUES = [0, 3, 5, 6, 7, 10];
 /** Japanese "in" (miyako-bushi) pentatonic. */
 const IN_SCALE = [0, 1, 5, 7, 8];
+/** Phrygian dominant (Misirlou / flamenco "E major-Phrygian"). */
+const PHRYGIAN_DOM = [0, 1, 4, 5, 7, 8, 10];
+/** Yonanuki minor pentatonic (enka). */
+const YONANUKI_MINOR = [0, 2, 3, 7, 8];
 
 const _ = null;
 
-export const GENRE_PATTERNS: Record<ParentGenreId, GenrePattern> = {
+export const GENRE_PATTERNS: Record<AudioGenreId, GenrePattern> = {
   electronic: {
     kick: 'x...x...x...x...',
     snare: '....x.......x...',
@@ -938,6 +969,376 @@ export const GENRE_PATTERNS: Record<ParentGenreId, GenrePattern> = {
     leadDur: 3,
     leadDetune: 0,
   },
+  /** Soul / Motown: four-on-the-snare backbeat, tambourine 16ths, Jamerson-style melodic bass, piano stabs. */
+  soul: {
+    kick: 'x.....x.x.....x.',
+    snare: 'x...x...x...x...',
+    hat: '..x...x...x...x.',
+    perc: 'xoxoxoxoxoxoxoxo',
+    percVoice: 'shaker',
+    bass: [0, _, _, 7, 12, _, 10, _, 0, _, 4, _, 7, _, 9, _],
+    lead: [4, _, 4, _, 5, _, 4, _, 2, _, _, _, 0, _, 2, _, 4, _, _, _, 7, _, 6, _, 4, _, _, _, _, _, _, _],
+    bassWave: 'triangle',
+    leadWave: 'square',
+    root: 36,
+    chords: [0, 9, 5, 7],
+    scale: MAJOR,
+    bassCutoff: 700,
+    leadCutoff: 2000,
+    swing: 0.08,
+    leadOctave: 2,
+    leadLevel: 0.55,
+    pad: false,
+    snareVoice: 'clap',
+    stab: '....x.......x...',
+    stabWave: 'triangle',
+    stabCutoff: 2400,
+    stabLevel: 0.07,
+    stabDur: 1.5,
+    bassDur: 1.4,
+  },
+  /** Gospel: shuffled clap backbeat, Hammond-style square organ pad, choir lead doubled in octaves. */
+  gospel: {
+    kick: 'x.......x.x.....',
+    snare: '....x.......x...',
+    hat: 'x.x.x.x.x.x.x.x.',
+    bass: [0, _, _, _, _, _, 7, _, 0, _, _, _, 5, _, 7, _],
+    lead: [2, _, _, _, 4, _, _, _, 5, _, 4, _, 2, _, _, _, 0, _, _, _, 2, _, _, _, 0, _, _, _, _, _, _, _],
+    bassWave: 'triangle',
+    leadWave: 'triangle',
+    root: 36,
+    chords: [0, 5, 0, 7],
+    scale: MAJOR,
+    bassCutoff: 600,
+    leadCutoff: 1800,
+    swing: 0,
+    swing8: 0.33,
+    leadOctave: 2,
+    leadLevel: 0.6,
+    pad: true,
+    padWave: 'square',
+    padLevel: 0.03,
+    padAttack: 0.05,
+    padCutoff: 1600,
+    chordSize: 4,
+    snareVoice: 'clap',
+    stab: '..x...x...x...x.',
+    stabWave: 'square',
+    stabCutoff: 1400,
+    stabLevel: 0.04,
+    stabDur: 1.5,
+    bassDur: 1.8,
+    leadDur: 3.5,
+    leadDetune: 4,
+    leadOctaveDouble: true,
+    tremolo: 1.5,
+    tremoloDepth: 0.3,
+  },
+  /** Opera: timpani rolls, tremolo-bowed string stabs, swelling saw strings, soaring soprano line. */
+  opera: {
+    kick: 'x...............',
+    snare: '',
+    hat: '',
+    perc: 'x.......o.o.xooo',
+    percVoice: 'tom',
+    bass: [0, _, _, _, _, _, _, _, 7, _, _, _, _, _, _, _],
+    lead: [4, _, _, _, _, _, 5, _, 4, _, 3, _, 2, _, _, _, 6, _, _, _, _, _, 7, _, 4, _, _, _, _, _, _, _],
+    bassWave: 'sawtooth',
+    leadWave: 'triangle',
+    root: 33,
+    chords: [0, 5, 7, 0],
+    scale: HARMONIC_MINOR,
+    bassCutoff: 500,
+    leadCutoff: 2600,
+    swing: 0,
+    leadOctave: 3,
+    leadLevel: 0.7,
+    pad: true,
+    padWave: 'sawtooth',
+    padLevel: 0.045,
+    padAttack: 0.6,
+    padCutoff: 1800,
+    stab: 'oooooooooooooooo',
+    stabWave: 'sawtooth',
+    stabCutoff: 1500,
+    stabLevel: 0.025,
+    stabDur: 0.7,
+    bassDur: 7,
+    leadDur: 5,
+    leadDetune: 9,
+  },
+  /** Big Band swing: feathered kick, brushes on 2 & 4, "ding ding-a" ride, walking bass, horn-section shouts. */
+  swing: {
+    kick: 'o...o...o...o...',
+    snare: '....o.......o...',
+    snareVoice: 'brush',
+    hat: 'x...x.x.x...x.x.',
+    bass: [0, _, _, _, 3, _, _, _, 7, _, _, _, 6, _, _, _],
+    lead: [4, _, _, 5, 6, _, 4, _, 2, _, _, _, _, _, 1, _, 2, _, 4, _, 6, _, 8, _, 7, _, _, _, _, _, _, _],
+    bassWave: 'triangle',
+    leadWave: 'sawtooth',
+    root: 36,
+    chords: [2, 7, 0, 9],
+    scale: MAJOR,
+    bassCutoff: 600,
+    leadCutoff: 1600,
+    swing: 0,
+    swing8: 0.33,
+    leadOctave: 2,
+    leadLevel: 0.5,
+    pad: false,
+    chordSize: 4,
+    stab: '......x.......x.',
+    stabWave: 'sawtooth',
+    stabCutoff: 1700,
+    stabLevel: 0.05,
+    stabDur: 1.2,
+    bassDur: 3.5,
+    leadDur: 1.8,
+    leadDetune: 8,
+  },
+  /** Surf: driving 8ths, spring-reverb tremolo-picked Phrygian-dominant lead, reverb-drenched guitar chops. */
+  surf: {
+    kick: 'x..x..x.x..x..x.',
+    snare: '....x.......x...',
+    hat: 'x.x.x.x.x.x.x.x.',
+    bass: [0, _, 0, _, 0, _, 0, _, 0, _, 0, _, 1, _, 1, _],
+    lead: [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 3, 3, 2, 2, 1, 1, 1, 1, 0, 0, _, _],
+    bassWave: 'sawtooth',
+    leadWave: 'sawtooth',
+    root: 40,
+    chords: [0, 0, 1, 0],
+    scale: PHRYGIAN_DOM,
+    bassCutoff: 650,
+    leadCutoff: 2800,
+    swing: 0,
+    leadOctave: 1,
+    leadLevel: 0.45,
+    pad: false,
+    stab: 'x.....x.....x...',
+    stabWave: 'square',
+    stabCutoff: 2200,
+    stabLevel: 0.04,
+    stabDur: 1,
+    bassDur: 1.2,
+    leadDur: 0.85,
+    leadDetune: 3,
+    tremolo: 4,
+    tremoloDepth: 0.7,
+  },
+  /** Emo: double-time punk drums, chunky power-chord stabs, twinkly lead doubled an octave up. */
+  emo: {
+    kick: 'x.x...x.x.x...x.',
+    snare: '....x.......x...',
+    hat: 'x.x.x.x.x.x.x.x.',
+    bass: [0, _, 0, _, 0, _, 0, _, 0, _, 0, _, 0, _, 0, _],
+    lead: [0, 4, 7, 4, 9, 4, 7, 4, 0, 4, 7, 4, 8, 7, 4, 2, 0, 4, 7, 4, 9, 4, 7, 4, 6, 4, 2, 4, 1, _, _, _],
+    bassWave: 'sawtooth',
+    leadWave: 'square',
+    root: 38,
+    chords: [0, 7, 9, 5],
+    scale: MAJOR,
+    bassCutoff: 800,
+    leadCutoff: 2400,
+    swing: 0,
+    leadOctave: 2,
+    leadLevel: 0.4,
+    pad: false,
+    stab: 'x.......x...x...',
+    stabWave: 'sawtooth',
+    stabCutoff: 1300,
+    stabLevel: 0.05,
+    stabDur: 3,
+    voicing: [0, 7, 12],
+    bassDur: 1.6,
+    leadDur: 0.9,
+    leadDetune: 5,
+    leadOctaveDouble: true,
+  },
+  /** Shoegaze: crash-wash hats, detuned saw "wall of sound" pad, strummed 8th wash, buried dreamy lead. */
+  shoegaze: {
+    kick: 'x.......x.x.....',
+    snare: '....x.......x...',
+    hat: 'O.O.O.O.O.O.O.O.',
+    bass: [0, _, _, _, _, _, _, _, 0, _, _, _, _, _, _, _],
+    lead: [4, _, _, _, _, _, _, _, 5, _, _, _, 4, _, _, _, 2, _, _, _, _, _, _, _, 1, _, _, _, _, _, _, _],
+    bassWave: 'sawtooth',
+    leadWave: 'sawtooth',
+    root: 38,
+    chords: [0, 5, 9, 7],
+    scale: MAJOR,
+    bassCutoff: 450,
+    leadCutoff: 1400,
+    swing: 0,
+    leadOctave: 2,
+    leadLevel: 0.45,
+    pad: true,
+    padWave: 'sawtooth',
+    padLevel: 0.05,
+    padAttack: 0.9,
+    padCutoff: 1500,
+    padDetune: 28,
+    chordSize: 4,
+    stab: 'o.o.o.o.o.o.o.o.',
+    stabWave: 'sawtooth',
+    stabCutoff: 1100,
+    stabLevel: 0.02,
+    stabDur: 2,
+    bassDur: 7.5,
+    leadDur: 6,
+    leadDetune: 22,
+  },
+  /** Vaporwave: half-time slowed beat, warbly tremolo Rhodes maj7 pad, lazy detuned sine lead. */
+  vaporwave: {
+    kick: 'x.........x.....',
+    snare: '........x.......',
+    hat: '..o...o...o...o.',
+    bass: [0, _, _, _, _, _, _, _, _, _, 7, _, _, _, _, _],
+    lead: [4, _, _, _, _, _, 6, _, _, _, _, _, 7, _, _, _, _, _, _, _, 6, _, _, _, 4, _, _, _, _, _, _, _],
+    bassWave: 'sine',
+    leadWave: 'sine',
+    root: 34,
+    chords: [5, 4, 2, 0],
+    scale: MAJOR,
+    bassCutoff: 400,
+    leadCutoff: 1200,
+    swing: 0.12,
+    leadOctave: 2,
+    leadLevel: 0.6,
+    pad: true,
+    padWave: 'triangle',
+    padLevel: 0.05,
+    padAttack: 0.15,
+    padCutoff: 1100,
+    chordSize: 4,
+    kickVoice: '808',
+    bassDur: 6,
+    leadDur: 4,
+    leadDetune: 14,
+    tremolo: 0.75,
+    tremoloDepth: 0.5,
+  },
+  /** Hyperpop: blown-out 808s, stuttering hat rolls, chipmunk pitch-scooped glitch lead, supersaw chords. */
+  hyperpop: {
+    kick: 'x.....x...x..x..',
+    snare: '....x.......x...',
+    hat: 'xxx.xxxxx.xxxxxx',
+    bass: [0, _, _, _, _, _, 0, _, _, _, 12, _, _, 7, _, _],
+    lead: [7, 7, _, 9, 11, _, 9, 7, _, 4, _, 7, 14, _, 11, _, 9, _, 9, 11, _, 7, 4, _, 2, 4, _, 7, 0, _, _, _],
+    bassWave: 'sine',
+    leadWave: 'square',
+    root: 36,
+    chords: [0, 7, 9, 5],
+    scale: MAJOR,
+    bassCutoff: 900,
+    leadCutoff: 4200,
+    swing: 0,
+    leadOctave: 2,
+    leadLevel: 0.4,
+    pad: true,
+    padWave: 'sawtooth',
+    padLevel: 0.03,
+    padAttack: 0.02,
+    padCutoff: 3000,
+    padDetune: 18,
+    kickVoice: '808',
+    snareVoice: 'clap',
+    bassDur: 3.5,
+    leadDur: 0.8,
+    leadDetune: 10,
+    leadBend: 12,
+    leadOctaveDouble: true,
+  },
+  /** Happy Hardcore / Gabber (~176 BPM feel): distorted 4/4 gabber kick, off-beat hats, rave piano stabs, hoover lead. */
+  hardcore: {
+    kick: 'x...x...x...x...',
+    snare: '....x.......x...',
+    hat: '..O...O...O...O.',
+    kickVoice: 'gabber',
+    snareVoice: 'clap',
+    bass: [_, _, 0, _, _, _, 0, _, _, _, 0, _, _, _, 0, _],
+    lead: [4, _, 4, _, 5, _, 7, _, 7, _, 5, 4, 2, _, 0, _, 2, _, 2, _, 4, _, 2, _, 0, _, _, _, 4, _, 7, _],
+    bassWave: 'sawtooth',
+    leadWave: 'sawtooth',
+    root: 41,
+    chords: [0, 7, 9, 5],
+    scale: MAJOR,
+    bassCutoff: 1200,
+    leadCutoff: 3600,
+    swing: 0,
+    leadOctave: 2,
+    leadLevel: 0.45,
+    pad: false,
+    stab: 'x..x..x...x..x..',
+    stabWave: 'square',
+    stabCutoff: 3200,
+    stabLevel: 0.06,
+    stabDur: 1,
+    bassDur: 1.6,
+    leadDur: 1.4,
+    leadDetune: 18,
+  },
+  /** Flamenco: 12-beat bulerías compás palmas, rasgueado strums, Phrygian-dominant falseta, Andalusian-style cadence. */
+  flamenco: {
+    barSteps: 12,
+    kick: 'x.....x.....',
+    snare: '..x..x.x.x.x',
+    snareVoice: 'clap',
+    hat: '',
+    perc: 'o.o.o.o.o.o.',
+    percVoice: 'wood',
+    bass: [0, _, _, _, _, _, 0, _, _, _, _, _],
+    lead: [4, 3, 2, 1, 0, _, 1, _, 2, 1, 0, _, 4, _, 5, 4, 3, 2, 1, _, 0, _, _, _],
+    bassWave: 'triangle',
+    leadWave: 'triangle',
+    root: 40,
+    chords: [5, 1, 0, 0],
+    scale: PHRYGIAN_DOM,
+    bassCutoff: 600,
+    leadCutoff: 2600,
+    swing: 0,
+    leadOctave: 1,
+    leadLevel: 0.6,
+    pad: false,
+    stab: 'x.xx.x.x.x.x',
+    stabWave: 'sawtooth',
+    stabCutoff: 2000,
+    stabLevel: 0.04,
+    stabDur: 0.6,
+    bassDur: 5,
+    leadDur: 0.9,
+    leadDetune: 2,
+  },
+  /** Enka: slow taiko/wood ballad pulse, plucked shamisen with suri-age scoops, yonanuki minor pentatonic. */
+  enka: {
+    kick: 'x.......x.......',
+    snare: '',
+    hat: '',
+    perc: '....x.......x.o.',
+    percVoice: 'wood',
+    kickVoice: 'taiko',
+    bass: [0, _, _, _, 7, _, _, _, 0, _, _, _, 7, _, _, _],
+    lead: [4, _, 3, _, 2, _, _, _, 1, _, 2, _, 0, _, _, _, 2, _, 3, _, 4, _, 5, _, 4, _, _, _, _, _, _, _],
+    bassWave: 'triangle',
+    leadWave: 'sawtooth',
+    root: 33,
+    chords: [0, 5, 7, 0],
+    scale: YONANUKI_MINOR,
+    bassCutoff: 450,
+    leadCutoff: 2400,
+    swing: 0.1,
+    leadOctave: 2,
+    leadLevel: 0.6,
+    pad: true,
+    padWave: 'triangle',
+    padLevel: 0.025,
+    padAttack: 0.5,
+    padCutoff: 900,
+    bassDur: 3,
+    leadDur: 1.2,
+    leadDetune: 0,
+    leadBend: -2,
+  },
 };
 
 function midiToFreq(m: number): number {
@@ -970,10 +1371,15 @@ export class SynthEngine {
   private sfxBus: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
-  private genre: ParentGenreId = 'electronic';
+  private genre: AudioGenreId = 'electronic';
   private musicEnabled = true;
   private lastScheduledStep = Number.NEGATIVE_INFINITY;
   private intensity = 1;
+  /**
+   * Phase layers. Defaults = full mix (drums + bass + chords + lead) so callers that never call
+   * `setIntensity(phase)` keep the complete arrangement; drive/sparkle are opt-in extras.
+   */
+  private layers = { chords: true, lead: true, drive: false, sparkle: false, sparse: false };
 
   private volumes = { master: 0.8, music: 0.7, sfx: 0.8 };
 
@@ -1112,7 +1518,7 @@ export class SynthEngine {
   }
 
   getGenre(): ParentGenreId {
-    return this.genre;
+    return this.genre as ParentGenreId;
   }
 
   /** Enable/disable procedural music (disable while a YouTube/local track provides music). */
@@ -1125,9 +1531,35 @@ export class SynthEngine {
     return this.musicEnabled;
   }
 
-  /** 0..2 — higher intensity adds hats/lead density (driven by song phase). */
-  setIntensity(v: number): void {
-    this.intensity = Math.max(0, Math.min(2, v));
+  /**
+   * Dynamic phase layering.
+   * - `INTRO`: sparse drums + bass · `VERSE`: + chords/pads · `CHORUS`/`BRIDGE`: + lead melody
+   * - `MINIBOSS`/`FINAL_BOSS`/`ENCORE`: + driving percussion & overdrive pulse
+   * - `feverActive`: + shimmering high-octave sparkle arp
+   * A plain number (legacy 0..2 density) restores the full mix with that hat/lead density.
+   */
+  setIntensity(phase: SongPhase | number, feverActive = false): void {
+    if (typeof phase === 'number') {
+      this.intensity = Number.isFinite(phase) ? Math.max(0, Math.min(2, phase)) : 1;
+      this.layers = { chords: true, lead: true, drive: false, sparkle: feverActive, sparse: false };
+      return;
+    }
+    const boss = phase === 'MINIBOSS' || phase === 'FINAL_BOSS' || phase === 'ENCORE';
+    const intro = phase === 'INTRO';
+    const known = intro || boss || phase === 'VERSE' || phase === 'CHORUS' || phase === 'BRIDGE';
+    if (!known) {
+      this.intensity = 1;
+      this.layers = { chords: true, lead: true, drive: false, sparkle: feverActive, sparse: false };
+      return;
+    }
+    this.intensity = boss ? 1.5 : 1;
+    this.layers = {
+      chords: !intro,
+      lead: !intro && phase !== 'VERSE',
+      drive: boss,
+      sparkle: feverActive === true,
+      sparse: intro,
+    };
   }
 
   // ---------------------------------------------------------------- music scheduling
@@ -1174,20 +1606,39 @@ export class SynthEngine {
     const bus = this.musicBus;
     if (!bus) return;
 
+    const L = this.layers;
+    const beatStep = s % 4 === 0;
+
+    // ---- drums (INTRO = sparse: ghost notes and the extra perc lane drop out)
     const k = lane(p.kick, s);
-    if (k === 'x' || k === 'o') this.kick(when, k === 'x' ? 1 : 0.6, bus, p.kickVoice ?? 'sine');
+    const kickHit = k === 'x' || (k === 'o' && !L.sparse);
+    if (kickHit) this.kick(when, k === 'x' ? 1 : 0.6, bus, p.kickVoice ?? 'sine');
+    else if (L.drive && beatStep) this.kick(when, 0.75, bus, p.kickVoice ?? 'sine');
     const sn = lane(p.snare, s);
-    if (sn === 'x' || sn === 'o') this.snare(when, sn === 'x' ? 0.8 : 0.4, bus, p.snareVoice ?? 'snare');
+    if (sn === 'x' || (sn === 'o' && !L.sparse)) this.snare(when, sn === 'x' ? 0.8 : 0.4, bus, p.snareVoice ?? 'snare');
     const h = lane(p.hat, s);
-    if (h === 'x' || h === 'o' || h === 'O') {
+    if (h === 'x' || h === 'O' || (h === 'o' && !L.sparse)) {
       this.hat(when, h === 'O' ? 0.22 : 0.04, h === 'o' ? 0.12 : 0.2, bus);
+    } else if (L.drive) {
+      // Driving boss percussion: relentless 16th hats even on hat-less genres.
+      this.hat(when, 0.025, s % 2 === 1 ? 0.09 : 0.06, bus);
     } else if (this.intensity > 1.3 && s % 2 === 1 && p.hat.length > 0) {
       this.hat(when, 0.03, 0.08, bus);
     }
-    if (p.perc && p.percVoice) {
+    if (p.perc && p.percVoice && !L.sparse) {
       const pc = lane(p.perc, s);
       if (pc === 'x' || pc === 'o') this.perc(when, pc === 'x' ? 1 : 0.55, bus, p.percVoice);
     }
+    if (L.drive) {
+      // Overdrive pulse: gritty 8th-note octave saw + a crash every other downbeat.
+      if (s % 2 === 0) {
+        this.tone(midiToFreq(p.root + 12 + chord), when, stepDur * 0.6, 'sawtooth', 0.07, 1800, bus, 12, 0.002);
+      }
+      if (s === 0 && bar % 2 === 0) this.noise(when, 0.6, 0.12, 'highpass', 5000, bus);
+      if (s === barSteps - 2 && bar % 4 === 3) this.snare(when, 0.5, bus, 'snare');
+    }
+
+    const trem = p.tremolo ? { rate: p.tremolo / (stepDur * 4), depth: p.tremoloDepth ?? 0.6 } : undefined;
 
     const b = p.bass.length ? p.bass[s % p.bass.length] : null;
     if (b !== null && b !== undefined) {
@@ -1196,35 +1647,55 @@ export class SynthEngine {
       this.tone(midiToFreq(p.root + chord + b), when, dur, p.bassWave, 0.32, p.bassCutoff * (lfo ? 2 : 1), bus, p.bassDetune ?? 0, 0.005, lfo);
     }
 
-    if (this.intensity >= 0.5 && p.lead.length) {
+    if (L.lead && this.intensity >= 0.5 && p.lead.length) {
       const l = p.lead[step % p.lead.length];
       if (l !== null && l !== undefined) {
         const midi = p.root + 12 * p.leadOctave + chord + this.degree(p.scale, l);
         const dur = stepDur * (p.leadDur ?? 1.6);
-        this.tone(midiToFreq(midi), when, dur, p.leadWave, 0.12 * p.leadLevel, p.leadCutoff, bus, p.leadDetune ?? 6);
+        const fx = { trem, bend: p.leadBend };
+        const level = 0.12 * p.leadLevel;
+        this.tone(midiToFreq(midi), when, dur, p.leadWave, level, p.leadCutoff, bus, p.leadDetune ?? 6, 0.005, undefined, fx);
+        if (p.leadOctaveDouble) {
+          this.tone(midiToFreq(midi + 12), when, dur, p.leadWave, level * 0.55, p.leadCutoff * 1.5, bus, p.leadDetune ?? 6, 0.005, undefined, fx);
+        }
       }
     }
 
-    if (p.stab) {
+    if (L.sparkle) {
+      // Fever sparkle: high-octave chord-tone arp — 16ths on straight grooves, 8ths on swung/odd ones.
+      const dense = !p.swing && !p.swing8 && barSteps === 16;
+      if (dense || s % 2 === 0) {
+        const tones = this.chordTones(p, chord);
+        const n = dense ? step : step >> 1;
+        const len = Math.max(1, tones.length);
+        const iv = tones[n % len] + 12 * (Math.floor(n / len) % 2);
+        let midi = p.root + 36 + chord + iv;
+        while (midi > 100) midi -= 12;
+        this.tone(midiToFreq(midi), when, stepDur * 0.7, 'triangle', 0.035, 7000, bus, 7, 0.002);
+      }
+    }
+
+    if (p.stab && L.chords) {
       const st = lane(p.stab, s);
       if (st === 'x' || st === 'o') {
         const base = p.root + 12 + chord;
         const level = (p.stabLevel ?? 0.05) * (st === 'x' ? 1 : 0.6);
         const dur = stepDur * (p.stabDur ?? 0.8);
         for (const iv of this.chordTones(p, chord)) {
-          this.tone(midiToFreq(base + iv), when, dur, p.stabWave ?? 'square', level, p.stabCutoff ?? 2000, bus, 3, 0.003);
+          this.tone(midiToFreq(base + iv), when, dur, p.stabWave ?? 'square', level, p.stabCutoff ?? 2000, bus, 3, 0.003, undefined, { trem });
         }
       }
     }
 
-    if (p.pad && s === 0) {
+    if (p.pad && s === 0 && L.chords) {
       const base = p.root + 12 + chord;
       const wave = p.padWave ?? 'triangle';
       const level = p.padLevel ?? 0.035;
       const cutoff = p.padCutoff ?? 1200;
       const attack = p.padAttack ?? 0.3;
       for (const iv of this.chordTones(p, chord)) {
-        this.tone(midiToFreq(base + iv), when, stepDur * (barSteps - 1), wave, level, cutoff, bus, wave === 'sawtooth' ? 8 : 0, attack);
+        const detune = p.padDetune ?? (wave === 'sawtooth' ? 8 : 0);
+        this.tone(midiToFreq(base + iv), when, stepDur * (barSteps - 1), wave, level, cutoff, bus, detune, attack, undefined, { trem });
       }
     }
   }
@@ -1434,6 +1905,7 @@ export class SynthEngine {
     detuneCents = 0,
     attack = 0.005,
     lfo?: { rate: number; depth: number },
+    fx?: { trem?: { rate: number; depth: number }; bend?: number },
   ): void {
     const ctx = this.ctx;
     if (!ctx) return;
@@ -1443,7 +1915,25 @@ export class SynthEngine {
     f.frequency.setValueAtTime(cutoff, when);
     f.Q.value = lfo ? 8 : 3;
     this.env(g, when, peak, attack, Math.max(0.03, dur));
-    f.connect(g).connect(out);
+    const end = when + attack + dur + 0.05;
+    const trem = fx?.trem;
+    if (trem && Number.isFinite(trem.rate) && trem.rate > 0 && trem.depth > 0) {
+      // Amplitude tremolo (surf spring amp / Rhodes): gain swings between 1-depth and 1.
+      const depth = Math.min(1, trem.depth);
+      const tg = ctx.createGain();
+      tg.gain.value = 1 - depth / 2;
+      const mod = ctx.createOscillator();
+      const modDepth = ctx.createGain();
+      mod.type = 'sine';
+      mod.frequency.setValueAtTime(trem.rate, when);
+      modDepth.gain.value = depth / 2;
+      mod.connect(modDepth).connect(tg.gain);
+      mod.start(when);
+      mod.stop(end);
+      f.connect(tg).connect(g).connect(out);
+    } else {
+      f.connect(g).connect(out);
+    }
     if (lfo && Number.isFinite(lfo.rate) && lfo.rate > 0) {
       // Filter wobble (dubstep "wub").
       const mod = ctx.createOscillator();
@@ -1459,11 +1949,17 @@ export class SynthEngine {
     for (const dt of voices) {
       const o = ctx.createOscillator();
       o.type = wave;
-      o.frequency.setValueAtTime(freq, when);
+      if (fx?.bend) {
+        // Pitch scoop into the note (hyperpop glitch / shamisen suri).
+        o.frequency.setValueAtTime(Math.max(1, freq * Math.pow(2, fx.bend / 12)), when);
+        o.frequency.exponentialRampToValueAtTime(Math.max(1, freq), when + Math.min(0.06, dur * 0.5));
+      } else {
+        o.frequency.setValueAtTime(freq, when);
+      }
       o.detune.value = dt;
       o.connect(f);
       o.start(when);
-      o.stop(when + attack + dur + 0.05);
+      o.stop(end);
     }
   }
 
