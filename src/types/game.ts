@@ -633,6 +633,23 @@ export interface FloatingText {
   maxLife: number;
 }
 
+export type BeatTrackerStyle = 'foot_rail' | 'approach_ring' | 'overhead_arc';
+
+export interface SongTimelineMarker {
+  timeSec: number;
+  kind: 'miniboss' | 'final_boss' | 'spike';
+  label: string;
+}
+
+export interface SongTimelineView {
+  durationSec: number;
+  verseSec: number;
+  chorusSec: number;
+  minibossSec: number;
+  finalBossSec: number;
+  markers: SongTimelineMarker[];
+}
+
 export interface GameSettings {
   crtScanlines: boolean;
   screenShake: boolean;
@@ -644,6 +661,7 @@ export interface GameSettings {
   globalBeatOffsetMs?: number;
   youtubeApiKey?: string;
   autoAdvancePlaylist?: boolean;
+  beatTrackerStyle?: BeatTrackerStyle;
 }
 
 /** Build state carried over between consecutive tracks in a playlist run. */
@@ -705,6 +723,8 @@ export interface GameStateSnapshot {
   // ---- Phase E extras (optional for backward compatibility)
   /** Interactive arena objects & stage dressing (read-only views). */
   arena?: ArenaObjectsView;
+  /** Song timeline markers & phase boundaries for HUD song progress bar. */
+  songTimeline?: SongTimelineView;
 }
 
 // =====================================================================================

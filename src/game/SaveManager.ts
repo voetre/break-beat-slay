@@ -55,6 +55,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   musicVolume: 0.7,
   globalBeatOffsetMs: 0,
   autoAdvancePlaylist: true,
+  beatTrackerStyle: 'foot_rail',
 };
 
 export function createDefaultSave(): ResolvedSaveData {
@@ -142,6 +143,12 @@ function sanitizeSettings(v: unknown): GameSettings {
     globalBeatOffsetMs: rawOffset === 0 ? 0 : rawOffset,
     ...(rawApiKey ? { youtubeApiKey: rawApiKey } : {}),
     autoAdvancePlaylist: bool(s.autoAdvancePlaylist, d.autoAdvancePlaylist ?? true),
+    beatTrackerStyle:
+      s.beatTrackerStyle === 'foot_rail' ||
+      s.beatTrackerStyle === 'approach_ring' ||
+      s.beatTrackerStyle === 'overhead_arc'
+        ? s.beatTrackerStyle
+        : d.beatTrackerStyle,
   };
 }
 
