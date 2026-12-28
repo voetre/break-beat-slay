@@ -1,0 +1,2674 @@
+import { BeatClock } from '../audio/BeatClock';
+import { GENRES } from '../data/genres';
+import { SUBGENRES } from '../data/subgenres';
+import { ENEMIES_BY_GENRE, BOSSES_BY_GENRE } from '../data/enemies';
+import { UPGRADES } from '../data/upgrades';
+import type {
+  BeatJudgment,
+  EnemyDefinition,
+  EnemyEntity,
+  FloatingText,
+  GameSettings,
+  GameStateSnapshot,
+  GenreDefinition,
+  HazardZone,
+  ParentGenreId,
+  Particle,
+  Pickup,
+  PlayerState,
+  Projectile,
+  RunSummary,
+  SongPhase,
+  SongTrack,
+  SubgenreId,
+  SubgenreModifier,
+  UpgradeDefinition,
+  UpgradeEffectType,
+} from '../types/game';
+
+// =====================================================================================
+// Constants
+// =====================================================================================
+
+/** Visible arena (canvas / viewport) size in logical pixels. */
+export const ARENA_WIDTH = 800;
+export const ARENA_HEIGHT = 540;
+/** Scrolling playfield the camera follows the player across. */
+export const WORLD_WIDTH = 1600;
+export const WORLD_HEIGHT = 1080;
+
+export const BREAK_BURST_COST = 100;
+const MAX_GROOVE = 100;
+const PLAYER_BASE_SPEED = 210;
+const PLAYER_BASE_HP = 100;
+const PLAYER_RADIUS = 14;
+const BASE_ATTACK_DAMAGE = 12;
+const BASE_ATTACK_ARC = (110 * Math.PI) / 180;
+const BASE_ATTACK_RANGE = 78;
+const ATTACK_COOLDOWN = 0.12;
+const ATTACK_ANIM_TIME = 0.18;
+const DASH_COOLDOWN = 1.2;
+const DASH_TIME = 0.18;
+const DASH_SPEED = 720;
+const HURT_INVULN = 0.7;
+const BREAK_BURST_RADIUS = 280;
+const MAX_PARTICLES = 500;
+const MAX_TEXTS = 60;
+const MAX_ENEMY_PROJECTILES = 260;
+const DEFAULT_DURATION_SEC = 180;
+
+/** Base song-phase timings (seconds) for a full-length track. Scaled for short tracks. */
+const PHASE_TIMES = { verse: 20, chorus: 55, miniboss: 90, finalBoss: 140 };
+
+const JUDGMENT_MULT: Record<BeatJudgment, number> = { PERFECT: 1.5, GOOD: 1.15, OFF: 0.6 };
+const JUDGMENT_GROOVE: Record<BeatJudgment, number> = { PERFECT: 12, GOOD: 6, OFF: 0 };
+const JUDGMENT_COLOR: Record<BeatJudgment, string> = { PERFECT: '#ffe14d', GOOD: '#5cf2ff', OFF: '#9a8fb0' };
+
+interface PhaseConfig {
+  spawnEveryBeats: number;
+  perSpawn: number;
+  cap: number;
+  tierWeights: [number, number, number];
+  modChance: number;
+}
+
+const PHASE_CONFIG: Record<SongPhase, PhaseConfig> = {
+  INTRO: { spawnEveryBeats: 2, perSpawn: 1, cap: 8, tierWeights: [1, 0, 0], modChance: 0.25 },
+  VERSE: { spawnEveryBeats: 2, perSpawn: 2, cap: 18, tierWeights: [0.7, 0.3, 0], modChance: 0.4 },
+  CHORUS: { spawnEveryBeats: 1, perSpawn: 2, cap: 30, tierWeights: [0.5, 0.35, 0.15], modChance: 0.55 },
+  MINIBOSS: { spawnEveryBeats: 4, perSpawn: 1, cap: 10, tierWeights: [0.7, 0.3, 0], modChance: 0.4 },
+  BRIDGE: { spawnEveryBeats: 2, perSpawn: 2, cap: 22, tierWeights: [0.4, 0.4, 0.2], modChance: 0.55 },
+  FINAL_BOSS: { spawnEveryBeats: 4, perSpawn: 2, cap: 14, tierWeights: [0.5, 0.3, 0.2], modChance: 0.5 },
+  ENCORE: { spawnEveryBeats: 1, perSpawn: 3, cap: 45, tierWeights: [0.2, 0.4, 0.4], modChance: 0.7 },
+};
+
+// =====================================================================================
+// Public types
+// =====================================================================================
+
+export type BehaviorTag = SubgenreModifier['behaviorTag'];
+
+/** Any object with these optional methods (e.g. SynthEngine) can receive game SFX. */
+export interface GameAudioHooks {
+  playSlash?(judgment: BeatJudgment): void;
+  playHit?(): void;
+  playPlayerHurt?(): void;
+  playDash?(): void;
+  playBreakBurst?(): void;
+  playLevelUp?(): void;
+  playBossSpawn?(): void;
+}
+
+export type GameEvent =
+  | { type: 'start' }
+  | { type: 'beat'; beatIndex: number }
+  | { type: 'judgment'; judgment: BeatJudgment; combo: number; errorMs: number }
+  | { type: 'miss' }
+  | { type: 'phase_change'; phase: SongPhase }
+  | { type: 'enemy_discovered'; defId: string; isBoss: boolean }
+  | { type: 'enemy_killed'; defId: string; isBoss: boolean }
+  | { type: 'boss_spawn'; name: string; isFinal: boolean }
+  | { type: 'boss_defeated'; name: string; isFinal: boolean }
+  | { type: 'level_up'; level: number; choices: UpgradeDefinition[] }
+  | { type: 'upgrade_chosen'; upgradeId: string; stacks: number }
+  | { type: 'player_hurt'; damage: number; hp: number }
+  | { type: 'dash' }
+  | { type: 'break_burst' }
+  | { type: 'pause'; paused: boolean }
+  | { type: 'victory'; summary: RunSummary }
+  | { type: 'game_over'; summary: RunSummary }
+  | { type: 'encore'; level: number };
+
+export type GameEventListener = (event: GameEvent) => void;
+
+/** Enemy as exposed to the renderer (EnemyEntity + presentation extras). */
+export interface RenderEnemy extends EnemyEntity {
+  /** Subgenre tint colour, if any modifier is applied. */
+  tint: string | null;
+  badgeIcons: string[];
+  behaviors: ReadonlySet<BehaviorTag>;
+  isFinalBoss: boolean;
+  telegraphing: boolean;
+  enraged: boolean;
+}
+
+export interface RenderHazard extends HazardZone {
+  /** True for expanding ring hazards (draw as a ring band rather than a filled zone). */
+  ring: boolean;
+}
+
+export interface PlayerAttackVisual {
+  active: boolean;
+  angle: number;
+  arc: number;
+  range: number;
+  judgment: BeatJudgment | null;
+  timer: number;
+  maxTimer: number;
+}
+
+export interface CameraState {
+  /** Top-left corner of the viewport in world coordinates (before shake). */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  shakeX: number;
+  shakeY: number;
+}
+
+export interface RenderWorld {
+  arenaWidth: number;
+  arenaHeight: number;
+  worldWidth: number;
+  worldHeight: number;
+  camera: Readonly<CameraState>;
+  time: number;
+  songTime: number;
+  beatIndex: number;
+  beatProgress: number;
+  /** 1 on each beat, decays to 0 — handy for pulsing visuals. */
+  beatPulse: number;
+  phase: SongPhase;
+  status: GameStateSnapshot['status'];
+  genre: GenreDefinition;
+  track: SongTrack;
+  player: Readonly<PlayerState>;
+  playerDashing: boolean;
+  playerAttack: Readonly<PlayerAttackVisual>;
+  orbitals: ReadonlyArray<{ x: number; y: number; radius: number }>;
+  enemies: ReadonlyArray<RenderEnemy>;
+  projectiles: ReadonlyArray<Projectile>;
+  hazards: ReadonlyArray<RenderHazard>;
+  pickups: ReadonlyArray<Pickup>;
+  particles: ReadonlyArray<Particle>;
+  floatingTexts: ReadonlyArray<FloatingText>;
+  groove: number;
+  combo: number;
+  lastJudgment: BeatJudgment | null;
+  screenFlash: { color: string; alpha: number };
+  activeBoss: RenderEnemy | null;
+  settings: Readonly<GameSettings>;
+}
+
+export interface GameEngineOptions {
+  track: SongTrack;
+  settings?: Partial<GameSettings>;
+  /** RNG seed for deterministic runs (tests). */
+  seed?: number;
+  audio?: GameAudioHooks | null;
+  clock?: BeatClock;
+}
+
+// =====================================================================================
+// Internal types
+// =====================================================================================
+
+interface SimEnemy extends RenderEnemy {
+  behaviors: Set<BehaviorTag>;
+  def: EnemyDefinition;
+  dead: boolean;
+  pendingAction: boolean;
+  splitDepth: number;
+  cloned: boolean;
+  dashesQueued: number;
+  trailTimer: number;
+  pulseTimer: number;
+  dodgeCooldown: number;
+  strumQueue: number;
+  strumTimer: number;
+  actionCount: number;
+  bounceAngle: number;
+  orbitDir: number;
+  contactCooldown: number;
+  baseSpeed: number;
+}
+
+interface SimProjectile extends Projectile {
+  dead: boolean;
+  orbitOwner?: number;
+  orbitRadius?: number;
+  orbitAngle?: number;
+  orbitSpeed?: number;
+  hitSet?: Set<number>;
+}
+
+interface SimHazard extends RenderHazard {
+  dead: boolean;
+  /** One-shot hazards hit each target at most once. */
+  oneShot: boolean;
+  hitSet: Set<number>;
+  hitPlayer: boolean;
+}
+
+interface SimPickup extends Pickup {
+  dead: boolean;
+  magnetized: boolean;
+}
+
+// =====================================================================================
+// Helpers
+// =====================================================================================
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function wrapAngle(a: number): number {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+function dist2(ax: number, ay: number, bx: number, by: number): number {
+  const dx = ax - bx;
+  const dy = ay - by;
+  return dx * dx + dy * dy;
+}
+
+/** Interpret an upgrade value as a fraction: 0.15 → 15%, 15 → 15%. */
+function pct(v: number): number {
+  return Math.abs(v) > 1 ? v / 100 : v;
+}
+
+/** Interpret an upgrade value as an absolute amount; fractions are scaled by `base`. */
+function absAmount(v: number, base: number): number {
+  return Math.abs(v) <= 1 ? v * base : v;
+}
+
+function toArray<T>(v: T | T[] | undefined | null): T[] {
+  if (Array.isArray(v)) return v;
+  return v ? [v] : [];
+}
+
+const FALLBACK_PALETTE = {
+  bg: '#140c24',
+  floorA: '#24163d',
+  floorB: '#1b1030',
+  accent: '#ff3fa4',
+  highlight: '#5cf2ff',
+  outline: '#05020a',
+};
+
+function fallbackGenre(id: ParentGenreId): GenreDefinition {
+  return {
+    id,
+    name: id.toUpperCase(),
+    bpmRange: [90, 160],
+    defaultBpm: 120,
+    palette: FALLBACK_PALETTE,
+    floorPattern: 'grid',
+    synthStyle: id,
+    description: '',
+  };
+}
+
+function fallbackEnemies(genreId: ParentGenreId): EnemyDefinition[] {
+  const base = (
+    id: string,
+    name: string,
+    tier: 1 | 2 | 3,
+    archetype: EnemyDefinition['archetype'],
+    hp: number,
+    speed: number,
+    shape: EnemyDefinition['spriteShape'],
+  ): EnemyDefinition => ({
+    id: `${genreId}_${id}`,
+    name,
+    genreId,
+    isBoss: false,
+    tier,
+    hp,
+    speed,
+    damage: 8 + tier * 3,
+    radius: 12 + tier * 2,
+    xpValue: tier * 2,
+    archetype,
+    beatCadence: 2,
+    attackPattern: archetype,
+    spriteSeed: id.length * 97,
+    spriteShape: shape,
+    lore: '',
+  });
+  return [
+    base('blob', 'Beat Blob', 1, 'chaser', 24, 80, 'slime'),
+    base('turret', 'Snare Turret', 1, 'shooter', 20, 50, 'turret'),
+    base('bat', 'Hi-Hat Bat', 2, 'dasher', 36, 95, 'bat'),
+    base('golem', 'Sub Golem', 3, 'tank', 120, 45, 'golem'),
+  ];
+}
+
+function fallbackBoss(genreId: ParentGenreId): EnemyDefinition {
+  return {
+    id: `${genreId}_boss`,
+    name: 'The Headliner',
+    genreId,
+    isBoss: true,
+    tier: 3,
+    hp: 1400,
+    speed: 60,
+    damage: 18,
+    radius: 42,
+    xpValue: 60,
+    archetype: 'summoner',
+    beatCadence: 2,
+    attackPattern: 'radial',
+    spriteSeed: 4242,
+    spriteShape: 'monolith',
+    lore: '',
+  };
+}
+
+const HAZARD_FOR_SUBGENRE: Partial<Record<SubgenreId, HazardZone['kind']>> = {
+  acid: 'acid',
+  doom: 'tar',
+  dubstep: 'wobble',
+  phonk: 'flame',
+  synthwave: 'laser',
+};
+
+// =====================================================================================
+// Engine
+// =====================================================================================
+
+export class GameEngine {
+  // ---- configuration
+  private track: SongTrack;
+  private settings: GameSettings;
+  private audio: GameAudioHooks | null;
+  private readonly clock: BeatClock;
+  private rng: () => number;
+  private readonly seed: number;
+
+  private genre: GenreDefinition;
+  private enemyPool: EnemyDefinition[] = [];
+  private bossPool: EnemyDefinition[] = [];
+  private activeMods: SubgenreModifier[] = [];
+  private upgradePool: UpgradeDefinition[] = [];
+  private upgradeById = new Map<string, UpgradeDefinition>();
+
+  // ---- state
+  private status: GameStateSnapshot['status'] = 'MENU';
+  private phase: SongPhase = 'INTRO';
+  private time = 0; // simulation time (not advancing during pauses / level-up)
+  private songTime = 0;
+  private durationSec = DEFAULT_DURATION_SEC;
+  private phaseTimes = { ...PHASE_TIMES };
+  private lastBeat = -1;
+  private lastHalfBeat = -1;
+  private lastSixteenth = -1;
+  private lastTriplet = -1;
+  private nextUid = 1;
+
+  private player!: PlayerState;
+  private moveX = 0;
+  private moveY = 0;
+  private dashTimer = 0;
+  private dashDirX = 1;
+  private dashDirY = 0;
+  private attackCooldown = 0;
+  private hazardTickTimer = 0;
+  private lastGrooveGainTime = 0;
+  private attackVisual: PlayerAttackVisual = {
+    active: false,
+    angle: 0,
+    arc: BASE_ATTACK_ARC,
+    range: BASE_ATTACK_RANGE,
+    judgment: null,
+    timer: 0,
+    maxTimer: ATTACK_ANIM_TIME,
+  };
+  private orbitals: Array<{ x: number; y: number; radius: number }> = [];
+  private orbitalHitTimes = new Map<number, number>();
+
+  private enemies: SimEnemy[] = [];
+  private projectiles: SimProjectile[] = [];
+  private hazards: SimHazard[] = [];
+  private pickups: SimPickup[] = [];
+  private particles: Particle[] = [];
+  private texts: FloatingText[] = [];
+
+  private combo = 0;
+  private maxCombo = 0;
+  private score = 0;
+  private kills = 0;
+  private perfectHits = 0;
+  private goodHits = 0;
+  private offHits = 0;
+  private lastJudgment: BeatJudgment | null = null;
+  private lastJudgmentTime = -999;
+
+  private activeUpgrades: Record<string, number> = {};
+  private pendingChoices: UpgradeDefinition[] = [];
+  private pendingLevelUps = 0;
+
+  private miniBossSpawned = false;
+  private finalBossSpawned = false;
+  private activeBoss: SimEnemy | null = null;
+  private bossEnragedBySongEnd = false;
+  private victoryTimer = -1;
+  private encore = false;
+  private encoreLevel = 0;
+  private encoreStartBeat = 0;
+
+  private beatPulse = 0;
+  private trauma = 0;
+  private flash = { color: '#ffffff', alpha: 0 };
+  private camera: CameraState = { x: 0, y: 0, width: ARENA_WIDTH, height: ARENA_HEIGHT, shakeX: 0, shakeY: 0 };
+  private lastHitSfxTime = -1;
+
+  private seenDefs = new Set<string>();
+  private listeners = new Set<GameEventListener>();
+  private summaryCache: RunSummary | null = null;
+  private renderWorld: RenderWorld;
+
+  constructor(options: GameEngineOptions) {
+    this.track = { ...options.track };
+    this.settings = {
+      crtScanlines: true,
+      screenShake: true,
+      strictBeatMode: false,
+      autoBeatAttack: false,
+      masterVolume: 0.8,
+      sfxVolume: 0.8,
+      musicVolume: 0.7,
+      ...options.settings,
+    };
+    this.audio = options.audio ?? null;
+    this.clock = options.clock ?? new BeatClock();
+    this.seed = options.seed ?? Math.floor(Math.random() * 0xffffffff);
+    this.rng = mulberry32(this.seed);
+    this.genre = GENRES[this.track.parentGenre] ?? fallbackGenre(this.track.parentGenre);
+    this.loadContent();
+    this.resetState();
+    this.renderWorld = this.buildRenderWorld();
+  }
+
+  // ===================================================================================
+  // Setup
+  // ===================================================================================
+
+  private loadContent(): void {
+    const g = this.track.parentGenre;
+    const enemiesRaw = ENEMIES_BY_GENRE as unknown as Partial<Record<ParentGenreId, EnemyDefinition | EnemyDefinition[]>>;
+    const bossesRaw = BOSSES_BY_GENRE as unknown as Partial<Record<ParentGenreId, EnemyDefinition | EnemyDefinition[]>>;
+    this.enemyPool = toArray(enemiesRaw?.[g]).filter((e) => !e.isBoss);
+    if (this.enemyPool.length === 0) this.enemyPool = fallbackEnemies(g);
+    this.bossPool = toArray(bossesRaw?.[g]);
+    if (this.bossPool.length === 0) this.bossPool = [fallbackBoss(g)];
+    this.bossPool = [...this.bossPool].sort((a, b) => a.tier - b.tier || a.hp - b.hp);
+
+    const subs = SUBGENRES as unknown as Partial<Record<SubgenreId, SubgenreModifier>>;
+    this.activeMods = this.track.subgenres
+      .map((id) => subs?.[id])
+      .filter((m): m is SubgenreModifier => !!m);
+
+    const ups = UPGRADES as unknown as UpgradeDefinition[] | Record<string, UpgradeDefinition>;
+    this.upgradePool = Array.isArray(ups) ? ups : Object.values(ups ?? {});
+    this.upgradeById = new Map(this.upgradePool.map((u) => [u.id, u]));
+  }
+
+  private resetState(): void {
+    this.rng = mulberry32(this.seed);
+    this.durationSec = this.track.durationSec > 0 ? this.track.durationSec : DEFAULT_DURATION_SEC;
+    const finalAt = Math.min(PHASE_TIMES.finalBoss, this.durationSec * 0.75);
+    const scale = finalAt / PHASE_TIMES.finalBoss;
+    this.phaseTimes = {
+      verse: PHASE_TIMES.verse * scale,
+      chorus: PHASE_TIMES.chorus * scale,
+      miniboss: PHASE_TIMES.miniboss * scale,
+      finalBoss: finalAt,
+    };
+    this.status = 'MENU';
+    this.phase = 'INTRO';
+    this.time = 0;
+    this.songTime = 0;
+    this.lastBeat = -1;
+    this.lastHalfBeat = -1;
+    this.lastSixteenth = -1;
+    this.lastTriplet = -1;
+    this.nextUid = 1;
+    this.player = {
+      x: WORLD_WIDTH / 2,
+      y: WORLD_HEIGHT / 2,
+      vx: 0,
+      vy: 0,
+      aimAngle: 0,
+      radius: PLAYER_RADIUS,
+      hp: PLAYER_BASE_HP,
+      maxHp: PLAYER_BASE_HP,
+      xp: 0,
+      xpToNext: 10,
+      level: 1,
+      groove: 0,
+      dashCooldown: 0,
+      invulnTimer: 0,
+      hitFlashTimer: 0,
+      attackAnimTimer: 0,
+      facing: 1,
+      walkPhase: 0,
+    };
+    this.moveX = 0;
+    this.moveY = 0;
+    this.dashTimer = 0;
+    this.attackCooldown = 0;
+    this.hazardTickTimer = 0;
+    this.lastGrooveGainTime = 0;
+    this.attackVisual.active = false;
+    this.attackVisual.timer = 0;
+    this.orbitals = [];
+    this.orbitalHitTimes.clear();
+    this.enemies = [];
+    this.projectiles = [];
+    this.hazards = [];
+    this.pickups = [];
+    this.particles = [];
+    this.texts = [];
+    this.combo = 0;
+    this.maxCombo = 0;
+    this.score = 0;
+    this.kills = 0;
+    this.perfectHits = 0;
+    this.goodHits = 0;
+    this.offHits = 0;
+    this.lastJudgment = null;
+    this.lastJudgmentTime = -999;
+    this.activeUpgrades = {};
+    this.pendingChoices = [];
+    this.pendingLevelUps = 0;
+    this.miniBossSpawned = false;
+    this.finalBossSpawned = false;
+    this.activeBoss = null;
+    this.bossEnragedBySongEnd = false;
+    this.victoryTimer = -1;
+    this.encore = false;
+    this.encoreLevel = 0;
+    this.encoreStartBeat = 0;
+    this.beatPulse = 0;
+    this.trauma = 0;
+    this.flash = { color: '#ffffff', alpha: 0 };
+    this.seenDefs.clear();
+    this.summaryCache = null;
+    this.updateCamera(1, true);
+  }
+
+  // ===================================================================================
+  // Public API — lifecycle
+  // ===================================================================================
+
+  start(): void {
+    this.resetState();
+    this.status = 'PLAYING';
+    this.clock.start(this.track.bpm, this.track.beatOffsetMs);
+    this.lastBeat = this.clock.getBeatIndex();
+    this.emit({ type: 'start' });
+    this.emit({ type: 'phase_change', phase: this.phase });
+  }
+
+  restart(): void {
+    this.start();
+  }
+
+  /** Replace the track (e.g. when metadata/BPM changes before starting). */
+  setTrack(track: SongTrack): void {
+    this.track = { ...track };
+    this.genre = GENRES[this.track.parentGenre] ?? fallbackGenre(this.track.parentGenre);
+    this.loadContent();
+    this.resetState();
+    this.renderWorld = this.buildRenderWorld();
+  }
+
+  setSettings(partial: Partial<GameSettings>): void {
+    this.settings = { ...this.settings, ...partial };
+    this.renderWorld.settings = this.settings;
+  }
+
+  setAudio(audio: GameAudioHooks | null): void {
+    this.audio = audio;
+  }
+
+  getClock(): BeatClock {
+    return this.clock;
+  }
+
+  getTrack(): SongTrack {
+    return this.track;
+  }
+
+  getStatus(): GameStateSnapshot['status'] {
+    return this.status;
+  }
+
+  on(listener: GameEventListener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private emit(e: GameEvent): void {
+    for (const l of this.listeners) {
+      try {
+        l(e);
+      } catch {
+        /* listeners must not break the simulation */
+      }
+    }
+  }
+
+  // ===================================================================================
+  // Public API — controls
+  // ===================================================================================
+
+  /** Movement intent, each axis -1..1 (normalised internally). */
+  move(dx: number, dy: number): void {
+    const len = Math.hypot(dx, dy);
+    if (!Number.isFinite(len) || len < 0.001) {
+      this.moveX = 0;
+      this.moveY = 0;
+      return;
+    }
+    const s = len > 1 ? 1 / len : 1;
+    this.moveX = dx * s;
+    this.moveY = dy * s;
+  }
+
+  aim(angle: number): void {
+    if (!Number.isFinite(angle)) return;
+    this.player.aimAngle = wrapAngle(angle);
+    this.player.facing = Math.cos(angle) >= 0 ? 1 : -1;
+  }
+
+  /** Aim toward a world-space point. */
+  aimAt(worldX: number, worldY: number): void {
+    this.aim(Math.atan2(worldY - this.player.y, worldX - this.player.x));
+  }
+
+  /** Aim toward a point in viewport/screen coordinates (0..ARENA_WIDTH, 0..ARENA_HEIGHT). */
+  aimAtScreen(screenX: number, screenY: number): void {
+    this.aimAt(screenX + this.camera.x, screenY + this.camera.y);
+  }
+
+  triggerAttack(): BeatJudgment | null {
+    if (this.status !== 'PLAYING' || this.attackCooldown > 0) return null;
+    const { judgment, errorMs } = this.clock.judgeTimingDetailed(this.beatWindowScale());
+    this.performAttack(judgment, errorMs);
+    return judgment;
+  }
+
+  triggerDash(): boolean {
+    if (this.status !== 'PLAYING' || this.player.dashCooldown > 0 || this.dashTimer > 0) return false;
+    let dx = this.moveX;
+    let dy = this.moveY;
+    if (Math.hypot(dx, dy) < 0.1) {
+      dx = Math.cos(this.player.aimAngle);
+      dy = Math.sin(this.player.aimAngle);
+    }
+    const len = Math.hypot(dx, dy) || 1;
+    this.dashDirX = dx / len;
+    this.dashDirY = dy / len;
+    this.dashTimer = DASH_TIME;
+    this.player.dashCooldown = DASH_COOLDOWN * this.dashCooldownMult();
+    this.player.invulnTimer = Math.max(this.player.invulnTimer, DASH_TIME + 0.08);
+
+    // On-beat dash bonus: small groove reward.
+    const j = this.clock.judgeTiming(this.beatWindowScale());
+    if (j !== 'OFF') this.addGroove(j === 'PERFECT' ? 4 : 2);
+
+    const lightning = this.upgradeTotal('dash_lightning');
+    if (lightning > 0) {
+      const startX = this.player.x;
+      const startY = this.player.y;
+      const endX = clamp(startX + this.dashDirX * DASH_SPEED * DASH_TIME, 0, WORLD_WIDTH);
+      const endY = clamp(startY + this.dashDirY * DASH_SPEED * DASH_TIME, 0, WORLD_HEIGHT);
+      const dmg = absAmount(lightning, 25) * this.damageMult();
+      const steps = 5;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        this.addHazard({
+          kind: 'laser',
+          fromPlayer: true,
+          x: startX + (endX - startX) * t,
+          y: startY + (endY - startY) * t,
+          radius: 26,
+          maxRadius: 26,
+          damagePerTick: dmg,
+          slowFactor: 1,
+          life: 0.35,
+          color: '#9ff6ff',
+          ring: false,
+          oneShot: true,
+        });
+      }
+    }
+    for (let i = 0; i < 10; i++) {
+      this.spawnParticle(this.player.x, this.player.y, -this.dashDirX * 120, -this.dashDirY * 120, '#ffffff', 3, 0.3);
+    }
+    this.audio?.playDash?.();
+    this.emit({ type: 'dash' });
+    return true;
+  }
+
+  triggerBreakBurst(): boolean {
+    if (this.status !== 'PLAYING' || this.player.groove < BREAK_BURST_COST) return false;
+    this.player.groove = 0;
+    const p = this.player;
+    const dmg = 60 * this.damageMult() * (1 + Math.min(this.combo, 100) * 0.01);
+    this.addHazard({
+      kind: 'nova',
+      fromPlayer: true,
+      x: p.x,
+      y: p.y,
+      radius: 20,
+      maxRadius: BREAK_BURST_RADIUS,
+      damagePerTick: 0,
+      slowFactor: 1,
+      life: 0.6,
+      color: this.genre.palette.accent,
+      ring: true,
+      oneShot: true,
+    });
+    const r2 = BREAK_BURST_RADIUS * BREAK_BURST_RADIUS;
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      if (dist2(e.x, e.y, p.x, p.y) <= r2 + e.radius * e.radius) {
+        const a = Math.atan2(e.y - p.y, e.x - p.x);
+        this.damageEnemy(e, dmg, 'PERFECT', Math.cos(a) * 420, Math.sin(a) * 420, true);
+      }
+    }
+    for (const pr of this.projectiles) {
+      if (!pr.fromPlayer && dist2(pr.x, pr.y, p.x, p.y) <= r2) pr.dead = true;
+    }
+    p.invulnTimer = Math.max(p.invulnTimer, 1);
+    this.addTrauma(0.7);
+    this.flash = { color: this.genre.palette.highlight, alpha: 0.8 };
+    this.spawnText(p.x, p.y - 40, 'BREAK BURST!', this.genre.palette.highlight, 1.4);
+    for (let i = 0; i < 60; i++) {
+      const a = this.rng() * Math.PI * 2;
+      const s = 150 + this.rng() * 350;
+      this.spawnParticle(p.x, p.y, Math.cos(a) * s, Math.sin(a) * s, this.rng() < 0.5 ? this.genre.palette.accent : this.genre.palette.highlight, 4, 0.8);
+    }
+    this.audio?.playBreakBurst?.();
+    this.emit({ type: 'break_burst' });
+    return true;
+  }
+
+  chooseUpgrade(upgradeId: string): boolean {
+    if (this.status !== 'LEVEL_UP') return false;
+    const choice = this.pendingChoices.find((u) => u.id === upgradeId);
+    if (!choice) return false;
+    const stacks = (this.activeUpgrades[choice.id] ?? 0) + 1;
+    this.activeUpgrades[choice.id] = stacks;
+    this.applyInstantUpgrade(choice);
+    this.pendingChoices = [];
+    this.emit({ type: 'upgrade_chosen', upgradeId: choice.id, stacks });
+    this.pendingLevelUps--;
+    if (this.pendingLevelUps > 0) {
+      this.openLevelUp();
+    } else {
+      this.pendingLevelUps = 0;
+      this.status = 'PLAYING';
+    }
+    return true;
+  }
+
+  togglePause(): void {
+    if (this.status === 'PLAYING') {
+      this.status = 'PAUSED';
+      this.clock.pause();
+      this.emit({ type: 'pause', paused: true });
+    } else if (this.status === 'PAUSED') {
+      this.status = 'PLAYING';
+      this.clock.resume();
+      this.emit({ type: 'pause', paused: false });
+    }
+  }
+
+  /** After VICTORY, keep playing in endless ENCORE mode. */
+  continueEncore(): boolean {
+    if (this.status !== 'VICTORY') return false;
+    this.status = 'PLAYING';
+    this.encore = true;
+    this.encoreLevel = 1;
+    this.encoreStartBeat = this.clock.getBeatIndex();
+    this.victoryTimer = -1;
+    this.summaryCache = null;
+    this.setPhase('ENCORE');
+    this.emit({ type: 'encore', level: this.encoreLevel });
+    return true;
+  }
+
+  // ===================================================================================
+  // Main update
+  // ===================================================================================
+
+  /**
+   * Advance the simulation.
+   * @param dtSec frame delta in seconds
+   * @param externalTimeSec optional authoritative song time (e.g. YouTube getCurrentTime())
+   */
+  update(dtSec: number, externalTimeSec?: number): void {
+    const dt = Number.isFinite(dtSec) ? clamp(dtSec, 0, 0.1) : 0;
+
+    if (this.status === 'MENU' || this.status === 'GAME_OVER' || this.status === 'VICTORY') {
+      this.updateEffects(dt);
+      this.refreshRenderWorld();
+      return;
+    }
+    if (this.status === 'PAUSED') {
+      this.clock.update(0, externalTimeSec);
+      this.refreshRenderWorld();
+      return;
+    }
+
+    this.clock.update(dt, externalTimeSec);
+    this.songTime = this.clock.getSongTime();
+
+    if (this.status === 'LEVEL_UP') {
+      // Music keeps going: keep beat counters in sync but freeze the simulation.
+      this.lastBeat = Math.max(this.lastBeat, this.clock.getBeatIndex());
+      this.syncSubdivisionCounters();
+      this.updateEffects(dt);
+      this.refreshRenderWorld();
+      return;
+    }
+
+    this.time += dt;
+    this.processBeats();
+    this.updateDirector();
+    this.updatePlayer(dt);
+    this.updateEnemies(dt);
+    this.updateProjectiles(dt);
+    this.updateHazards(dt);
+    this.updatePickups(dt);
+    this.updateEffects(dt);
+    this.updateCamera(dt, false);
+
+    if (this.victoryTimer >= 0) {
+      this.victoryTimer -= dt;
+      if (this.victoryTimer < 0) this.finishRun(true);
+    }
+    this.refreshRenderWorld();
+  }
+
+  // ===================================================================================
+  // Beat processing
+  // ===================================================================================
+
+  private syncSubdivisionCounters(): void {
+    this.lastHalfBeat = this.clock.getSubdivisionIndex(2);
+    this.lastSixteenth = this.clock.getSubdivisionIndex(4);
+    this.lastTriplet = this.clock.getSubdivisionIndex(3);
+  }
+
+  private processBeats(): void {
+    const beat = this.clock.getBeatIndex();
+    if (beat < this.lastBeat - 1) {
+      // Seek backwards: re-sync without replaying.
+      this.lastBeat = beat;
+      this.syncSubdivisionCounters();
+    }
+    const firstNew = Math.max(this.lastBeat + 1, beat - 3);
+    for (let b = firstNew; b <= beat; b++) this.onBeat(b);
+    this.lastBeat = Math.max(this.lastBeat, beat);
+
+    const half = this.clock.getSubdivisionIndex(2);
+    if (half > this.lastHalfBeat) {
+      if (half % 2 === 1) this.onOffbeat();
+      this.lastHalfBeat = half;
+    }
+    const six = this.clock.getSubdivisionIndex(4);
+    if (six > this.lastSixteenth) {
+      for (let s = Math.max(this.lastSixteenth + 1, six - 3); s <= six; s++) this.onSixteenth(s);
+      this.lastSixteenth = six;
+    }
+    const trip = this.clock.getSubdivisionIndex(3);
+    if (trip > this.lastTriplet) {
+      for (let t = Math.max(this.lastTriplet + 1, trip - 2); t <= trip; t++) this.onTriplet(t);
+      this.lastTriplet = trip;
+    }
+  }
+
+  private onBeat(beat: number): void {
+    if (beat < 0) return;
+    this.beatPulse = 1;
+    this.emit({ type: 'beat', beatIndex: beat });
+
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      if (e.behaviors.has('trance_pulse')) e.pulseTimer = 0.16;
+      if (e.pendingAction || e.stateTimer > 0) continue;
+      const cadence = this.effectiveCadence(e);
+      if (beat - e.lastActionBeat >= cadence) {
+        e.lastActionBeat = beat;
+        this.beginAction(e);
+      }
+    }
+
+    this.spawnWave(beat);
+
+    // Upgrade: bass nova every 4 beats.
+    const nova = this.upgradeTotal('bass_nova');
+    if (nova > 0 && beat % 4 === 0) {
+      this.addHazard({
+        kind: 'nova',
+        fromPlayer: true,
+        x: this.player.x,
+        y: this.player.y,
+        radius: 10,
+        maxRadius: 120 + this.upgradeStacks('bass_nova') * 15,
+        damagePerTick: absAmount(nova, 20) * this.damageMult(),
+        slowFactor: 1,
+        life: 0.45,
+        color: this.genre.palette.highlight,
+        ring: true,
+        oneShot: true,
+      });
+    }
+
+    if (this.settings.autoBeatAttack && this.status === 'PLAYING') {
+      this.attackCooldown = 0;
+      this.performAttack('GOOD', 0);
+    }
+
+    // Encore escalation.
+    if (this.encore && beat > this.encoreStartBeat && (beat - this.encoreStartBeat) % 32 === 0) {
+      this.encoreLevel++;
+      this.spawnBoss(this.bossPool[Math.floor(this.rng() * this.bossPool.length)], false, 0.5 + this.encoreLevel * 0.25);
+      this.emit({ type: 'encore', level: this.encoreLevel });
+    }
+  }
+
+  private onOffbeat(): void {
+    for (const e of this.enemies) {
+      if (e.dead || !e.behaviors.has('offbeat_hop') || e.stateTimer > 0) continue;
+      const a = Math.atan2(this.player.y - e.y, this.player.x - e.x) + (this.rng() - 0.5) * 0.8;
+      e.vx = Math.cos(a) * e.speed * 3;
+      e.vy = Math.sin(a) * e.speed * 3;
+      e.stateTimer = 0.14;
+    }
+  }
+
+  private onSixteenth(step: number): void {
+    const s = ((step % 16) + 16) % 16;
+    if (s !== 3 && s !== 6 && s !== 11 && s !== 14) return;
+    for (const e of this.enemies) {
+      if (e.dead || !e.behaviors.has('syncopated_juke') || e.stateTimer > 0) continue;
+      const a = Math.atan2(this.player.y - e.y, this.player.x - e.x) + (this.rng() < 0.5 ? 1 : -1) * Math.PI * 0.5;
+      e.vx = Math.cos(a) * e.speed * 2.6;
+      e.vy = Math.sin(a) * e.speed * 2.6;
+      e.stateTimer = 0.1;
+    }
+  }
+
+  private onTriplet(step: number): void {
+    for (const e of this.enemies) {
+      if (e.dead || !e.behaviors.has('polyrhythm_wave')) continue;
+      // Three-against-four: one bullet per triplet, spiralling.
+      if (step % (e.isBoss ? 1 : 3) !== 0) continue;
+      const a = step * 0.7 + e.uid;
+      this.fireEnemyProjectile(e, a, 150, 0.7, '#c78bff');
+    }
+  }
+
+  private effectiveCadence(e: SimEnemy): number {
+    let c = Math.max(1, Math.round(e.beatCadence));
+    if (e.enraged) c = Math.max(1, c - 1);
+    return c;
+  }
+
+  // ===================================================================================
+  // Wave director
+  // ===================================================================================
+
+  private setPhase(phase: SongPhase): void {
+    if (phase === this.phase) return;
+    this.phase = phase;
+    this.emit({ type: 'phase_change', phase });
+    const label = phase === 'FINAL_BOSS' ? 'FINAL BOSS' : phase;
+    this.spawnText(this.player.x, this.player.y - 70, `— ${label} —`, this.genre.palette.highlight, 2);
+  }
+
+  private updateDirector(): void {
+    if (this.encore) return;
+    const t = this.songTime;
+    const pt = this.phaseTimes;
+
+    if (!this.finalBossSpawned && t >= pt.finalBoss) {
+      this.finalBossSpawned = true;
+      this.setPhase('FINAL_BOSS');
+      this.spawnBoss(this.bossPool[this.bossPool.length - 1], true, 1);
+      return;
+    }
+    if (this.finalBossSpawned) {
+      if (!this.bossEnragedBySongEnd && t >= this.durationSec && this.activeBoss && !this.activeBoss.dead) {
+        this.bossEnragedBySongEnd = true;
+        this.enrage(this.activeBoss, 'ENCORE RAGE!');
+      }
+      return;
+    }
+    if (t >= pt.miniboss) {
+      if (!this.miniBossSpawned) {
+        this.miniBossSpawned = true;
+        this.setPhase('MINIBOSS');
+        const def = this.bossPool[0];
+        const hpScale = this.bossPool.length > 1 ? 0.8 : 0.5;
+        this.spawnBoss(def, false, hpScale);
+        return;
+      }
+      const miniAlive = this.enemies.some((e) => e.isBoss && !e.isFinalBoss && !e.dead);
+      this.setPhase(miniAlive ? 'MINIBOSS' : 'BRIDGE');
+      return;
+    }
+    if (t >= pt.chorus) this.setPhase('CHORUS');
+    else if (t >= pt.verse) this.setPhase('VERSE');
+    else this.setPhase('INTRO');
+  }
+
+  private spawnWave(beat: number): void {
+    if (this.victoryTimer >= 0) return;
+    const cfg = PHASE_CONFIG[this.phase];
+    if (beat % cfg.spawnEveryBeats !== 0) return;
+    const alive = this.enemies.reduce((n, e) => n + (e.dead ? 0 : 1), 0);
+    const cap = cfg.cap + (this.encore ? this.encoreLevel * 4 : 0);
+    const count = Math.min(cfg.perSpawn + (this.encore ? Math.floor(this.encoreLevel / 2) : 0), cap - alive);
+    for (let i = 0; i < count; i++) {
+      const def = this.pickEnemyDef(cfg.tierWeights);
+      this.spawnEnemy(def, cfg.modChance);
+    }
+  }
+
+  private pickEnemyDef(weights: [number, number, number]): EnemyDefinition {
+    const byTier: EnemyDefinition[][] = [[], [], []];
+    for (const d of this.enemyPool) byTier[clamp(d.tier, 1, 3) - 1].push(d);
+    const w = weights.map((wt, i) => (byTier[i].length ? wt : 0));
+    const total = w[0] + w[1] + w[2];
+    if (total <= 0) return this.enemyPool[Math.floor(this.rng() * this.enemyPool.length)];
+    let r = this.rng() * total;
+    for (let i = 0; i < 3; i++) {
+      if (r < w[i]) return byTier[i][Math.floor(this.rng() * byTier[i].length)];
+      r -= w[i];
+    }
+    return byTier[0][0] ?? this.enemyPool[0];
+  }
+
+  private spawnPosition(minDist: number): { x: number; y: number } {
+    const p = this.player;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const a = this.rng() * Math.PI * 2;
+      const d = minDist + this.rng() * 120;
+      const x = clamp(p.x + Math.cos(a) * d, 30, WORLD_WIDTH - 30);
+      const y = clamp(p.y + Math.sin(a) * d, 30, WORLD_HEIGHT - 30);
+      if (dist2(x, y, p.x, p.y) >= (minDist * 0.6) ** 2) return { x, y };
+    }
+    // Fallback: farthest corner.
+    return {
+      x: p.x < WORLD_WIDTH / 2 ? WORLD_WIDTH - 40 : 40,
+      y: p.y < WORLD_HEIGHT / 2 ? WORLD_HEIGHT - 40 : 40,
+    };
+  }
+
+  private difficultyScale(): number {
+    return 1 + this.songTime / 240 + (this.encore ? this.encoreLevel * 0.35 : 0);
+  }
+
+  private createEnemy(def: EnemyDefinition, x: number, y: number, mods: SubgenreModifier[], hpScale: number): SimEnemy {
+    let hp = def.hp * hpScale;
+    let speed = def.speed;
+    let damage = def.damage;
+    let radius = def.radius;
+    const behaviors = new Set<BehaviorTag>();
+    for (const m of mods) {
+      hp *= m.statMultipliers.hp;
+      speed *= m.statMultipliers.speed;
+      damage *= m.statMultipliers.damage;
+      radius *= m.statMultipliers.size;
+      behaviors.add(m.behaviorTag);
+    }
+    let cadence = Math.max(1, def.beatCadence);
+    if (behaviors.has('thrash_flurry')) {
+      cadence = Math.max(1, Math.floor(cadence / 2));
+      speed *= 1.15;
+    }
+    const name = mods.length ? `${mods[0].prefix} ${def.name}` : def.name;
+    const e: SimEnemy = {
+      uid: this.nextUid++,
+      defId: def.id,
+      name,
+      genreId: def.genreId,
+      subgenres: mods.map((m) => m.id),
+      isBoss: def.isBoss,
+      archetype: def.archetype,
+      spriteShape: def.spriteShape,
+      spriteSeed: def.spriteSeed,
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      radius,
+      hp: Math.max(1, Math.round(hp)),
+      maxHp: Math.max(1, Math.round(hp)),
+      speed,
+      damage,
+      xpValue: def.xpValue,
+      beatCadence: cadence,
+      lastActionBeat: this.lastBeat + Math.floor(this.rng() * cadence),
+      telegraphTimer: 0,
+      telegraphAngle: 0,
+      hitFlashTimer: 0,
+      slowTimer: 0,
+      stateTimer: 0,
+      phase: this.rng() * Math.PI * 2,
+      tint: mods[0]?.colorTint ?? null,
+      badgeIcons: mods.map((m) => m.badgeIcon),
+      behaviors,
+      isFinalBoss: false,
+      telegraphing: false,
+      enraged: false,
+      def,
+      dead: false,
+      pendingAction: false,
+      splitDepth: 0,
+      cloned: false,
+      dashesQueued: 0,
+      trailTimer: 0,
+      pulseTimer: 0,
+      dodgeCooldown: 0,
+      strumQueue: 0,
+      strumTimer: 0,
+      actionCount: 0,
+      bounceAngle: this.rng() * Math.PI * 2,
+      orbitDir: this.rng() < 0.5 ? 1 : -1,
+      contactCooldown: 0,
+      baseSpeed: speed,
+    };
+    return e;
+  }
+
+  private registerEnemy(e: SimEnemy): void {
+    this.enemies.push(e);
+    if (!this.seenDefs.has(e.defId)) {
+      this.seenDefs.add(e.defId);
+      this.emit({ type: 'enemy_discovered', defId: e.defId, isBoss: e.isBoss });
+    }
+    if (e.behaviors.has('orbit_blades')) {
+      const n = e.isBoss ? 5 : 3;
+      for (let i = 0; i < n; i++) {
+        this.projectiles.push({
+          uid: this.nextUid++,
+          fromPlayer: false,
+          x: e.x,
+          y: e.y,
+          vx: 0,
+          vy: 0,
+          radius: 7,
+          damage: e.damage * 0.6,
+          life: 999,
+          maxLife: 999,
+          color: e.tint ?? '#e0e0ff',
+          pierce: 999,
+          dead: false,
+          orbitOwner: e.uid,
+          orbitRadius: e.radius + 26,
+          orbitAngle: (i / n) * Math.PI * 2,
+          orbitSpeed: 3.2 * e.orbitDir,
+        });
+      }
+    }
+  }
+
+  private spawnEnemy(def: EnemyDefinition, modChance: number, at?: { x: number; y: number }): SimEnemy {
+    const pos = at ?? this.spawnPosition(440);
+    const mods = this.activeMods.filter(() => this.rng() < modChance);
+    const e = this.createEnemy(def, pos.x, pos.y, mods, this.difficultyScale());
+    this.registerEnemy(e);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      this.spawnParticle(pos.x, pos.y, Math.cos(a) * 60, Math.sin(a) * 60, e.tint ?? this.genre.palette.accent, 3, 0.4);
+    }
+    return e;
+  }
+
+  private spawnBoss(def: EnemyDefinition, isFinal: boolean, hpScale: number): SimEnemy {
+    const pos = this.spawnPosition(300);
+    const e = this.createEnemy({ ...def, isBoss: true }, pos.x, pos.y, this.activeMods, hpScale * (1 + this.songTime / 400));
+    e.isFinalBoss = isFinal;
+    if (!isFinal && def === this.bossPool[this.bossPool.length - 1] && this.bossPool.length === 1) {
+      e.radius *= 0.8;
+      e.name = `Opening Act: ${e.name}`;
+    }
+    this.registerEnemy(e);
+    if (isFinal || !this.activeBoss || this.activeBoss.dead) this.activeBoss = e;
+    this.addTrauma(0.5);
+    this.flash = { color: '#ff2050', alpha: 0.45 };
+    this.spawnText(pos.x, pos.y - e.radius - 20, e.name.toUpperCase(), '#ff4060', 2.5);
+    this.audio?.playBossSpawn?.();
+    this.emit({ type: 'boss_spawn', name: e.name, isFinal });
+    return e;
+  }
+
+  private enrage(e: SimEnemy, label: string): void {
+    if (e.enraged) return;
+    e.enraged = true;
+    e.speed *= 1.25;
+    e.baseSpeed = e.speed;
+    this.spawnText(e.x, e.y - e.radius - 24, label, '#ff3030', 1.6);
+    this.addTrauma(0.35);
+  }
+
+  // ===================================================================================
+  // Player
+  // ===================================================================================
+
+  private updatePlayer(dt: number): void {
+    const p = this.player;
+    p.dashCooldown = Math.max(0, p.dashCooldown - dt);
+    p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+    p.hitFlashTimer = Math.max(0, p.hitFlashTimer - dt);
+    p.attackAnimTimer = Math.max(0, p.attackAnimTimer - dt);
+    this.attackCooldown = Math.max(0, this.attackCooldown - dt);
+    this.attackVisual.timer = p.attackAnimTimer;
+    this.attackVisual.active = p.attackAnimTimer > 0;
+
+    // Slow from hazards (tar etc.).
+    let slow = 1;
+    for (const h of this.hazards) {
+      if (h.dead || h.fromPlayer || h.slowFactor >= 1) continue;
+      if (dist2(h.x, h.y, p.x, p.y) <= (h.radius + p.radius) ** 2) slow = Math.min(slow, h.slowFactor);
+    }
+
+    if (this.dashTimer > 0) {
+      this.dashTimer -= dt;
+      p.vx = this.dashDirX * DASH_SPEED;
+      p.vy = this.dashDirY * DASH_SPEED;
+      if (this.rng() < 0.6) this.spawnParticle(p.x, p.y, 0, 0, this.genre.palette.highlight, 4, 0.25);
+    } else {
+      const speed = PLAYER_BASE_SPEED * this.moveSpeedMult() * slow;
+      const tx = this.moveX * speed;
+      const ty = this.moveY * speed;
+      const k = 1 - Math.exp(-dt * 14);
+      p.vx += (tx - p.vx) * k;
+      p.vy += (ty - p.vy) * k;
+    }
+    p.x = clamp(p.x + p.vx * dt, p.radius, WORLD_WIDTH - p.radius);
+    p.y = clamp(p.y + p.vy * dt, p.radius, WORLD_HEIGHT - p.radius);
+    const moving = Math.hypot(p.vx, p.vy);
+    if (moving > 10) p.walkPhase = (p.walkPhase + dt * moving * 0.05) % (Math.PI * 2);
+    if (Math.abs(this.moveX) > 0.1 && p.attackAnimTimer <= 0) p.facing = this.moveX > 0 ? 1 : -1;
+
+    // Groove decays if idle.
+    if (this.time - this.lastGrooveGainTime > 3) p.groove = Math.max(0, p.groove - 2 * dt);
+
+    this.updateOrbitals();
+  }
+
+  private updateOrbitals(): void {
+    const n = this.upgradeStacks('orbital_disc');
+    this.orbitals.length = 0;
+    if (n <= 0) return;
+    const p = this.player;
+    const orbitR = 64 + n * 4;
+    const dmg = absAmount(this.upgradeTotal('orbital_disc') / n, 10) * this.damageMult();
+    for (let i = 0; i < n; i++) {
+      const a = this.time * 3.4 + (i / n) * Math.PI * 2;
+      this.orbitals.push({ x: p.x + Math.cos(a) * orbitR, y: p.y + Math.sin(a) * orbitR, radius: 9 });
+    }
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      for (const o of this.orbitals) {
+        if (dist2(o.x, o.y, e.x, e.y) <= (o.radius + e.radius) ** 2) {
+          const last = this.orbitalHitTimes.get(e.uid) ?? -99;
+          if (this.time - last >= 0.35) {
+            this.orbitalHitTimes.set(e.uid, this.time);
+            const a = Math.atan2(e.y - p.y, e.x - p.x);
+            this.damageEnemy(e, dmg, null, Math.cos(a) * 120, Math.sin(a) * 120, false);
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  private performAttack(judgment: BeatJudgment, errorMs: number): void {
+    const p = this.player;
+    this.attackCooldown = ATTACK_COOLDOWN;
+    p.attackAnimTimer = ATTACK_ANIM_TIME;
+    const arc = BASE_ATTACK_ARC * this.arcMult();
+    const range = BASE_ATTACK_RANGE * this.rangeMult();
+    this.attackVisual = {
+      active: true,
+      angle: p.aimAngle,
+      arc,
+      range,
+      judgment,
+      timer: ATTACK_ANIM_TIME,
+      maxTimer: ATTACK_ANIM_TIME,
+    };
+    this.lastJudgment = judgment;
+    this.lastJudgmentTime = this.songTime;
+
+    if (judgment === 'OFF' && this.settings.strictBeatMode) {
+      this.offHits++;
+      this.combo = 0;
+      this.spawnText(p.x, p.y - 30, 'MISS', JUDGMENT_COLOR.OFF, 0.6);
+      this.audio?.playSlash?.('OFF');
+      this.emit({ type: 'miss' });
+      this.emit({ type: 'judgment', judgment, combo: this.combo, errorMs });
+      return;
+    }
+
+    let mult = JUDGMENT_MULT[judgment];
+    if (judgment === 'PERFECT') {
+      this.perfectHits++;
+      this.combo++;
+      mult *= 1 + pct(this.upgradeTotal('crit_perfect'));
+      this.score += 50 * (1 + Math.min(this.combo, 100) * 0.02);
+    } else if (judgment === 'GOOD') {
+      this.goodHits++;
+      this.combo++;
+      this.score += 20 * (1 + Math.min(this.combo, 100) * 0.02);
+    } else {
+      this.offHits++;
+      this.combo = 0;
+    }
+    this.addGroove(JUDGMENT_GROOVE[judgment]);
+    this.maxCombo = Math.max(this.maxCombo, this.combo);
+
+    const comboBonus = 1 + Math.min(this.combo, 50) * 0.01;
+    const dmg = BASE_ATTACK_DAMAGE * this.damageMult() * mult * comboBonus;
+
+    let hitAny = false;
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const dx = e.x - p.x;
+      const dy = e.y - p.y;
+      const d = Math.hypot(dx, dy);
+      if (d > range + e.radius) continue;
+      const tolerance = d > 0 ? Math.asin(Math.min(1, e.radius / d)) : Math.PI;
+      if (Math.abs(wrapAngle(Math.atan2(dy, dx) - p.aimAngle)) > arc / 2 + tolerance) continue;
+      const kb = e.isBoss ? 40 : judgment === 'PERFECT' ? 320 : 220;
+      this.damageEnemy(e, dmg, judgment, (dx / (d || 1)) * kb, (dy / (d || 1)) * kb, false);
+      hitAny = true;
+    }
+
+    // Enemy projectiles can be parried by an on-beat slash.
+    if (judgment !== 'OFF') {
+      for (const pr of this.projectiles) {
+        if (pr.fromPlayer || pr.dead || pr.orbitOwner !== undefined) continue;
+        const dx = pr.x - p.x;
+        const dy = pr.y - p.y;
+        if (dx * dx + dy * dy > range * range) continue;
+        if (Math.abs(wrapAngle(Math.atan2(dy, dx) - p.aimAngle)) > arc / 2) continue;
+        pr.dead = true;
+        this.spawnParticle(pr.x, pr.y, 0, 0, '#ffffff', 5, 0.2);
+      }
+    }
+
+    const echoStacks = this.upgradeStacks('projectile_echo');
+    if (echoStacks > 0 && judgment !== 'OFF') {
+      const echoDmg = dmg * Math.max(0.25, pct(this.upgradeTotal('projectile_echo') / echoStacks) || 0.5);
+      const spread = 0.18;
+      for (let i = 0; i < echoStacks; i++) {
+        const a = p.aimAngle + (i - (echoStacks - 1) / 2) * spread;
+        this.projectiles.push({
+          uid: this.nextUid++,
+          fromPlayer: true,
+          x: p.x + Math.cos(a) * 20,
+          y: p.y + Math.sin(a) * 20,
+          vx: Math.cos(a) * 520,
+          vy: Math.sin(a) * 520,
+          radius: 8,
+          damage: echoDmg,
+          life: 0.8,
+          maxLife: 0.8,
+          color: JUDGMENT_COLOR[judgment],
+          pierce: 2,
+          dead: false,
+          hitSet: new Set(),
+        });
+      }
+    }
+
+    // Visuals.
+    const color = JUDGMENT_COLOR[judgment];
+    this.spawnText(p.x, p.y - 34, judgment === 'OFF' ? 'OFF' : judgment, color, 0.7);
+    if (this.combo >= 5 && judgment !== 'OFF' && this.combo % 5 === 0) {
+      this.spawnText(p.x, p.y - 54, `${this.combo} COMBO`, this.genre.palette.highlight, 0.9);
+    }
+    const sparks = judgment === 'PERFECT' ? 14 : judgment === 'GOOD' ? 8 : 4;
+    for (let i = 0; i < sparks; i++) {
+      const a = p.aimAngle + (this.rng() - 0.5) * arc;
+      const s = 120 + this.rng() * 200;
+      this.spawnParticle(p.x + Math.cos(a) * range * 0.6, p.y + Math.sin(a) * range * 0.6, Math.cos(a) * s, Math.sin(a) * s, color, 3, 0.3);
+    }
+    if (hitAny && judgment === 'PERFECT') this.addTrauma(0.15);
+    this.audio?.playSlash?.(judgment);
+    this.emit({ type: 'judgment', judgment, combo: this.combo, errorMs });
+  }
+
+  private addGroove(amount: number): void {
+    if (amount <= 0) return;
+    const before = this.player.groove;
+    this.player.groove = Math.min(MAX_GROOVE, before + amount * this.grooveGainMult());
+    this.lastGrooveGainTime = this.time;
+    if (before < BREAK_BURST_COST && this.player.groove >= BREAK_BURST_COST) {
+      this.spawnText(this.player.x, this.player.y - 60, 'BREAK READY!', this.genre.palette.accent, 1.2);
+    }
+  }
+
+  private hurtPlayer(amount: number, sourceX: number, sourceY: number): void {
+    const p = this.player;
+    if (p.invulnTimer > 0 || this.dashTimer > 0 || amount <= 0 || this.victoryTimer >= 0) return;
+    const dmg = Math.max(1, Math.round(amount));
+    p.hp = Math.max(0, p.hp - dmg);
+    p.invulnTimer = HURT_INVULN;
+    p.hitFlashTimer = 0.25;
+    this.combo = 0;
+    const a = Math.atan2(p.y - sourceY, p.x - sourceX);
+    p.vx += Math.cos(a) * 260;
+    p.vy += Math.sin(a) * 260;
+    this.addTrauma(0.4);
+    this.flash = { color: '#ff0030', alpha: 0.35 };
+    this.spawnText(p.x, p.y - 26, `-${dmg}`, '#ff4060', 0.8);
+    this.audio?.playPlayerHurt?.();
+    this.emit({ type: 'player_hurt', damage: dmg, hp: p.hp });
+    if (p.hp <= 0) this.finishRun(false);
+  }
+
+  private healPlayer(amount: number): void {
+    const p = this.player;
+    if (amount <= 0 || p.hp >= p.maxHp) return;
+    const before = p.hp;
+    p.hp = Math.min(p.maxHp, p.hp + amount);
+    const healed = Math.round(p.hp - before);
+    if (healed >= 1) this.spawnText(p.x, p.y - 30, `+${healed}`, '#5dff8a', 0.7);
+  }
+
+  private gainXp(amount: number): void {
+    const p = this.player;
+    p.xp += amount;
+    let levels = 0;
+    while (p.xp >= p.xpToNext) {
+      p.xp -= p.xpToNext;
+      p.level++;
+      p.xpToNext = Math.round(p.xpToNext * 1.22 + 6);
+      levels++;
+    }
+    if (levels > 0) {
+      this.pendingLevelUps += levels;
+      if (this.status === 'PLAYING') this.openLevelUp();
+    }
+  }
+
+  private openLevelUp(): void {
+    const choices = this.rollUpgradeChoices(3);
+    this.audio?.playLevelUp?.();
+    if (choices.length === 0) {
+      // Everything is maxed: convert to a heal.
+      this.healPlayer(this.player.maxHp * 0.3);
+      this.pendingLevelUps = 0;
+      return;
+    }
+    this.pendingChoices = choices;
+    this.status = 'LEVEL_UP';
+    this.moveX = 0;
+    this.moveY = 0;
+    this.emit({ type: 'level_up', level: this.player.level, choices: [...choices] });
+  }
+
+  private rollUpgradeChoices(n: number): UpgradeDefinition[] {
+    const weight: Record<UpgradeDefinition['rarity'], number> = { COMMON: 60, RARE: 28, LEGENDARY: 9 };
+    const avail = this.upgradePool.filter((u) => (this.activeUpgrades[u.id] ?? 0) < Math.max(1, u.maxStacks));
+    const result: UpgradeDefinition[] = [];
+    while (result.length < n && avail.length > 0) {
+      const total = avail.reduce((s, u) => s + (weight[u.rarity] ?? 30), 0);
+      let r = this.rng() * total;
+      let idx = 0;
+      for (; idx < avail.length - 1; idx++) {
+        r -= weight[avail[idx].rarity] ?? 30;
+        if (r < 0) break;
+      }
+      result.push(avail[idx]);
+      avail.splice(idx, 1);
+    }
+    return result;
+  }
+
+  private applyInstantUpgrade(u: UpgradeDefinition): void {
+    const p = this.player;
+    if (u.effectType === 'max_hp') {
+      const add = absAmount(u.value, PLAYER_BASE_HP);
+      p.maxHp += add;
+      p.hp += add;
+    } else if (u.effectType === 'heal_hp') {
+      this.healPlayer(absAmount(u.value, p.maxHp));
+    }
+  }
+
+  // ---- upgrade stat helpers
+  private upgradeTotal(type: UpgradeEffectType): number {
+    let total = 0;
+    for (const id in this.activeUpgrades) {
+      const def = this.upgradeById.get(id);
+      if (def && def.effectType === type) total += def.value * this.activeUpgrades[id];
+    }
+    return total;
+  }
+
+  private upgradeStacks(type: UpgradeEffectType): number {
+    let n = 0;
+    for (const id in this.activeUpgrades) {
+      const def = this.upgradeById.get(id);
+      if (def && def.effectType === type) n += this.activeUpgrades[id];
+    }
+    return n;
+  }
+
+  private damageMult(): number {
+    return Math.max(0.1, 1 + pct(this.upgradeTotal('damage_pct')));
+  }
+  private arcMult(): number {
+    return clamp(1 + pct(this.upgradeTotal('attack_arc')), 0.5, 3.2);
+  }
+  private rangeMult(): number {
+    return clamp(1 + pct(this.upgradeTotal('attack_range')), 0.5, 3);
+  }
+  private moveSpeedMult(): number {
+    return clamp(1 + pct(this.upgradeTotal('move_speed')), 0.5, 2.5);
+  }
+  private beatWindowScale(): number {
+    return clamp(1 + pct(this.upgradeTotal('beat_window')), 0.5, 2.5);
+  }
+  private dashCooldownMult(): number {
+    return clamp(1 - pct(this.upgradeTotal('dash_cooldown')), 0.25, 1);
+  }
+  private grooveGainMult(): number {
+    return Math.max(0, 1 + pct(this.upgradeTotal('groove_gain')));
+  }
+  private magnetRange(): number {
+    return 70 * (1 + pct(this.upgradeTotal('xp_magnet')));
+  }
+
+  // ===================================================================================
+  // Enemies
+  // ===================================================================================
+
+  private beginAction(e: SimEnemy): void {
+    e.pendingAction = true;
+    e.telegraphAngle = Math.atan2(this.player.y - e.y, this.player.x - e.x);
+    let tele = 0.25;
+    switch (e.archetype) {
+      case 'dasher':
+      case 'teleporter':
+        tele = 0.4;
+        break;
+      case 'sniper':
+        tele = 0.75;
+        break;
+      case 'tank':
+      case 'summoner':
+        tele = 0.5;
+        break;
+      case 'chaser':
+      case 'bouncer':
+        tele = 0.15;
+        break;
+      default:
+        break;
+    }
+    if (e.behaviors.has('dramatic_slam')) tele = Math.max(tele, 0.65);
+    if (e.behaviors.has('thrash_flurry')) tele *= 0.6;
+    if (e.isBoss) tele = Math.max(tele, e.enraged ? 0.4 : 0.55);
+    e.telegraphTimer = tele;
+    e.telegraphing = true;
+  }
+
+  private executeAction(e: SimEnemy): void {
+    e.pendingAction = false;
+    e.telegraphing = false;
+    e.actionCount++;
+    const p = this.player;
+    const aim = e.telegraphAngle;
+    const toPlayer = Math.atan2(p.y - e.y, p.x - e.x);
+    const d = Math.sqrt(dist2(e.x, e.y, p.x, p.y));
+
+    if (e.isBoss) {
+      this.bossAction(e, toPlayer);
+    } else {
+      switch (e.archetype) {
+        case 'chaser':
+          if (d < 220) this.startDash(e, toPlayer, 2.2, 0.22);
+          break;
+        case 'shooter':
+        case 'orbiter':
+          this.fireEnemyProjectile(e, toPlayer, 210, 1);
+          break;
+        case 'dasher':
+          this.startDash(e, aim, 3.4, 0.35);
+          break;
+        case 'bomber':
+          this.addHazard({
+            kind: 'nova',
+            fromPlayer: false,
+            x: e.x,
+            y: e.y,
+            radius: 6,
+            maxRadius: 70,
+            damagePerTick: e.damage,
+            slowFactor: 1,
+            life: 0.6,
+            color: '#ff8a3d',
+            ring: false,
+            oneShot: true,
+          });
+          break;
+        case 'summoner':
+          this.summonMinions(e, 2);
+          break;
+        case 'sniper':
+          this.fireEnemyProjectile(e, aim, 520, 1.3, '#ff3050', 5);
+          break;
+        case 'tank':
+          this.startDash(e, toPlayer, 2, 0.5);
+          break;
+        case 'teleporter': {
+          const a = this.rng() * Math.PI * 2;
+          const r = 100 + this.rng() * 50;
+          this.spawnBurst(e.x, e.y, e.tint ?? '#b080ff', 10);
+          e.x = clamp(p.x + Math.cos(a) * r, e.radius, WORLD_WIDTH - e.radius);
+          e.y = clamp(p.y + Math.sin(a) * r, e.radius, WORLD_HEIGHT - e.radius);
+          this.spawnBurst(e.x, e.y, e.tint ?? '#b080ff', 10);
+          break;
+        }
+        case 'bouncer':
+          e.bounceAngle = toPlayer + (this.rng() - 0.5) * 0.6;
+          break;
+      }
+    }
+    this.executeBehaviors(e, toPlayer);
+  }
+
+  private executeBehaviors(e: SimEnemy, toPlayer: number): void {
+    const b = e.behaviors;
+    if (b.size === 0) return;
+    if (b.has('acid_pool')) {
+      this.fireEnemyProjectile(e, toPlayer, 190, 1, '#9dff3d', 7, 'acid');
+    }
+    if (b.has('double_dash')) {
+      if (e.stateTimer <= 0) this.startDash(e, toPlayer, 3, 0.2);
+      e.dashesQueued = 1;
+    }
+    if (b.has('bass_ring')) {
+      this.addHazard({
+        kind: 'wobble',
+        fromPlayer: false,
+        x: e.x,
+        y: e.y,
+        radius: e.radius,
+        maxRadius: e.isBoss ? 340 : 190,
+        damagePerTick: e.damage * 0.8,
+        slowFactor: 1,
+        life: 1.1,
+        color: '#7b5cff',
+        ring: true,
+        oneShot: true,
+      });
+    }
+    if (b.has('trance_pulse')) {
+      this.addHazard({
+        kind: 'nova',
+        fromPlayer: false,
+        x: e.x,
+        y: e.y,
+        radius: e.radius,
+        maxRadius: e.radius + 60,
+        damagePerTick: e.damage * 0.5,
+        slowFactor: 1,
+        life: 0.4,
+        color: '#4dfff3',
+        ring: true,
+        oneShot: true,
+      });
+    }
+    if (b.has('doom_tar') && (e.isBoss || this.rng() < 0.5)) {
+      this.spawnTar(e.x, e.y, e.isBoss ? 120 : 75);
+    }
+    if (b.has('trap_burst')) {
+      for (const off of [-0.32, 0, 0.32]) this.fireEnemyProjectile(e, toPlayer + off, 240, 0.8, '#ff5ad1');
+    }
+    if (b.has('shockwave')) {
+      this.addHazard({
+        kind: 'nova',
+        fromPlayer: false,
+        x: e.x,
+        y: e.y,
+        radius: e.radius,
+        maxRadius: e.isBoss ? 260 : 150,
+        damagePerTick: e.damage,
+        slowFactor: 1,
+        life: 0.55,
+        color: '#ffd23d',
+        ring: true,
+        oneShot: true,
+      });
+    }
+    if (b.has('prism_shot')) {
+      const colors = ['#ff4040', '#ffb340', '#fff940', '#40ff7a', '#40b8ff'];
+      for (let i = 0; i < 5; i++) {
+        this.fireEnemyProjectile(e, toPlayer + (i - 2) * 0.22, 200, 0.7, colors[i]);
+      }
+    }
+    if (b.has('rapid_strum')) {
+      e.strumQueue = e.isBoss ? 6 : 4;
+      e.strumTimer = 0;
+    }
+    if (b.has('star_barrage')) {
+      const n = e.isBoss ? 12 : 8;
+      const offset = (e.actionCount % 2) * (Math.PI / n);
+      for (let i = 0; i < n; i++) this.fireEnemyProjectile(e, offset + (i / n) * Math.PI * 2, 170, 0.6, '#fff07a');
+    }
+    if (b.has('dramatic_slam')) {
+      this.addHazard({
+        kind: 'nova',
+        fromPlayer: false,
+        x: e.x,
+        y: e.y,
+        radius: e.radius,
+        maxRadius: e.radius + (e.isBoss ? 200 : 110),
+        damagePerTick: e.damage * 1.4,
+        slowFactor: 1,
+        life: 0.5,
+        color: '#ffffff',
+        ring: false,
+        oneShot: true,
+      });
+      this.addTrauma(e.isBoss ? 0.5 : 0.25);
+    }
+    if (b.has('pixel_scatter') && e.isBoss) {
+      for (let i = 0; i < 6; i++) this.fireEnemyProjectile(e, this.rng() * Math.PI * 2, 160, 0.5, '#7dff9a', 5);
+    }
+  }
+
+  private bossAction(e: SimEnemy, toPlayer: number): void {
+    const step = e.actionCount % 4;
+    const enr = e.enraged ? 1 : 0;
+    switch (step) {
+      case 0: {
+        const n = 12 + enr * 6;
+        const off = this.rng() * Math.PI;
+        for (let i = 0; i < n; i++) this.fireEnemyProjectile(e, off + (i / n) * Math.PI * 2, 170, 0.8, this.genre.palette.accent, 8);
+        break;
+      }
+      case 1: {
+        const n = 5 + enr * 2;
+        for (let i = 0; i < n; i++) this.fireEnemyProjectile(e, toPlayer + (i - (n - 1) / 2) * 0.16, 260, 0.9, '#ff4060', 7);
+        break;
+      }
+      case 2:
+        if (this.enemies.length < 40) this.summonMinions(e, 3 + enr);
+        else this.startDash(e, toPlayer, 3, 0.45);
+        break;
+      default:
+        this.startDash(e, toPlayer, 2.6, 0.4);
+        this.addHazard({
+          kind: 'nova',
+          fromPlayer: false,
+          x: e.x,
+          y: e.y,
+          radius: e.radius,
+          maxRadius: e.radius + 170,
+          damagePerTick: e.damage,
+          slowFactor: 1,
+          life: 0.7,
+          color: this.genre.palette.highlight,
+          ring: true,
+          oneShot: true,
+        });
+        this.addTrauma(0.3);
+        break;
+    }
+  }
+
+  private startDash(e: SimEnemy, angle: number, speedMult: number, duration: number): void {
+    e.vx = Math.cos(angle) * e.speed * speedMult;
+    e.vy = Math.sin(angle) * e.speed * speedMult;
+    e.stateTimer = duration;
+  }
+
+  private summonMinions(e: SimEnemy, count: number): void {
+    const tier1 = this.enemyPool.filter((d) => d.tier === 1);
+    const pool = tier1.length ? tier1 : this.enemyPool;
+    for (let i = 0; i < count; i++) {
+      if (this.enemies.length >= 60) break;
+      const a = (i / count) * Math.PI * 2 + this.rng();
+      const at = {
+        x: clamp(e.x + Math.cos(a) * (e.radius + 30), 20, WORLD_WIDTH - 20),
+        y: clamp(e.y + Math.sin(a) * (e.radius + 30), 20, WORLD_HEIGHT - 20),
+      };
+      const m = this.spawnEnemy(pool[Math.floor(this.rng() * pool.length)], 0.2, at);
+      m.xpValue = Math.max(1, Math.floor(m.xpValue / 2));
+    }
+  }
+
+  private fireEnemyProjectile(
+    e: SimEnemy,
+    angle: number,
+    speed: number,
+    dmgMult: number,
+    color?: string,
+    radius = 6,
+    hazard?: SubgenreId,
+  ): void {
+    if (this.projectiles.length > MAX_ENEMY_PROJECTILES) return;
+    const life = 3.2;
+    this.projectiles.push({
+      uid: this.nextUid++,
+      fromPlayer: false,
+      x: e.x + Math.cos(angle) * e.radius,
+      y: e.y + Math.sin(angle) * e.radius,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      radius,
+      damage: e.damage * dmgMult,
+      life,
+      maxLife: life,
+      color: color ?? e.tint ?? this.genre.palette.accent,
+      pierce: 0,
+      spawnsHazard: hazard,
+      dead: false,
+    });
+  }
+
+  private spawnTar(x: number, y: number, r: number): void {
+    this.addHazard({
+      kind: 'tar',
+      fromPlayer: false,
+      x,
+      y,
+      radius: r * 0.4,
+      maxRadius: r,
+      damagePerTick: 2,
+      slowFactor: 0.45,
+      life: 6,
+      color: '#2a1a0e',
+      ring: false,
+      oneShot: false,
+    });
+  }
+
+  private spawnAcid(x: number, y: number, r: number, dmg: number): void {
+    this.addHazard({
+      kind: 'acid',
+      fromPlayer: false,
+      x,
+      y,
+      radius: r * 0.5,
+      maxRadius: r,
+      damagePerTick: Math.max(3, dmg),
+      slowFactor: 0.85,
+      life: 4,
+      color: '#9dff3d',
+      ring: false,
+      oneShot: false,
+    });
+  }
+
+  private updateEnemies(dt: number): void {
+    const p = this.player;
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
+      e.slowTimer = Math.max(0, e.slowTimer - dt);
+      e.pulseTimer = Math.max(0, e.pulseTimer - dt);
+      e.dodgeCooldown = Math.max(0, e.dodgeCooldown - dt);
+      e.contactCooldown = Math.max(0, e.contactCooldown - dt);
+      e.phase += dt * 4;
+
+      // Boss phase 2.
+      if (e.isBoss && !e.enraged && e.hp < e.maxHp * 0.5) this.enrage(e, 'ENRAGED!');
+
+      // Telegraph → action.
+      if (e.pendingAction) {
+        e.telegraphTimer -= dt;
+        if (e.telegraphTimer <= 0) {
+          e.telegraphTimer = 0;
+          this.executeAction(e);
+        }
+      }
+
+      // Rapid strum queue.
+      if (e.strumQueue > 0) {
+        e.strumTimer -= dt;
+        if (e.strumTimer <= 0) {
+          e.strumTimer = 0.08;
+          e.strumQueue--;
+          const a = Math.atan2(p.y - e.y, p.x - e.x) + (this.rng() - 0.5) * 0.15;
+          this.fireEnemyProjectile(e, a, 300, 0.45, '#ffcf6b', 4);
+        }
+      }
+
+      const dx = p.x - e.x;
+      const dy = p.y - e.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const toP = Math.atan2(dy, dx);
+      let speed = e.speed * (e.slowTimer > 0 ? 0.5 : 1) * (e.pulseTimer > 0 ? 1.9 : 1);
+      if (e.pendingAction && (e.archetype === 'dasher' || e.archetype === 'sniper' || e.isBoss)) speed *= 0.2;
+
+      if (e.stateTimer > 0) {
+        // Dashing / hopping — ballistic motion.
+        e.stateTimer -= dt;
+        if (e.stateTimer <= 0 && e.dashesQueued > 0) {
+          e.dashesQueued--;
+          this.startDash(e, toP, 3, 0.2);
+        }
+      } else {
+        let tx = 0;
+        let ty = 0;
+        switch (e.archetype) {
+          case 'shooter': {
+            const want = 220;
+            const s = d > want + 30 ? 1 : d < want - 30 ? -1 : 0;
+            tx = (dx / d) * speed * s + (-dy / d) * speed * 0.3 * e.orbitDir;
+            ty = (dy / d) * speed * s + (dx / d) * speed * 0.3 * e.orbitDir;
+            break;
+          }
+          case 'sniper': {
+            const want = 330;
+            const s = d > want + 40 ? 1 : d < want - 40 ? -1 : 0;
+            tx = (dx / d) * speed * s;
+            ty = (dy / d) * speed * s;
+            break;
+          }
+          case 'orbiter': {
+            const want = 160;
+            const radial = clamp((d - want) / 60, -1, 1);
+            tx = ((dx / d) * radial + (-dy / d) * e.orbitDir) * speed;
+            ty = ((dy / d) * radial + (dx / d) * e.orbitDir) * speed;
+            break;
+          }
+          case 'summoner': {
+            const want = 260;
+            const s = d > want + 40 ? 1 : d < want - 40 ? -1 : 0.25 * e.orbitDir;
+            tx = (dx / d) * speed * s;
+            ty = (dy / d) * speed * s;
+            break;
+          }
+          case 'bouncer':
+            tx = Math.cos(e.bounceAngle) * speed * 1.3;
+            ty = Math.sin(e.bounceAngle) * speed * 1.3;
+            break;
+          default: {
+            // chaser, dasher, bomber, tank, teleporter
+            const want = e.isBoss ? 150 : 0;
+            const s = d > want ? 1 : -0.4;
+            tx = (dx / d) * speed * s;
+            ty = (dy / d) * speed * s;
+          }
+        }
+        if (e.behaviors.has('drift_flame')) {
+          const side = Math.sin(this.time * 2 + e.uid) * speed * 0.9;
+          tx += (-dy / d) * side;
+          ty += (dx / d) * side;
+        }
+        // Separation.
+        for (const o of this.enemies) {
+          if (o === e || o.dead) continue;
+          const ox = e.x - o.x;
+          const oy = e.y - o.y;
+          const rr = e.radius + o.radius;
+          const dd = ox * ox + oy * oy;
+          if (dd < rr * rr && dd > 0.01) {
+            const dl = Math.sqrt(dd);
+            const push = ((rr - dl) / rr) * 120;
+            tx += (ox / dl) * push;
+            ty += (oy / dl) * push;
+          }
+        }
+        const k = 1 - Math.exp(-dt * 6);
+        e.vx += (tx - e.vx) * k;
+        e.vy += (ty - e.vy) * k;
+      }
+
+      e.x += e.vx * dt;
+      e.y += e.vy * dt;
+      // Walls.
+      if (e.x < e.radius || e.x > WORLD_WIDTH - e.radius) {
+        e.x = clamp(e.x, e.radius, WORLD_WIDTH - e.radius);
+        e.vx = -e.vx;
+        if (e.archetype === 'bouncer') e.bounceAngle = Math.PI - e.bounceAngle;
+      }
+      if (e.y < e.radius || e.y > WORLD_HEIGHT - e.radius) {
+        e.y = clamp(e.y, e.radius, WORLD_HEIGHT - e.radius);
+        e.vy = -e.vy;
+        if (e.archetype === 'bouncer') e.bounceAngle = -e.bounceAngle;
+      }
+
+      // Trails.
+      if (e.behaviors.has('neon_trail') || e.behaviors.has('drift_flame')) {
+        e.trailTimer -= dt;
+        if (e.trailTimer <= 0 && Math.hypot(e.vx, e.vy) > 20) {
+          const neon = e.behaviors.has('neon_trail');
+          e.trailTimer = neon ? 0.18 : 0.3;
+          this.addHazard({
+            kind: neon ? 'laser' : 'flame',
+            fromPlayer: false,
+            x: e.x,
+            y: e.y,
+            radius: neon ? 10 : 16,
+            maxRadius: neon ? 10 : 18,
+            damagePerTick: e.damage * 0.4,
+            slowFactor: 1,
+            life: neon ? 1.2 : 1.6,
+            color: neon ? '#ff3fd8' : '#ff7a1a',
+            ring: false,
+            oneShot: false,
+          });
+        }
+      }
+
+      // Gloom drain aura.
+      if (e.behaviors.has('gloom_drain')) {
+        const auraR = e.radius + (e.isBoss ? 160 : 90);
+        if (d < auraR) {
+          p.groove = Math.max(0, p.groove - 8 * dt);
+          e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.02 * dt);
+          if (this.rng() < dt * 8) this.spawnParticle(p.x, p.y, (e.x - p.x) * 1.5, (e.y - p.y) * 1.5, '#5a3d8a', 3, 0.5);
+        }
+      }
+
+      // Contact damage.
+      if (d < e.radius + p.radius && e.contactCooldown <= 0) {
+        e.contactCooldown = 0.5;
+        this.hurtPlayer(e.damage, e.x, e.y);
+      }
+    }
+
+    if (this.enemies.some((e) => e.dead)) this.enemies = this.enemies.filter((e) => !e.dead);
+  }
+
+  /**
+   * @param judgment null for passive damage sources (orbitals, hazards, projectiles)
+   */
+  private damageEnemy(e: SimEnemy, amount: number, judgment: BeatJudgment | null, kx: number, ky: number, unblockable: boolean): void {
+    if (e.dead || amount <= 0) return;
+    let dmg = amount;
+    if (!unblockable && judgment !== 'PERFECT') {
+      if (e.behaviors.has('blur_dodge') && e.dodgeCooldown <= 0 && this.rng() < 0.25) {
+        e.dodgeCooldown = 1;
+        const a = Math.atan2(ky, kx) + (this.rng() < 0.5 ? 1 : -1) * Math.PI * 0.5;
+        e.x = clamp(e.x + Math.cos(a) * 60, e.radius, WORLD_WIDTH - e.radius);
+        e.y = clamp(e.y + Math.sin(a) * 60, e.radius, WORLD_HEIGHT - e.radius);
+        this.spawnText(e.x, e.y - e.radius - 8, 'BLUR', '#b8c6ff', 0.5);
+        return;
+      }
+      if (e.behaviors.has('gear_armor')) {
+        dmg *= 0.5;
+        if (this.rng() < 0.3) this.spawnText(e.x, e.y - e.radius - 8, 'ARMOR', '#c0c0c0', 0.4);
+      }
+    }
+    e.hp -= dmg;
+    e.hitFlashTimer = 0.12;
+    const kbScale = e.isBoss ? 0.15 : e.archetype === 'tank' ? 0.4 : 1;
+    e.vx += kx * kbScale;
+    e.vy += ky * kbScale;
+    const crit = judgment === 'PERFECT';
+    this.spawnText(e.x + (this.rng() - 0.5) * 14, e.y - e.radius - 4, `${Math.round(dmg)}`, crit ? '#ffe14d' : '#ffffff', 0.6);
+    for (let i = 0; i < (crit ? 6 : 3); i++) {
+      const a = Math.atan2(ky, kx) + (this.rng() - 0.5) * 1.4;
+      const s = 60 + this.rng() * 140;
+      this.spawnParticle(e.x, e.y, Math.cos(a) * s, Math.sin(a) * s, e.tint ?? this.genre.palette.accent, 3, 0.35);
+    }
+    if (this.time - this.lastHitSfxTime > 0.04) {
+      this.lastHitSfxTime = this.time;
+      this.audio?.playHit?.();
+    }
+
+    const steal = pct(this.upgradeTotal('lifesteal'));
+    if (steal > 0 && judgment !== null) this.healPlayer(dmg * steal * 0.25);
+
+    if (e.behaviors.has('break_clone') && !e.cloned && e.hp > 0 && e.hp < e.maxHp * 0.5) {
+      e.cloned = true;
+      const clone = this.createEnemy(e.def, e.x + 30, e.y + 30, [], 1);
+      clone.hp = Math.max(1, Math.round(e.hp));
+      clone.maxHp = clone.hp;
+      clone.cloned = true;
+      clone.isBoss = false;
+      clone.name = `${e.name} (Clone)`;
+      clone.tint = e.tint;
+      clone.radius = e.radius * (e.isBoss ? 0.6 : 0.9);
+      clone.damage = e.damage * 0.7;
+      clone.xpValue = Math.ceil(e.xpValue / 3);
+      this.registerEnemy(clone);
+      this.spawnBurst(clone.x, clone.y, '#ffffff', 10);
+      this.spawnText(e.x, e.y - e.radius - 18, 'BREAK CLONE!', '#ffffff', 0.8);
+    }
+
+    if (e.hp <= 0) this.killEnemy(e, true);
+  }
+
+  private killEnemy(e: SimEnemy, rewards: boolean): void {
+    if (e.dead) return;
+    e.dead = true;
+    e.hp = 0;
+    this.spawnBurst(e.x, e.y, e.tint ?? this.genre.palette.accent, e.isBoss ? 60 : 12);
+    for (const pr of this.projectiles) if (pr.orbitOwner === e.uid) pr.dead = true;
+
+    if (rewards) {
+      this.kills++;
+      this.score += Math.round(e.xpValue * 10 * (1 + Math.min(this.combo, 100) * 0.05) * (e.isBoss ? 5 : 1));
+      const orbs = e.isBoss ? 12 : 1;
+      for (let i = 0; i < orbs; i++) {
+        const a = this.rng() * Math.PI * 2;
+        const r = e.isBoss ? 20 + this.rng() * 60 : 0;
+        this.addPickup('xp', e.x + Math.cos(a) * r, e.y + Math.sin(a) * r, Math.max(1, Math.round(e.xpValue / orbs)));
+      }
+      const roll = this.rng();
+      if (e.isBoss || roll < 0.03) this.addPickup('heal', e.x + 10, e.y, e.isBoss ? 40 : 15);
+      else if (roll < 0.08) this.addPickup('groove', e.x - 10, e.y, 20);
+
+      // On-death behaviours.
+      if (e.behaviors.has('acid_pool')) this.spawnAcid(e.x, e.y, e.radius * 2.5, e.damage * 0.5);
+      if (e.behaviors.has('doom_tar')) this.spawnTar(e.x, e.y, e.radius * 4);
+      if (e.behaviors.has('pixel_scatter')) {
+        for (let i = 0; i < 8; i++) this.fireEnemyProjectile(e, (i / 8) * Math.PI * 2, 150, 0.4, '#7dff9a', 4);
+      }
+      if (e.behaviors.has('shadow_split') && e.splitDepth < 1 && !e.isBoss) {
+        for (const side of [-1, 1]) {
+          const half = this.createEnemy(e.def, e.x + side * 16, e.y, [], 1);
+          half.maxHp = Math.max(1, Math.round(e.maxHp * 0.35));
+          half.hp = half.maxHp;
+          half.radius = e.radius * 0.7;
+          half.speed = e.speed * 1.2;
+          half.damage = e.damage * 0.6;
+          half.xpValue = Math.max(1, Math.floor(e.xpValue / 2));
+          half.splitDepth = e.splitDepth + 1;
+          half.name = `${e.name} Shade`;
+          half.tint = '#3a2a5a';
+          half.vx = side * 160;
+          this.registerEnemy(half);
+        }
+      }
+      this.emit({ type: 'enemy_killed', defId: e.defId, isBoss: e.isBoss });
+    }
+
+    if (e.isBoss) {
+      this.addTrauma(0.8);
+      this.flash = { color: '#ffffff', alpha: 0.7 };
+      this.spawnText(e.x, e.y - 40, 'BOSS DOWN!', '#ffe14d', 2);
+      if (this.activeBoss === e) {
+        this.activeBoss = this.enemies.find((o) => o.isBoss && !o.dead && o !== e) ?? null;
+      }
+      this.emit({ type: 'boss_defeated', name: e.name, isFinal: e.isFinalBoss });
+      if (e.isFinalBoss && !this.encore) {
+        // Clear the stage and celebrate briefly before VICTORY.
+        this.victoryTimer = 1.5;
+        for (const o of this.enemies) if (!o.dead && o !== e) this.killEnemy(o, false);
+        for (const pr of this.projectiles) if (!pr.fromPlayer) pr.dead = true;
+      }
+    }
+  }
+
+  // ===================================================================================
+  // Projectiles / hazards / pickups
+  // ===================================================================================
+
+  private updateProjectiles(dt: number): void {
+    const p = this.player;
+    const ownerMap = new Map<number, SimEnemy>();
+    for (const e of this.enemies) ownerMap.set(e.uid, e);
+
+    for (const pr of this.projectiles) {
+      if (pr.dead) continue;
+      if (pr.orbitOwner !== undefined) {
+        const owner = ownerMap.get(pr.orbitOwner);
+        if (!owner || owner.dead) {
+          pr.dead = true;
+          continue;
+        }
+        pr.orbitAngle = (pr.orbitAngle ?? 0) + (pr.orbitSpeed ?? 3) * dt;
+        const r = pr.orbitRadius ?? owner.radius + 24;
+        const nx = owner.x + Math.cos(pr.orbitAngle) * r;
+        const ny = owner.y + Math.sin(pr.orbitAngle) * r;
+        pr.vx = (nx - pr.x) / Math.max(dt, 1e-4);
+        pr.vy = (ny - pr.y) / Math.max(dt, 1e-4);
+        pr.x = nx;
+        pr.y = ny;
+      } else {
+        pr.x += pr.vx * dt;
+        pr.y += pr.vy * dt;
+        pr.life -= dt;
+      }
+
+      if (pr.life <= 0 || pr.x < -40 || pr.y < -40 || pr.x > WORLD_WIDTH + 40 || pr.y > WORLD_HEIGHT + 40) {
+        this.expireProjectile(pr);
+        continue;
+      }
+
+      if (pr.fromPlayer) {
+        for (const e of this.enemies) {
+          if (e.dead || pr.hitSet?.has(e.uid)) continue;
+          if (dist2(pr.x, pr.y, e.x, e.y) <= (pr.radius + e.radius) ** 2) {
+            pr.hitSet?.add(e.uid);
+            const len = Math.hypot(pr.vx, pr.vy) || 1;
+            this.damageEnemy(e, pr.damage, null, (pr.vx / len) * 120, (pr.vy / len) * 120, false);
+            if (pr.pierce-- <= 0) {
+              pr.dead = true;
+              break;
+            }
+          }
+        }
+      } else if (dist2(pr.x, pr.y, p.x, p.y) <= (pr.radius + p.radius) ** 2) {
+        if (p.invulnTimer <= 0 && this.dashTimer <= 0) {
+          this.hurtPlayer(pr.damage, pr.x, pr.y);
+          if (pr.orbitOwner === undefined) this.expireProjectile(pr);
+        }
+      }
+    }
+    if (this.projectiles.some((pr) => pr.dead)) this.projectiles = this.projectiles.filter((pr) => !pr.dead);
+  }
+
+  private expireProjectile(pr: SimProjectile): void {
+    if (pr.dead) return;
+    pr.dead = true;
+    if (pr.spawnsHazard) {
+      const kind = HAZARD_FOR_SUBGENRE[pr.spawnsHazard];
+      if (kind === 'acid') this.spawnAcid(pr.x, pr.y, 42, pr.damage * 0.4);
+      else if (kind === 'tar') this.spawnTar(pr.x, pr.y, 70);
+      else if (kind) {
+        this.addHazard({
+          kind,
+          fromPlayer: pr.fromPlayer,
+          x: pr.x,
+          y: pr.y,
+          radius: 20,
+          maxRadius: 40,
+          damagePerTick: pr.damage * 0.4,
+          slowFactor: 1,
+          life: 1.5,
+          color: pr.color,
+          ring: kind === 'wobble',
+          oneShot: kind === 'wobble',
+        });
+      }
+    }
+  }
+
+  private addHazard(h: Omit<SimHazard, 'uid' | 'dead' | 'hitSet' | 'hitPlayer' | 'maxLife'> & { maxLife?: number }): void {
+    if (this.hazards.length > 180) {
+      // Drop the oldest non-player hazard to bound cost.
+      const idx = this.hazards.findIndex((z) => !z.fromPlayer);
+      if (idx >= 0) this.hazards.splice(idx, 1);
+    }
+    this.hazards.push({
+      ...h,
+      uid: this.nextUid++,
+      maxLife: h.maxLife ?? h.life,
+      dead: false,
+      hitSet: new Set(),
+      hitPlayer: false,
+    });
+  }
+
+  private hazardOverlaps(h: SimHazard, x: number, y: number, r: number): boolean {
+    const d = Math.sqrt(dist2(h.x, h.y, x, y));
+    if (h.ring) return Math.abs(d - h.radius) <= r + 10;
+    return d <= h.radius + r;
+  }
+
+  private updateHazards(dt: number): void {
+    const p = this.player;
+    this.hazardTickTimer -= dt;
+    let tickDamage = 0;
+    let tickX = p.x;
+    let tickY = p.y;
+
+    for (const h of this.hazards) {
+      if (h.dead) continue;
+      h.life -= dt;
+      if (h.life <= 0) {
+        h.dead = true;
+        continue;
+      }
+      const t = 1 - h.life / h.maxLife;
+      // Ring & nova hazards expand over their life; zones grow quickly then hold.
+      if (h.ring || h.kind === 'nova') h.radius = h.maxRadius * Math.min(1, 0.1 + t * 1.05);
+      else h.radius = Math.min(h.maxRadius, h.radius + h.maxRadius * dt * 3);
+
+      if (h.fromPlayer) {
+        for (const e of this.enemies) {
+          if (e.dead) continue;
+          if (h.oneShot && h.hitSet.has(e.uid)) continue;
+          if (!this.hazardOverlaps(h, e.x, e.y, e.radius)) continue;
+          if (h.oneShot) {
+            h.hitSet.add(e.uid);
+            const a = Math.atan2(e.y - h.y, e.x - h.x);
+            this.damageEnemy(e, h.damagePerTick, null, Math.cos(a) * 200, Math.sin(a) * 200, true);
+          } else {
+            this.damageEnemy(e, h.damagePerTick * dt, null, 0, 0, true);
+          }
+          if (h.slowFactor < 1) e.slowTimer = 0.3;
+        }
+      } else if (h.damagePerTick > 0 && this.hazardOverlaps(h, p.x, p.y, p.radius)) {
+        if (h.oneShot) {
+          if (!h.hitPlayer && p.invulnTimer <= 0 && this.dashTimer <= 0) {
+            h.hitPlayer = true;
+            this.hurtPlayer(h.damagePerTick, h.x, h.y);
+          }
+        } else if (h.damagePerTick > tickDamage) {
+          tickDamage = h.damagePerTick;
+          tickX = h.x;
+          tickY = h.y;
+        }
+      }
+    }
+    if (this.hazardTickTimer <= 0) {
+      this.hazardTickTimer = 0.5;
+      if (tickDamage > 0) this.hurtPlayer(tickDamage, tickX, tickY);
+    }
+    if (this.hazards.some((h) => h.dead)) this.hazards = this.hazards.filter((h) => !h.dead);
+  }
+
+  private addPickup(kind: Pickup['kind'], x: number, y: number, value: number): void {
+    if (this.pickups.length > 300) {
+      // Merge into the oldest xp orb to bound count.
+      const old = this.pickups.find((pk) => pk.kind === 'xp');
+      if (old && kind === 'xp') {
+        old.value += value;
+        return;
+      }
+    }
+    this.pickups.push({
+      uid: this.nextUid++,
+      kind,
+      x: clamp(x, 10, WORLD_WIDTH - 10),
+      y: clamp(y, 10, WORLD_HEIGHT - 10),
+      value,
+      life: 30,
+      dead: false,
+      magnetized: false,
+    });
+  }
+
+  private updatePickups(dt: number): void {
+    const p = this.player;
+    const magnet = this.magnetRange();
+    const collectR = p.radius + 10;
+    for (const pk of this.pickups) {
+      if (pk.dead) continue;
+      pk.life -= dt;
+      if (pk.life <= 0) {
+        pk.dead = true;
+        continue;
+      }
+      const dx = p.x - pk.x;
+      const dy = p.y - pk.y;
+      const d = Math.hypot(dx, dy);
+      if (d < magnet || pk.magnetized || this.victoryTimer >= 0) pk.magnetized = true;
+      if (pk.magnetized && d > 0.01) {
+        const s = Math.min(d / dt, 380 + (magnet - Math.min(d, magnet)) * 2);
+        pk.x += (dx / d) * s * dt;
+        pk.y += (dy / d) * s * dt;
+      }
+      if (d <= collectR) {
+        pk.dead = true;
+        if (pk.kind === 'xp') {
+          this.score += pk.value;
+          this.gainXp(pk.value);
+        } else if (pk.kind === 'heal') {
+          this.healPlayer(pk.value);
+        } else {
+          this.addGroove(pk.value);
+        }
+      }
+    }
+    if (this.pickups.some((pk) => pk.dead)) this.pickups = this.pickups.filter((pk) => !pk.dead);
+  }
+
+  // ===================================================================================
+  // Effects / camera
+  // ===================================================================================
+
+  private spawnParticle(x: number, y: number, vx: number, vy: number, color: string, size: number, life: number): void {
+    if (this.particles.length >= MAX_PARTICLES) this.particles.shift();
+    this.particles.push({ x, y, vx, vy, size, color, life, maxLife: life });
+  }
+
+  private spawnBurst(x: number, y: number, color: string, n: number): void {
+    for (let i = 0; i < n; i++) {
+      const a = this.rng() * Math.PI * 2;
+      const s = 60 + this.rng() * 220;
+      this.spawnParticle(x, y, Math.cos(a) * s, Math.sin(a) * s, color, 2 + this.rng() * 3, 0.4 + this.rng() * 0.4);
+    }
+  }
+
+  private spawnText(x: number, y: number, text: string, color: string, life: number): void {
+    if (this.texts.length >= MAX_TEXTS) this.texts.shift();
+    this.texts.push({ x, y, vy: -40, text, color, life, maxLife: life });
+  }
+
+  private addTrauma(v: number): void {
+    this.trauma = Math.min(1, this.trauma + v);
+  }
+
+  private updateEffects(dt: number): void {
+    for (const pt of this.particles) {
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vx *= 1 - Math.min(1, dt * 3);
+      pt.vy *= 1 - Math.min(1, dt * 3);
+      pt.life -= dt;
+    }
+    if (this.particles.some((pt) => pt.life <= 0)) this.particles = this.particles.filter((pt) => pt.life > 0);
+    for (const t of this.texts) {
+      t.y += t.vy * dt;
+      t.vy *= 1 - Math.min(1, dt * 2);
+      t.life -= dt;
+    }
+    if (this.texts.some((t) => t.life <= 0)) this.texts = this.texts.filter((t) => t.life > 0);
+    this.beatPulse = Math.max(0, this.beatPulse - dt * 4);
+    this.trauma = Math.max(0, this.trauma - dt * 1.6);
+    this.flash.alpha = Math.max(0, this.flash.alpha - dt * 2.5);
+  }
+
+  private updateCamera(dt: number, snap: boolean): void {
+    const p = this.player;
+    const tx = clamp(p.x - ARENA_WIDTH / 2, 0, WORLD_WIDTH - ARENA_WIDTH);
+    const ty = clamp(p.y - ARENA_HEIGHT / 2, 0, WORLD_HEIGHT - ARENA_HEIGHT);
+    const k = snap ? 1 : 1 - Math.exp(-dt * 6);
+    this.camera.x += (tx - this.camera.x) * k;
+    this.camera.y += (ty - this.camera.y) * k;
+    if (this.settings.screenShake && this.trauma > 0) {
+      const s = this.trauma * this.trauma * 12;
+      this.camera.shakeX = Math.sin(this.time * 71.3) * Math.cos(this.time * 23.1) * s;
+      this.camera.shakeY = Math.cos(this.time * 63.7) * Math.sin(this.time * 31.9) * s;
+    } else {
+      this.camera.shakeX = 0;
+      this.camera.shakeY = 0;
+    }
+  }
+
+  // ===================================================================================
+  // Run end
+  // ===================================================================================
+
+  private finishRun(victory: boolean): void {
+    if (this.status === 'VICTORY' || this.status === 'GAME_OVER') return;
+    this.status = victory ? 'VICTORY' : 'GAME_OVER';
+    this.victoryTimer = -1;
+    this.moveX = 0;
+    this.moveY = 0;
+    this.summaryCache = null;
+    const summary = this.getRunSummary();
+    this.emit(victory ? { type: 'victory', summary } : { type: 'game_over', summary });
+  }
+
+  getRunSummary(): RunSummary {
+    if (this.summaryCache) return this.summaryCache;
+    const total = this.perfectHits + this.goodHits + this.offHits;
+    const summary: RunSummary = {
+      id: `run_${Date.now().toString(36)}_${Math.floor(this.rng() * 1e6).toString(36)}`,
+      timestamp: Date.now(),
+      trackTitle: this.track.title,
+      parentGenre: this.track.parentGenre,
+      subgenres: [...this.track.subgenres],
+      victory: this.status === 'VICTORY',
+      score: Math.round(this.score),
+      kills: this.kills,
+      maxCombo: this.maxCombo,
+      accuracyPct: total > 0 ? Math.round(((this.perfectHits + this.goodHits * 0.5) / total) * 1000) / 10 : 0,
+      durationSec: Math.round(this.songTime),
+      levelReached: this.player.level,
+    };
+    if (this.status === 'VICTORY' || this.status === 'GAME_OVER') this.summaryCache = summary;
+    return summary;
+  }
+
+  /** Enemy definition ids encountered this run (for Bestiary discovery). */
+  getEncounteredEnemyIds(): string[] {
+    return [...this.seenDefs];
+  }
+
+  // ===================================================================================
+  // Views
+  // ===================================================================================
+
+  getSnapshot(): GameStateSnapshot {
+    const boss = this.activeBoss && !this.activeBoss.dead ? this.activeBoss : null;
+    return {
+      status: this.status,
+      track: this.track,
+      elapsedSec: this.songTime,
+      phase: this.phase,
+      beatIndex: this.clock.getBeatIndex(),
+      beatProgress: this.clock.getBeatProgress(),
+      lastJudgment: this.lastJudgment,
+      lastJudgmentTime: this.lastJudgmentTime,
+      combo: this.combo,
+      maxCombo: this.maxCombo,
+      score: Math.round(this.score),
+      kills: this.kills,
+      perfectHits: this.perfectHits,
+      goodHits: this.goodHits,
+      offHits: this.offHits,
+      player: { ...this.player },
+      activeUpgrades: { ...this.activeUpgrades },
+      pendingUpgradeChoices: [...this.pendingChoices],
+      activeBoss: boss ? this.toEnemyEntity(boss) : null,
+      enemyCount: this.enemies.length,
+    };
+  }
+
+  private toEnemyEntity(e: SimEnemy): EnemyEntity {
+    return {
+      uid: e.uid,
+      defId: e.defId,
+      name: e.name,
+      genreId: e.genreId,
+      subgenres: [...e.subgenres],
+      isBoss: e.isBoss,
+      archetype: e.archetype,
+      spriteShape: e.spriteShape,
+      spriteSeed: e.spriteSeed,
+      x: e.x,
+      y: e.y,
+      vx: e.vx,
+      vy: e.vy,
+      radius: e.radius,
+      hp: e.hp,
+      maxHp: e.maxHp,
+      speed: e.speed,
+      damage: e.damage,
+      xpValue: e.xpValue,
+      beatCadence: e.beatCadence,
+      lastActionBeat: e.lastActionBeat,
+      telegraphTimer: e.telegraphTimer,
+      telegraphAngle: e.telegraphAngle,
+      hitFlashTimer: e.hitFlashTimer,
+      slowTimer: e.slowTimer,
+      stateTimer: e.stateTimer,
+      phase: e.phase,
+    };
+  }
+
+  /**
+   * Live render view. Arrays/objects are the engine's own (no copying) — treat as read-only.
+   * The returned object is stable; its fields are refreshed every `update()`.
+   */
+  getRenderWorld(): RenderWorld {
+    return this.renderWorld;
+  }
+
+  private buildRenderWorld(): RenderWorld {
+    return {
+      arenaWidth: ARENA_WIDTH,
+      arenaHeight: ARENA_HEIGHT,
+      worldWidth: WORLD_WIDTH,
+      worldHeight: WORLD_HEIGHT,
+      camera: this.camera,
+      time: this.time,
+      songTime: this.songTime,
+      beatIndex: this.clock.getBeatIndex(),
+      beatProgress: this.clock.getBeatProgress(),
+      beatPulse: this.beatPulse,
+      phase: this.phase,
+      status: this.status,
+      genre: this.genre,
+      track: this.track,
+      player: this.player,
+      playerDashing: this.dashTimer > 0,
+      playerAttack: this.attackVisual,
+      orbitals: this.orbitals,
+      enemies: this.enemies,
+      projectiles: this.projectiles,
+      hazards: this.hazards,
+      pickups: this.pickups,
+      particles: this.particles,
+      floatingTexts: this.texts,
+      groove: this.player.groove,
+      combo: this.combo,
+      lastJudgment: this.lastJudgment,
+      screenFlash: this.flash,
+      activeBoss: this.activeBoss && !this.activeBoss.dead ? this.activeBoss : null,
+      settings: this.settings,
+    };
+  }
+
+  private refreshRenderWorld(): void {
+    const w = this.renderWorld;
+    w.camera = this.camera;
+    w.time = this.time;
+    w.songTime = this.songTime;
+    w.beatIndex = this.clock.getBeatIndex();
+    w.beatProgress = this.clock.getBeatProgress();
+    w.beatPulse = this.beatPulse;
+    w.phase = this.phase;
+    w.status = this.status;
+    w.genre = this.genre;
+    w.track = this.track;
+    w.player = this.player;
+    w.playerDashing = this.dashTimer > 0;
+    w.playerAttack = this.attackVisual;
+    w.orbitals = this.orbitals;
+    w.enemies = this.enemies;
+    w.projectiles = this.projectiles;
+    w.hazards = this.hazards;
+    w.pickups = this.pickups;
+    w.particles = this.particles;
+    w.floatingTexts = this.texts;
+    w.groove = this.player.groove;
+    w.combo = this.combo;
+    w.lastJudgment = this.lastJudgment;
+    w.screenFlash = this.flash;
+    w.activeBoss = this.activeBoss && !this.activeBoss.dead ? this.activeBoss : null;
+    w.settings = this.settings;
+  }
+}
