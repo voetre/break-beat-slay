@@ -46,7 +46,19 @@ export type ParentGenreId =
   | 'hyperpop'
   | 'hardcore'
   | 'flamenco'
-  | 'enka';
+  | 'enka'
+  | 'psychedelic'
+  | 'postpunk'
+  | 'numetal'
+  | 'trap'
+  | 'phonk'
+  | 'breakbeat'
+  | 'garage'
+  | 'hardstyle'
+  | 'dungeon'
+  | 'soundtrack'
+  | 'tango'
+  | 'polka';
 
 export type SubgenreId =
   | 'acid'
@@ -120,7 +132,19 @@ export type SubgenreId =
   | 'soca'
   | 'zydeco'
   | 'polka'
-  | 'gregorian';
+  | 'gregorian'
+  | 'acidjazz'
+  | 'postmetal'
+  | 'sludge'
+  | 'melodeath'
+  | 'dreamwave'
+  | 'glitchhop'
+  | 'footwork'
+  | 'baltimore'
+  | 'reggaeton'
+  | 'kuduro'
+  | 'blueeyed'
+  | 'choral';
 
 export type FloorPattern =
   | 'grid'

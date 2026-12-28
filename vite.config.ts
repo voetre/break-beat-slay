@@ -9,5 +9,18 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('/src/data/enemies/')) {
+            return 'bestiary-data';
+          }
+          if (id.includes('/src/data/')) {
+            return 'game-data';
+          }
+          return undefined;
+        },
+      },
+    },
   },
 });
