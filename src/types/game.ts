@@ -358,7 +358,15 @@ export type SpriteShape =
   | 'gargoyle'
   | 'scarecrow'
   | 'valkyrie'
-  | 'ufo';
+  | 'ufo'
+  | 'minotaur'
+  | 'cerberus'
+  | 'djinn'
+  | 'anubis'
+  | 'cyclops'
+  | 'chimera'
+  | 'mantis'
+  | 'beetle';
 
 export interface EnemyDefinition {
   id: string;
@@ -557,6 +565,7 @@ export interface GameSettings {
   masterVolume: number;
   sfxVolume: number;
   musicVolume: number;
+  globalBeatOffsetMs?: number;
 }
 
 export interface GameStateSnapshot {
