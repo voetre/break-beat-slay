@@ -459,6 +459,80 @@ export interface GameStateSnapshot {
   mutators?: string[];
   /** Beat Credits earned (final once the run has ended). */
   creditsEarned?: number;
+  // ---- Phase E extras (optional for backward compatibility)
+  /** Interactive arena objects & stage dressing (read-only views). */
+  arena?: ArenaObjectsView;
+}
+
+// =====================================================================================
+// Phase E — Interactive Arena Systems & Stage Eye Candy
+// =====================================================================================
+
+export type ArenaCrateVariant = 'crate' | 'boombox';
+
+/** Destructible vinyl crate / boombox that drops pickups when shattered. */
+export interface ArenaCrate {
+  uid: number;
+  variant: ArenaCrateVariant;
+  x: number;
+  y: number;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  hitFlashTimer: number;
+  /** Random phase so crates don't bob in lockstep. */
+  bobPhase: number;
+}
+
+/** Risk/Reward Beat Shrine: land on-beat strikes inside its ring to fill the pips. */
+export interface BeatShrine {
+  uid: number;
+  x: number;
+  y: number;
+  /** Radius of the ground ring the player must stand inside. */
+  radius: number;
+  charge: number;
+  required: number;
+  /** Seconds left before the shrine fades if not completed. */
+  life: number;
+  maxLife: number;
+  completed: boolean;
+  /** Short flash timer after each pip fills / on completion. */
+  pulseTimer: number;
+}
+
+/** Spinning PS1 memory-card chest dropped by defeated (mini/encore) bosses. */
+export interface BossChest {
+  uid: number;
+  x: number;
+  y: number;
+  radius: number;
+  /** Seconds since dropped (drives spin + pickup delay). */
+  age: number;
+  collected: boolean;
+}
+
+export type StagePropKind = 'speaker_stack' | 'lantern' | 'obelisk' | 'amp_wall';
+
+/** Decorative, non-interactive concert-stage prop placed around the arena edges. */
+export interface StageProp {
+  kind: StagePropKind;
+  x: number;
+  y: number;
+  /** 1 = default sprite size. */
+  scale: number;
+  /** Mirror horizontally (right-side props face inward). */
+  flip: boolean;
+  color: string;
+  accent: string;
+  seed: number;
+}
+
+export interface ArenaObjectsView {
+  crates: ReadonlyArray<ArenaCrate>;
+  shrines: ReadonlyArray<BeatShrine>;
+  chests: ReadonlyArray<BossChest>;
+  stageProps: ReadonlyArray<StageProp>;
 }
 
 export type StyleRank = 'D' | 'C' | 'B' | 'A' | 'S' | 'SS' | 'SSS';

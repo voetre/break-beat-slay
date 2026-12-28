@@ -8,7 +8,14 @@ import { findActiveSynergies, type SynergyDefinition, type SynergyStatBonuses } 
 import { computeMetaBonuses, type MetaBonuses } from '../data/metaShop';
 import { MUTATOR_MAP, computeMutatorMultipliers, type MutatorId, type MutatorMultipliers } from '../data/mutators';
 import type {
+  ArenaCrate,
+  ArenaObjectsView,
   BeatJudgment,
+  BeatShrine,
+  BossChest,
+  FloorPattern,
+  StageProp,
+  StagePropKind,
   StyleRank,
   EnemyDefinition,
   EnemyEntity,
@@ -93,6 +100,86 @@ export const FEVER_CADENCE_MULT = 1.35;
 /** Score & XP multiplier while in FEVER. */
 export const FEVER_REWARD_MULT = 2;
 const FEVER_GOLD = '#ffd23f';
+
+// ---- Phase E: interactive arena objects
+export const CRATE_INITIAL_MIN = 4;
+export const CRATE_INITIAL_MAX = 6;
+export const CRATE_CAP = 10;
+export const CRATE_TRICKLE_SEC = 18;
+export const SHRINE_REQUIRED_HITS = 4;
+export const SHRINE_RADIUS = 70;
+export const SHRINE_LIFE_SEC = 35;
+/** Respawn delay while CHORUS/BRIDGE continue without an active shrine. */
+export const SHRINE_RESPAWN_SEC = 30;
+export const SHRINE_ENCORE_SEC = 55;
+export const SHRINE_CREDITS = 25;
+export const SHRINE_HEAL = 15;
+export const CHEST_CREDITS = 30;
+export const CHEST_HEAL = 20;
+export const CHEST_GROOVE = 50;
+const CHEST_PICKUP_DELAY = 0.5;
+const CRATE_CONFETTI = ['#ff3fa4', '#5cf2ff', '#ffe14d', '#5dff8a', '#c78bff', '#ffffff'];
+
+const PROP_KINDS_BY_FLOOR: Record<FloorPattern, [StagePropKind, StagePropKind]> = {
+  grid: ['speaker_stack', 'amp_wall'],
+  circuit: ['amp_wall', 'speaker_stack'],
+  neon_tile: ['speaker_stack', 'lantern'],
+  checker: ['amp_wall', 'obelisk'],
+  stripes: ['speaker_stack', 'obelisk'],
+  lava: ['obelisk', 'amp_wall'],
+  hex: ['obelisk', 'speaker_stack'],
+  marble: ['obelisk', 'lantern'],
+  mosaic: ['lantern', 'obelisk'],
+  wood: ['lantern', 'speaker_stack'],
+  tatami: ['lantern', 'obelisk'],
+  cobble: ['lantern', 'amp_wall'],
+};
+
+function hashString(str: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619) >>> 0;
+  return h;
+}
+
+/**
+ * Deterministic genre-themed concert-stage dressing around the arena edges.
+ * Same genre (id + floorPattern + palette) → identical layout every run.
+ */
+export function buildStageProps(genre: GenreDefinition, worldW = WORLD_WIDTH, worldH = WORLD_HEIGHT): StageProp[] {
+  const [primary, secondary] = PROP_KINDS_BY_FLOOR[genre.floorPattern] ?? ['speaker_stack', 'amp_wall'];
+  const pal = genre.palette;
+  const rng = mulberry32(hashString(`${genre.id}|${genre.floorPattern}|${pal.accent}`));
+  const props: StageProp[] = [];
+  const add = (kind: StagePropKind, x: number, y: number, scale: number, alt: boolean) => {
+    props.push({
+      kind,
+      x: Math.round(x),
+      y: Math.round(y),
+      scale,
+      flip: x > worldW / 2,
+      color: alt ? pal.highlight : pal.accent,
+      accent: alt ? pal.accent : pal.highlight,
+      seed: Math.floor(rng() * 1e6),
+    });
+  };
+  const inset = 44;
+  // Corners: the headline rigs.
+  add(primary, inset, inset + 18, 1.25, false);
+  add(primary, worldW - inset, inset + 18, 1.25, true);
+  add(primary, inset, worldH - inset, 1.25, true);
+  add(primary, worldW - inset, worldH - inset, 1.25, false);
+  // Top edge (the "stage" side): alternating rigs with a little jitter.
+  const topCount = 3 + Math.floor(rng() * 2);
+  for (let i = 0; i < topCount; i++) {
+    const x = (worldW * (i + 1)) / (topCount + 1) + (rng() - 0.5) * 60;
+    add(i % 2 === 0 ? secondary : primary, x, 34 + rng() * 10, 1, i % 2 === 1);
+  }
+  // Bottom edge + side midpoints.
+  for (const fx of [0.33, 0.67]) add(secondary, worldW * fx + (rng() - 0.5) * 50, worldH - 26, 0.9, fx > 0.5);
+  add(secondary, 26, worldH * (0.4 + rng() * 0.2), 0.9, false);
+  add(secondary, worldW - 26, worldH * (0.4 + rng() * 0.2), 0.9, true);
+  return props;
+}
 
 /** Base relic reroll charges every run gets for free. */
 export const FREE_REROLLS = 1;
@@ -195,7 +282,14 @@ export type GameEvent =
   | { type: 'synergy'; id: string; name: string; icon: string; color: string }
   | { type: 'style_rank'; rank: StyleRank; previous: StyleRank }
   | { type: 'fever'; active: boolean }
-  | { type: 'reroll'; choices: UpgradeDefinition[]; rerollsLeft: number };
+  | { type: 'reroll'; choices: UpgradeDefinition[]; rerollsLeft: number }
+  // ---- Phase E: interactive arena objects
+  | { type: 'crate_shattered'; uid: number; perfect: boolean; drop: Pickup['kind'] }
+  | { type: 'shrine_spawn'; uid: number; x: number; y: number }
+  | { type: 'shrine_charge'; uid: number; charge: number; required: number }
+  | { type: 'shrine_complete'; uid: number }
+  | { type: 'chest_drop'; uid: number; x: number; y: number }
+  | { type: 'chest_collected'; uid: number };
 
 export type GameEventListener = (event: GameEvent) => void;
 
@@ -269,6 +363,12 @@ export interface RenderWorld {
   screenFlash: { color: string; alpha: number };
   activeBoss: RenderEnemy | null;
   settings: Readonly<GameSettings>;
+  // ---- Phase E extras (optional so older consumers keep compiling)
+  crates?: ReadonlyArray<ArenaCrate>;
+  shrines?: ReadonlyArray<BeatShrine>;
+  chests?: ReadonlyArray<BossChest>;
+  stageProps?: ReadonlyArray<StageProp>;
+  feverActive?: boolean;
 }
 
 export interface GameEngineOptions {
@@ -359,6 +459,8 @@ interface SimHazard extends RenderHazard {
   /** Drift velocity (px/s) for moving zones such as vapor haze. */
   driftX?: number;
   driftY?: number;
+  /** Phase E: arena crates already struck by this one-shot hazard. */
+  crateHits?: Set<number>;
 }
 
 interface SimPickup extends Pickup {
@@ -622,6 +724,19 @@ export class GameEngine {
   private chaosMods: SubgenreModifier[] = [];
   private creditsEarned = 0;
 
+  // ---- Phase E: interactive arena objects
+  /** Separate RNG so arena objects never perturb the combat RNG sequence. */
+  private arenaRng: () => number = mulberry32(0);
+  private arenaUid = 1;
+  private crates: ArenaCrate[] = [];
+  private shrines: BeatShrine[] = [];
+  private chests: BossChest[] = [];
+  private stageProps: StageProp[] = [];
+  private crateTimer = CRATE_TRICKLE_SEC;
+  private shrineTimer = SHRINE_RESPAWN_SEC;
+  /** Flat Beat Credit bonuses from shrines / boss chests (added to run credits). */
+  private bonusCredits = 0;
+
   constructor(options: GameEngineOptions) {
     this.character = options.characterId ? CHARACTERS[options.characterId as PlayableCharacterId] ?? null : null;
     this.mutatorIds = Array.from(new Set(options.mutators ?? [])).filter((id): id is MutatorId => id in MUTATOR_MAP);
@@ -774,6 +889,15 @@ export class GameEngine {
     this.maxPerfectChain = 0;
     this.chaosMods = [];
     this.creditsEarned = 0;
+    this.arenaRng = mulberry32((this.seed ^ 0x5eed_a7e5) >>> 0);
+    this.arenaUid = 1;
+    this.crates = [];
+    this.shrines = [];
+    this.chests = [];
+    this.stageProps = buildStageProps(this.genre);
+    this.crateTimer = CRATE_TRICKLE_SEC;
+    this.shrineTimer = SHRINE_RESPAWN_SEC;
+    this.bonusCredits = 0;
     this.updateCamera(1, true);
   }
 
@@ -794,6 +918,7 @@ export class GameEngine {
     const bpm = this.track.source === 'synth' ? this.track.bpm * this.mut.bpmMult : this.track.bpm;
     this.clock.start(bpm, this.track.beatOffsetMs);
     this.lastBeat = this.clock.getBeatIndex();
+    this.spawnInitialCrates();
     this.emit({ type: 'start' });
     this.emit({ type: 'phase_change', phase: this.phase });
   }
@@ -970,6 +1095,9 @@ export class GameEngine {
     for (const pr of this.projectiles) {
       if (!pr.fromPlayer && dist2(pr.x, pr.y, p.x, p.y) <= r2) pr.dead = true;
     }
+    for (const c of this.crates) {
+      if (c.hp > 0 && dist2(c.x, c.y, p.x, p.y) <= r2 + c.radius * c.radius) this.damageCrate(c, dmg, null);
+    }
     p.invulnTimer = Math.max(p.invulnTimer, 1);
     this.addTrauma(0.7);
     this.flash = { color: this.genre.palette.highlight, alpha: 0.8 };
@@ -1139,6 +1267,7 @@ export class GameEngine {
     this.updateProjectiles(dt);
     this.updateHazards(dt);
     this.updatePickups(dt);
+    this.updateArena(dt);
     this.updateEffects(dt);
     this.updateCamera(dt, false);
 
@@ -1317,6 +1446,12 @@ export class GameEngine {
     const label = phase === 'FINAL_BOSS' ? 'FINAL BOSS' : phase;
     this.spawnText(this.player.x, this.player.y - 70, `— ${label} —`, this.genre.palette.highlight, 2);
     if (this.mut.extraChaosMods) this.rollChaosMods();
+    if (phase === 'CHORUS' || phase === 'BRIDGE') {
+      this.spawnShrine();
+      this.shrineTimer = SHRINE_RESPAWN_SEC;
+    } else if (phase === 'ENCORE') {
+      this.shrineTimer = SHRINE_ENCORE_SEC;
+    }
   }
 
   /** Chaos Mods mutator: re-roll 1–2 random extra subgenre modifiers for the new phase. */
@@ -1745,6 +1880,18 @@ export class GameEngine {
       if (style === 'daggers' && !e.dead) this.damageEnemy(e, dmg * 0.55, judgment, nx * kb * 0.3, ny * kb * 0.3, false);
       hitAny = true;
     }
+    for (const c of this.crates) {
+      if (c.hp <= 0) continue;
+      const dx = c.x - p.x;
+      const dy = c.y - p.y;
+      const d = Math.hypot(dx, dy);
+      if (d > range + c.radius) continue;
+      const tolerance = d > 0 ? Math.asin(Math.min(1, c.radius / d)) : Math.PI;
+      if (Math.abs(wrapAngle(Math.atan2(dy, dx) - p.aimAngle)) > arc / 2 + tolerance) continue;
+      this.damageCrate(c, dmg, judgment);
+      hitAny = true;
+    }
+    if (judgment !== 'OFF') this.chargeShrine();
     this.weaponFlavor(style, judgment, dmg, range);
 
     // Enemy projectiles can be parried by an on-beat slash.
@@ -2160,7 +2307,7 @@ export class GameEngine {
   }
 
   private computeCredits(victory: boolean): number {
-    return computeRunCredits({
+    return this.bonusCredits + computeRunCredits({
       score: this.score,
       kills: this.kills,
       bossesDefeated: this.bossesDefeated,
@@ -3142,6 +3289,8 @@ export class GameEngine {
         this.activeBoss = this.enemies.find((o) => o.isBoss && !o.dead && o !== e) ?? null;
       }
       this.emit({ type: 'boss_defeated', name: e.name, isFinal: e.isFinalBoss });
+      // Mini-Bosses (and every Encore boss) drop a spinning PS1 Memory-Card chest.
+      if (rewards && (!e.isFinalBoss || this.encore)) this.dropBossChest(e.x, e.y);
       if (e.isFinalBoss && !this.encore) {
         // Clear the stage and celebrate briefly before VICTORY.
         this.victoryTimer = 1.5;
@@ -3203,6 +3352,19 @@ export class GameEngine {
             pr.hitSet?.add(e.uid);
             const len = Math.hypot(pr.vx, pr.vy) || 1;
             this.damageEnemy(e, pr.damage, null, (pr.vx / len) * 120, (pr.vy / len) * 120, false);
+            if (pr.pierce-- <= 0) {
+              pr.dead = true;
+              break;
+            }
+          }
+        }
+        if (!pr.dead) {
+          for (const c of this.crates) {
+            if (c.hp <= 0 || pr.hitSet?.has(-c.uid)) continue;
+            if (dist2(pr.x, pr.y, c.x, c.y) > (pr.radius + c.radius) ** 2) continue;
+            // Negative ids keep crate hits separate from enemy uids in the shared hit set.
+            pr.hitSet?.add(-c.uid);
+            this.damageCrate(c, pr.damage, null);
             if (pr.pierce-- <= 0) {
               pr.dead = true;
               break;
@@ -3317,6 +3479,17 @@ export class GameEngine {
           }
           if (h.slowFactor < 1) e.slowTimer = 0.3;
         }
+        for (const c of this.crates) {
+          if (c.hp <= 0 || !this.hazardOverlaps(h, c.x, c.y, c.radius)) continue;
+          if (h.oneShot) {
+            h.crateHits ??= new Set();
+            if (h.crateHits.has(c.uid)) continue;
+            h.crateHits.add(c.uid);
+            this.damageCrate(c, h.damagePerTick, null);
+          } else {
+            this.damageCrate(c, h.damagePerTick * dt, null);
+          }
+        }
       } else if (h.damagePerTick > 0 && this.hazardOverlaps(h, p.x, p.y, p.radius)) {
         if (h.oneShot) {
           if (!h.hitPlayer && p.invulnTimer <= 0 && this.dashTimer <= 0) {
@@ -3391,6 +3564,312 @@ export class GameEngine {
       }
     }
     if (this.pickups.some((pk) => pk.dead)) this.pickups = this.pickups.filter((pk) => !pk.dead);
+  }
+
+  // ===================================================================================
+  // Phase E — Interactive arena objects
+  // ===================================================================================
+
+  /** Live arena objects (engine-owned arrays; treat as read-only). */
+  getArenaObjects(): ArenaObjectsView {
+    return { crates: this.crates, shrines: this.shrines, chests: this.chests, stageProps: this.stageProps };
+  }
+
+  /** Flat Beat Credits banked from Beat Shrines and Boss Chests this run. */
+  getBonusCredits(): number {
+    return this.bonusCredits;
+  }
+
+  private spawnInitialCrates(): void {
+    const n = CRATE_INITIAL_MIN + Math.floor(this.arenaRng() * (CRATE_INITIAL_MAX - CRATE_INITIAL_MIN + 1));
+    for (let i = 0; i < n; i++) this.spawnCrate();
+  }
+
+  private spawnCrate(): ArenaCrate | null {
+    if (this.crates.length >= CRATE_CAP) return null;
+    const p = this.player;
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const a = this.arenaRng() * Math.PI * 2;
+      const d = 170 + this.arenaRng() * 380;
+      const x = clamp(p.x + Math.cos(a) * d, 90, WORLD_WIDTH - 90);
+      const y = clamp(p.y + Math.sin(a) * d, 90, WORLD_HEIGHT - 90);
+      if (dist2(x, y, p.x, p.y) < 150 * 150) continue;
+      if (this.crates.some((c) => dist2(c.x, c.y, x, y) < 70 * 70)) continue;
+      if (this.shrines.some((s) => dist2(s.x, s.y, x, y) < (s.radius + 40) ** 2)) continue;
+      if (this.chests.some((ch) => dist2(ch.x, ch.y, x, y) < 50 * 50)) continue;
+      const boombox = this.arenaRng() < 0.3;
+      const maxHp = boombox ? 24 : 16;
+      const crate: ArenaCrate = {
+        uid: this.arenaUid++,
+        variant: boombox ? 'boombox' : 'crate',
+        x,
+        y,
+        radius: boombox ? 13 : 12,
+        hp: maxHp,
+        maxHp,
+        hitFlashTimer: 0,
+        bobPhase: this.arenaRng() * Math.PI * 2,
+      };
+      this.crates.push(crate);
+      return crate;
+    }
+    return null;
+  }
+
+  private damageCrate(c: ArenaCrate, amount: number, judgment: BeatJudgment | null): void {
+    if (c.hp <= 0 || !(amount > 0)) return;
+    c.hp -= amount;
+    c.hitFlashTimer = 0.12;
+    for (let i = 0; i < 3; i++) {
+      const a = this.arenaRng() * Math.PI * 2;
+      this.spawnParticle(c.x, c.y - 4, Math.cos(a) * 90, Math.sin(a) * 90 - 40, '#c08a4a', 2, 0.25);
+    }
+    if (c.hp <= 0) {
+      // Hazard / projectile / burst hits have no strike judgment: use the beat timing right now.
+      const j = judgment ?? this.clock.judgeTiming(this.beatWindowScale());
+      this.shatterCrate(c, j === 'PERFECT');
+    }
+  }
+
+  private shatterCrate(c: ArenaCrate, perfect: boolean): void {
+    c.hp = 0;
+    const mult = perfect ? 2 : 1;
+    const r = this.arenaRng();
+    const boombox = c.variant === 'boombox';
+    let drop: Pickup['kind'];
+    if (r < (boombox ? 0.5 : 0.25)) {
+      drop = 'groove';
+      this.addPickup('groove', c.x, c.y, 20 * mult);
+    } else if (r < (boombox ? 0.7 : 0.5)) {
+      drop = 'heal';
+      this.addPickup('heal', c.x, c.y, 12 * mult);
+    } else {
+      drop = 'xp';
+      const shards = 3 * mult;
+      for (let i = 0; i < shards; i++) {
+        const a = (i / shards) * Math.PI * 2;
+        this.addPickup('xp', c.x + Math.cos(a) * 12, c.y + Math.sin(a) * 12, 2);
+      }
+    }
+    this.addScore(15 * mult);
+    const n = perfect ? 40 : 18;
+    for (let i = 0; i < n; i++) {
+      const a = this.arenaRng() * Math.PI * 2;
+      const sp = 80 + this.arenaRng() * (perfect ? 320 : 200);
+      // Confetti mixed with black vinyl shards.
+      const shard = i % 4 === 0;
+      const color = shard ? '#15121c' : CRATE_CONFETTI[Math.floor(this.arenaRng() * CRATE_CONFETTI.length)];
+      this.spawnParticle(c.x, c.y - 4, Math.cos(a) * sp, Math.sin(a) * sp - 60, color, shard ? 3 : 2, 0.5 + this.arenaRng() * 0.4);
+    }
+    this.spawnText(c.x, c.y - 22, perfect ? 'PERFECT SMASH! x2' : 'SMASH!', perfect ? JUDGMENT_COLOR.PERFECT : '#ffffff', 0.9);
+    this.addTrauma(perfect ? 0.15 : 0.06);
+    this.emit({ type: 'crate_shattered', uid: c.uid, perfect, drop });
+  }
+
+  private spawnShrine(): BeatShrine | null {
+    if (this.victoryTimer >= 0 || this.shrines.some((s) => !s.completed)) return null;
+    const p = this.player;
+    const mx = 220;
+    const my = 180;
+    let x = clamp(p.x, mx, WORLD_WIDTH - mx);
+    let y = clamp(p.y, my, WORLD_HEIGHT - my);
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const a = this.arenaRng() * Math.PI * 2;
+      const d = 180 + this.arenaRng() * 160;
+      const cx = clamp(p.x + Math.cos(a) * d, mx, WORLD_WIDTH - mx);
+      const cy = clamp(p.y + Math.sin(a) * d, my, WORLD_HEIGHT - my);
+      x = cx;
+      y = cy;
+      if (!this.crates.some((c) => c.hp > 0 && dist2(c.x, c.y, cx, cy) < (SHRINE_RADIUS + 20) ** 2)) break;
+    }
+    const shrine: BeatShrine = {
+      uid: this.arenaUid++,
+      x,
+      y,
+      radius: SHRINE_RADIUS,
+      charge: 0,
+      required: SHRINE_REQUIRED_HITS,
+      life: SHRINE_LIFE_SEC,
+      maxLife: SHRINE_LIFE_SEC,
+      completed: false,
+      pulseTimer: 0.6,
+    };
+    this.shrines.push(shrine);
+    this.spawnText(p.x, p.y - 116, '✦ BEAT SHRINE AWAKENS ✦', FEVER_GOLD, 2);
+    this.spawnText(x, y - 50, 'STAND IN · HIT ON BEAT x4', '#fff6a8', 2.2);
+    this.emit({ type: 'shrine_spawn', uid: shrine.uid, x, y });
+    return shrine;
+  }
+
+  /** An on-beat strike while standing inside an active shrine ring fills one pip. */
+  private chargeShrine(): void {
+    const p = this.player;
+    for (const s of this.shrines) {
+      if (s.completed || dist2(p.x, p.y, s.x, s.y) > s.radius * s.radius) continue;
+      s.charge = Math.min(s.required, s.charge + 1);
+      s.pulseTimer = 0.35;
+      this.spawnText(s.x, s.y - 46, `SHRINE ${s.charge}/${s.required}`, FEVER_GOLD, 0.9);
+      const pipA = -Math.PI / 2 + ((s.charge - 1) / s.required) * Math.PI * 2;
+      const px = s.x + Math.cos(pipA) * s.radius;
+      const py = s.y + Math.sin(pipA) * s.radius;
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        this.spawnParticle(px, py, Math.cos(a) * 90, Math.sin(a) * 90, FEVER_GOLD, 2, 0.4);
+      }
+      this.audio?.playHit?.();
+      this.emit({ type: 'shrine_charge', uid: s.uid, charge: s.charge, required: s.required });
+      if (s.charge >= s.required) this.completeShrine(s);
+      return;
+    }
+  }
+
+  private completeShrine(s: BeatShrine): void {
+    s.completed = true;
+    s.life = 1.2;
+    s.pulseTimer = 1.2;
+    this.addHazard({
+      kind: 'nova',
+      fromPlayer: true,
+      x: s.x,
+      y: s.y,
+      radius: 20,
+      maxRadius: 320,
+      damagePerTick: 40 * this.damageMult(),
+      slowFactor: 1,
+      life: 0.75,
+      color: FEVER_GOLD,
+      ring: true,
+      oneShot: true,
+    });
+    this.bonusCredits += SHRINE_CREDITS;
+    this.healPlayer(SHRINE_HEAL);
+    this.flash = { color: FEVER_GOLD, alpha: 0.65 };
+    this.addTrauma(0.5);
+    this.spawnText(s.x, s.y - 64, '★ BEAT SHRINE COMPLETE ★', FEVER_GOLD, 2.2);
+    this.spawnText(s.x, s.y - 48, `+${SHRINE_CREDITS} CREDITS · +${SHRINE_HEAL} HP · BONUS RELIC`, '#fff6a8', 2);
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      const sp = 260 + this.arenaRng() * 120;
+      this.spawnParticle(s.x, s.y, Math.cos(a) * sp, Math.sin(a) * sp, i % 3 === 0 ? '#ffffff' : FEVER_GOLD, 3, 0.8);
+    }
+    this.emit({ type: 'shrine_complete', uid: s.uid });
+    this.activateFever(true);
+    this.openBonusDraft();
+  }
+
+  private dropBossChest(x: number, y: number): void {
+    const chest: BossChest = {
+      uid: this.arenaUid++,
+      x: clamp(x, 40, WORLD_WIDTH - 40),
+      y: clamp(y, 40, WORLD_HEIGHT - 40),
+      radius: 14,
+      age: 0,
+      collected: false,
+    };
+    this.chests.push(chest);
+    this.spawnText(chest.x, chest.y - 34, 'MEMORY CARD DROPPED!', FEVER_GOLD, 2);
+    this.emit({ type: 'chest_drop', uid: chest.uid, x: chest.x, y: chest.y });
+  }
+
+  private collectChest(ch: BossChest): void {
+    ch.collected = true;
+    const p = this.player;
+    this.bonusCredits += CHEST_CREDITS;
+    this.healPlayer(CHEST_HEAL);
+    const before = p.groove;
+    p.groove = Math.min(MAX_GROOVE, p.groove + CHEST_GROOVE);
+    if (before < BREAK_BURST_COST && p.groove >= BREAK_BURST_COST) {
+      this.spawnText(p.x, p.y - 60, 'BREAK READY!', this.genre.palette.accent, 1.2);
+    }
+    this.flash = { color: FEVER_GOLD, alpha: 0.55 };
+    this.addTrauma(0.35);
+    this.spawnText(ch.x, ch.y - 40, '★ MEMORY CARD SAVED ★', FEVER_GOLD, 2.2);
+    this.spawnText(ch.x, ch.y - 26, `+${CHEST_CREDITS} CREDITS · +${CHEST_HEAL} HP · +${CHEST_GROOVE} GROOVE`, '#fff6a8', 2);
+    for (let i = 0; i < 56; i++) {
+      const a = this.arenaRng() * Math.PI * 2;
+      const sp = 120 + this.arenaRng() * 300;
+      this.spawnParticle(ch.x, ch.y, Math.cos(a) * sp, Math.sin(a) * sp - 80, i % 4 === 0 ? '#ffffff' : FEVER_GOLD, 3, 0.9);
+    }
+    this.emit({ type: 'chest_collected', uid: ch.uid });
+    this.openBonusDraft();
+  }
+
+  /**
+   * Bonus Relic draft (shrines / boss chests). Guarantees at least one RARE or LEGENDARY
+   * choice when one is still available. Queues behind an already-open draft.
+   */
+  private openBonusDraft(): void {
+    if (this.status !== 'PLAYING') {
+      if (this.status === 'LEVEL_UP') this.pendingLevelUps++;
+      return;
+    }
+    const choices = this.rollUpgradeChoices(3);
+    if (choices.length === 0) {
+      this.healPlayer(this.player.maxHp * 0.3);
+      return;
+    }
+    const isRare = (u: UpgradeDefinition) => u.rarity === 'RARE' || u.rarity === 'LEGENDARY';
+    if (!choices.some(isRare)) {
+      const ids = new Set(choices.map((u) => u.id));
+      const rares = this.upgradePool.filter(
+        (u) => isRare(u) && !ids.has(u.id) && (this.activeUpgrades[u.id] ?? 0) < Math.max(1, u.maxStacks),
+      );
+      if (rares.length > 0) choices[choices.length - 1] = rares[Math.floor(this.arenaRng() * rares.length)];
+    }
+    this.audio?.playLevelUp?.();
+    this.pendingLevelUps++;
+    this.pendingChoices = choices;
+    this.status = 'LEVEL_UP';
+    this.moveX = 0;
+    this.moveY = 0;
+    this.emit({ type: 'level_up', level: this.player.level, choices: [...choices] });
+  }
+
+  private updateArena(dt: number): void {
+    const p = this.player;
+    // Crates.
+    for (const c of this.crates) c.hitFlashTimer = Math.max(0, c.hitFlashTimer - dt);
+    if (this.crates.some((c) => c.hp <= 0)) this.crates = this.crates.filter((c) => c.hp > 0);
+    this.crateTimer -= dt;
+    if (this.crateTimer <= 0) {
+      this.crateTimer = CRATE_TRICKLE_SEC;
+      if (this.victoryTimer < 0) {
+        const n = 1 + (this.arenaRng() < 0.5 ? 1 : 0);
+        for (let i = 0; i < n; i++) this.spawnCrate();
+      }
+    }
+
+    // Shrines.
+    for (const s of this.shrines) {
+      s.pulseTimer = Math.max(0, s.pulseTimer - dt);
+      s.life -= dt;
+      if (s.life <= 0 && !s.completed) this.spawnText(s.x, s.y - 40, 'SHRINE FADED', '#9a8fb0', 1);
+    }
+    if (this.shrines.some((s) => s.life <= 0)) this.shrines = this.shrines.filter((s) => s.life > 0);
+    const shrinePhase = this.phase === 'CHORUS' || this.phase === 'BRIDGE' || this.phase === 'ENCORE';
+    if (shrinePhase && this.victoryTimer < 0 && !this.shrines.some((s) => !s.completed)) {
+      this.shrineTimer -= dt;
+      if (this.shrineTimer <= 0) {
+        this.spawnShrine();
+        this.shrineTimer = this.phase === 'ENCORE' ? SHRINE_ENCORE_SEC : SHRINE_RESPAWN_SEC;
+      }
+    }
+
+    // Boss chests.
+    for (const ch of this.chests) {
+      if (ch.collected) continue;
+      ch.age += dt;
+      if (this.arenaRng() < dt * 10) {
+        const a = this.arenaRng() * Math.PI * 2;
+        const color = this.arenaRng() < 0.5 ? '#ffffff' : FEVER_GOLD;
+        this.spawnParticle(ch.x + Math.cos(a) * 12, ch.y - 6 + Math.sin(a) * 10, 0, -30, color, 1, 0.5);
+      }
+      const reach = p.radius + ch.radius + 12;
+      if (ch.age >= CHEST_PICKUP_DELAY && this.status === 'PLAYING' && dist2(p.x, p.y, ch.x, ch.y) <= reach * reach) {
+        this.collectChest(ch);
+      }
+    }
+    if (this.chests.some((ch) => ch.collected)) this.chests = this.chests.filter((ch) => !ch.collected);
   }
 
   // ===================================================================================
@@ -3547,6 +4026,7 @@ export class GameEngine {
       characterId: this.character?.id,
       mutators: [...this.mutatorIds],
       creditsEarned: this.getCreditsEarned(),
+      arena: this.getArenaObjects(),
     };
   }
 
@@ -3622,6 +4102,11 @@ export class GameEngine {
       screenFlash: this.flash,
       activeBoss: this.activeBoss && !this.activeBoss.dead ? this.activeBoss : null,
       settings: this.settings,
+      crates: this.crates,
+      shrines: this.shrines,
+      chests: this.chests,
+      stageProps: this.stageProps,
+      feverActive: this.feverTimer > 0,
     };
   }
 
@@ -3653,5 +4138,10 @@ export class GameEngine {
     w.screenFlash = this.flash;
     w.activeBoss = this.activeBoss && !this.activeBoss.dead ? this.activeBoss : null;
     w.settings = this.settings;
+    w.crates = this.crates;
+    w.shrines = this.shrines;
+    w.chests = this.chests;
+    w.stageProps = this.stageProps;
+    w.feverActive = this.feverTimer > 0;
   }
 }

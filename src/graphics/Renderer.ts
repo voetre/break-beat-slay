@@ -1,4 +1,7 @@
 import {
+  ArenaCrate,
+  BeatShrine,
+  BossChest,
   EnemyEntity,
   FloatingText,
   GameStateSnapshot,
@@ -7,6 +10,7 @@ import {
   Particle,
   Pickup,
   Projectile,
+  StageProp,
   SubgenreModifier,
 } from '../types/game';
 import {
@@ -15,7 +19,14 @@ import {
   getFloorTile,
   getPlayerHitFlashSprite,
   getPlayerSprite,
+  getArenaCrateSprite,
+  getBeatShrineSprite,
+  getMemoryCardChestSprite,
+  getStagePropSprite,
+  getWhiteFlashSprite,
 } from './PixelArtEngine';
+
+const SHRINE_GOLD = '#ffd23f';
 
 export const INTERNAL_WIDTH = 480;
 export const INTERNAL_HEIGHT = 270;
@@ -43,6 +54,11 @@ export interface RenderWorld {
     timer: number;
     color: string;
   };
+  // ---- Phase E (optional; falls back to GameStateSnapshot.arena when omitted)
+  crates?: ReadonlyArray<ArenaCrate>;
+  shrines?: ReadonlyArray<BeatShrine>;
+  chests?: ReadonlyArray<BossChest>;
+  stageProps?: ReadonlyArray<StageProp>;
 }
 
 function drawOutlinedText(
@@ -379,6 +395,18 @@ export class Renderer {
     // 1b. Fading arena floor decals from defeated enemies
     this.drawDecals(ctx);
 
+    // 1c. Phase E arena objects (world-provided, else snapshot-provided)
+    const arena = state.arena;
+    const crates = world.crates ?? arena?.crates ?? [];
+    const shrines = world.shrines ?? arena?.shrines ?? [];
+    const chests = world.chests ?? arena?.chests ?? [];
+    const stageProps = world.stageProps ?? arena?.stageProps ?? [];
+    const inView = (x: number, y: number, m: number) =>
+      x > camX - m && x < camX + INTERNAL_WIDTH + m && y > camY - m && y < camY + INTERNAL_HEIGHT + m;
+    for (const s of shrines) {
+      if (inView(s.x, s.y, s.radius + 280)) this.drawShrineRing(ctx, s, state.elapsedSec, beatPulse, palette.highlight);
+    }
+
     // 2. Subtle beat-synced pulse ring around player
     this.drawBeatPulseRing(ctx, state, palette.accent, beatPulse);
 
@@ -421,6 +449,23 @@ export class Renderer {
       });
     }
 
+    for (const prop of stageProps) {
+      if (!inView(prop.x, prop.y, 60)) continue;
+      drawList.push({ y: prop.y, draw: () => this.drawStageProp(ctx, prop, state.elapsedSec, beatPulse) });
+    }
+    for (const c of crates) {
+      if (c.hp <= 0 || !inView(c.x, c.y, 30)) continue;
+      drawList.push({ y: c.y, draw: () => this.drawCrate(ctx, c, genre.palette, beatPulse) });
+    }
+    for (const s of shrines) {
+      if (!inView(s.x, s.y, 50)) continue;
+      drawList.push({ y: s.y, draw: () => this.drawShrineObelisk(ctx, s, genre.palette, state.elapsedSec, beatPulse) });
+    }
+    for (const ch of chests) {
+      if (ch.collected || !inView(ch.x, ch.y, 40)) continue;
+      drawList.push({ y: ch.y, draw: () => this.drawChest(ctx, ch, state.elapsedSec) });
+    }
+
     drawList.sort((a, b) => a.y - b.y);
     for (const item of drawList) item.draw();
 
@@ -454,6 +499,10 @@ export class Renderer {
     }
 
     ctx.restore(); // end camera transform
+
+    // 11a. Sweeping additive stage spotlights + off-screen shrine/chest markers
+    this.drawStageSpotlights(ctx, state, palette, beatPulse);
+    this.drawOffscreenMarkers(ctx, shrines, chests, camX, camY, state.elapsedSec);
 
     // 11b. Ambient drifting dust motes / music notes
     this.drawAmbientDust(ctx, palette, beatPulse);
@@ -1231,5 +1280,265 @@ export class Renderer {
       'center',
       'bold 6px monospace'
     );
+  }
+
+  // ===================================================================================
+  // Phase E — arena objects & stage eye candy
+  // ===================================================================================
+
+  private drawShrineRing(ctx: CanvasRenderingContext2D, s: BeatShrine, time: number, beatPulse: number, highlight: string): void {
+    const x = Math.round(s.x);
+    const y = Math.round(s.y);
+    const r = s.radius;
+    let fade = s.completed ? 1 : Math.min(1, s.life / 1.5);
+    if (!s.completed && s.life < 5 && Math.floor(time * 8) % 2 === 0) fade *= 0.5;
+    const flare = Math.min(1, s.pulseTimer / 0.35);
+
+    ctx.save();
+    ctx.globalAlpha = fade * (0.08 + beatPulse * 0.07 + flare * 0.08);
+    ctx.fillStyle = SHRINE_GOLD;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.globalAlpha = fade * (0.55 + beatPulse * 0.35);
+    ctx.strokeStyle = SHRINE_GOLD;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.globalAlpha = fade * 0.5;
+    ctx.strokeStyle = highlight;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 4]);
+    ctx.lineDashOffset = -time * 20;
+    ctx.beginPath();
+    ctx.arc(x, y, r - 6, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Charge pips around the ring.
+    ctx.globalAlpha = fade;
+    for (let i = 0; i < s.required; i++) {
+      const a = -Math.PI / 2 + (i / s.required) * Math.PI * 2;
+      const px = Math.round(x + Math.cos(a) * r);
+      const py = Math.round(y + Math.sin(a) * r);
+      const lit = i < s.charge;
+      ctx.fillStyle = '#0d0a12';
+      ctx.fillRect(px - 3, py - 3, 7, 7);
+      ctx.fillStyle = lit ? SHRINE_GOLD : '#3a3448';
+      ctx.fillRect(px - 2, py - 2, 5, 5);
+      if (lit) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(px - 1, py - 1, 2, 2);
+      }
+    }
+
+    // Completion eruption: a massive expanding golden ring.
+    if (s.completed) {
+      const t = 1 - Math.max(0, s.life) / 1.2;
+      ctx.globalAlpha = Math.max(0, 1 - t);
+      ctx.strokeStyle = SHRINE_GOLD;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(x, y, r + t * 260, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#fff6a8';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(x, y, r + t * 180, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+    this.drawGlow(ctx, x, y, r * 0.9, SHRINE_GOLD, fade * (0.12 + beatPulse * 0.12 + flare * 0.2));
+  }
+
+  private drawShrineObelisk(
+    ctx: CanvasRenderingContext2D,
+    s: BeatShrine,
+    palette: GenreDefinition['palette'],
+    time: number,
+    beatPulse: number
+  ): void {
+    const glow = beatPulse > 0.6 || s.pulseTimer > 0 || s.completed;
+    const spr = getBeatShrineSprite(palette, glow);
+    const bob = Math.round(Math.sin(time * 2) * 1);
+    const fade = s.completed ? Math.max(0, s.life / 1.2) : Math.min(1, s.life / 1.5);
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, fade));
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.fillRect(Math.round(s.x - 10), Math.round(s.y + 3), 20, 3);
+    ctx.drawImage(spr, Math.round(s.x - spr.width / 2), Math.round(s.y - spr.height + 6 + bob));
+    ctx.restore();
+    this.drawGlow(ctx, s.x, s.y - 18, 16, palette.highlight, fade * (0.2 + beatPulse * 0.25));
+  }
+
+  private drawCrate(
+    ctx: CanvasRenderingContext2D,
+    c: ArenaCrate,
+    palette: GenreDefinition['palette'],
+    beatPulse: number
+  ): void {
+    const spr = getArenaCrateSprite(c.variant, palette);
+    const bob = beatPulse > 0.55 ? -1 : 0;
+    const jitter = c.hitFlashTimer > 0 ? (Math.floor(c.hitFlashTimer * 100) % 2 === 0 ? 1 : -1) : 0;
+    const dx = Math.round(c.x - spr.width / 2) + jitter;
+    const dy = Math.round(c.y - spr.height + 5 + bob);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(Math.round(c.x - spr.width / 2) + 2, Math.round(c.y) + 4, spr.width - 4, 3);
+    ctx.drawImage(c.hitFlashTimer > 0 ? getWhiteFlashSprite(spr) : spr, dx, dy);
+    if (c.hp < c.maxHp) {
+      const w = spr.width - 4;
+      const fill = Math.max(0, Math.round((c.hp / c.maxHp) * (w - 2)));
+      ctx.fillStyle = '#0d0a12';
+      ctx.fillRect(dx + 2, dy - 4, w, 3);
+      ctx.fillStyle = SHRINE_GOLD;
+      ctx.fillRect(dx + 3, dy - 3, fill, 1);
+    }
+  }
+
+  private drawChest(ctx: CanvasRenderingContext2D, ch: BossChest, time: number): void {
+    const spr = getMemoryCardChestSprite();
+    const spin = Math.cos(ch.age * 3.2);
+    const sx = Math.max(0.15, Math.abs(spin));
+    const hover = Math.round(Math.sin(ch.age * 3) * 2) - 8;
+    const x = Math.round(ch.x);
+    const y = Math.round(ch.y);
+    this.drawGlow(ctx, x, y + hover, 24, SHRINE_GOLD, 0.35 + Math.sin(time * 6) * 0.1);
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    const sw = Math.max(4, Math.round(14 * sx));
+    ctx.fillRect(x - Math.round(sw / 2), y + 4, sw, 3);
+    ctx.save();
+    ctx.translate(x, y + hover - Math.round(spr.height / 2) + 6);
+    ctx.scale(spin >= 0 ? sx : -sx, 1);
+    // Back face flashes white mid-spin for a glittering "card flip".
+    ctx.drawImage(spin >= 0 ? spr : getWhiteFlashSprite(spr), -spr.width / 2, -spr.height / 2);
+    ctx.restore();
+    // Rotating glints.
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < 3; i++) {
+      const a = time * 2.4 + (i / 3) * Math.PI * 2;
+      const gx = Math.round(x + Math.cos(a) * 14);
+      const gy = Math.round(y + hover - 4 + Math.sin(a) * 8);
+      if (Math.sin(time * 9 + i * 2) > 0.2) {
+        ctx.fillRect(gx, gy - 1, 1, 3);
+        ctx.fillRect(gx - 1, gy, 3, 1);
+      }
+    }
+  }
+
+  private drawStageProp(ctx: CanvasRenderingContext2D, prop: StageProp, time: number, beatPulse: number): void {
+    const spr = getStagePropSprite(prop.kind, prop.color, prop.accent, prop.seed);
+    const pump = prop.kind === 'speaker_stack' || prop.kind === 'amp_wall' ? 1 + beatPulse * 0.05 : 1;
+    const w = Math.round(spr.width * prop.scale * pump);
+    const h = Math.round(spr.height * prop.scale * pump);
+    const x = Math.round(prop.x);
+    const y = Math.round(prop.y);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(x - Math.round(w / 2) + 1, y - 1, w - 2, 3);
+    ctx.save();
+    ctx.translate(x, y);
+    if (prop.flip) ctx.scale(-1, 1);
+    ctx.drawImage(spr, -Math.round(w / 2), -h, w, h);
+    ctx.restore();
+    if (prop.kind === 'lantern') {
+      const flicker = 0.25 + beatPulse * 0.2 + Math.sin(time * 7 + prop.seed) * 0.04;
+      this.drawGlow(ctx, x, y - h * 0.72, 18 * prop.scale, prop.color, flicker);
+    } else if (prop.kind === 'obelisk') {
+      this.drawGlow(ctx, x, y - h * 0.5, 14 * prop.scale, prop.accent, 0.12 + beatPulse * 0.18);
+    } else if (beatPulse > 0.3) {
+      this.drawGlow(ctx, x, y - h * 0.4, 16 * prop.scale, prop.accent, beatPulse * 0.16);
+    }
+  }
+
+  /** 2–4 additive light cones from the top corners; subtle so combat stays readable. */
+  private drawStageSpotlights(
+    ctx: CanvasRenderingContext2D,
+    state: GameStateSnapshot,
+    palette: GenreDefinition['palette'],
+    beatPulse: number
+  ): void {
+    if (state.status === 'MENU') return;
+    const fever = state.feverActive === true;
+    const combo = Math.max(0, state.combo);
+    const count = 2 + (combo >= 15 ? 1 : 0) + (fever ? 1 : 0);
+    const intensity = Math.min(0.2, 0.045 + beatPulse * 0.04 + (Math.min(combo, 60) / 60) * 0.04 + (fever ? 0.05 : 0));
+    const time = state.elapsedSec;
+    const W = INTERNAL_WIDTH;
+    const rigs: Array<{ x: number; y: number; base: number }> = [
+      { x: -6, y: -6, base: Math.PI * 0.27 },
+      { x: W + 6, y: -6, base: Math.PI * 0.73 },
+      { x: W * 0.3, y: -8, base: Math.PI * 0.58 },
+      { x: W * 0.7, y: -8, base: Math.PI * 0.42 },
+    ];
+    const len = 330;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < count; i++) {
+      const rig = rigs[i];
+      const a = rig.base + Math.sin(time * (0.5 + i * 0.13) + i * 1.7) * 0.3;
+      const half = 0.12 + beatPulse * 0.02;
+      const ex = rig.x + Math.cos(a) * len;
+      const ey = rig.y + Math.sin(a) * len;
+      const color = fever ? (i % 2 === 0 ? '#ffd23f' : '#fff6a8') : i % 2 === 0 ? palette.accent : palette.highlight;
+      const grad = ctx.createLinearGradient(rig.x, rig.y, ex, ey);
+      grad.addColorStop(0, color);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = intensity;
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(rig.x, rig.y);
+      ctx.lineTo(rig.x + Math.cos(a - half) * len, rig.y + Math.sin(a - half) * len);
+      ctx.lineTo(rig.x + Math.cos(a + half) * len, rig.y + Math.sin(a + half) * len);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  /** Small blinking gold arrows at the screen edge pointing to off-screen shrines/chests. */
+  private drawOffscreenMarkers(
+    ctx: CanvasRenderingContext2D,
+    shrines: ReadonlyArray<BeatShrine>,
+    chests: ReadonlyArray<BossChest>,
+    camX: number,
+    camY: number,
+    time: number
+  ): void {
+    if (Math.floor(time * 4) % 2 === 1) return;
+    const targets: Array<{ x: number; y: number }> = [];
+    for (const s of shrines) if (!s.completed) targets.push(s);
+    for (const ch of chests) if (!ch.collected) targets.push(ch);
+    const cx = INTERNAL_WIDTH / 2;
+    const cy = INTERNAL_HEIGHT / 2;
+    for (const t of targets) {
+      const sx = t.x - camX;
+      const sy = t.y - camY;
+      if (sx >= 0 && sx <= INTERNAL_WIDTH && sy >= 0 && sy <= INTERNAL_HEIGHT) continue;
+      const a = Math.atan2(sy - cy, sx - cx);
+      const k = Math.min(
+        (cx - 10) / Math.max(1e-3, Math.abs(Math.cos(a))),
+        (cy - 10) / Math.max(1e-3, Math.abs(Math.sin(a)))
+      );
+      ctx.save();
+      ctx.translate(Math.round(cx + Math.cos(a) * k), Math.round(cy + Math.sin(a) * k));
+      ctx.rotate(a);
+      ctx.fillStyle = '#0d0a12';
+      ctx.beginPath();
+      ctx.moveTo(6, 0);
+      ctx.lineTo(-4, -5);
+      ctx.lineTo(-4, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = SHRINE_GOLD;
+      ctx.beginPath();
+      ctx.moveTo(4, 0);
+      ctx.lineTo(-3, -3);
+      ctx.lineTo(-3, 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
   }
 }

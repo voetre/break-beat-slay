@@ -1,4 +1,4 @@
-import { FloorPattern, GenrePalette, SpriteShape } from '../types/game';
+import { ArenaCrateVariant, FloorPattern, GenrePalette, SpriteShape, StagePropKind } from '../types/game';
 
 const OUTLINE_COLOR = '#0d0a12';
 
@@ -1511,4 +1511,274 @@ export function renderSpriteToDataUrl(
   dataUrlCache.set(key, url);
   pruneCache(dataUrlCache);
   return url;
+}
+
+// =====================================================================================
+// Phase E — Arena objects & stage props
+// =====================================================================================
+
+const arenaCache = new Map<string, HTMLCanvasElement>();
+const flashCache = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
+
+function cachedArenaSprite(key: string, build: () => PixelGrid): HTMLCanvasElement {
+  const hit = arenaCache.get(key);
+  if (hit) return hit;
+  const grid = build();
+  grid.applyOutline(OUTLINE_COLOR);
+  const canvas = grid.toCanvas();
+  arenaCache.set(key, canvas);
+  pruneCache(arenaCache);
+  return canvas;
+}
+
+/** White hit-flash silhouette for any arena sprite (cached per source canvas). */
+export function getWhiteFlashSprite(source: HTMLCanvasElement): HTMLCanvasElement {
+  const hit = flashCache.get(source);
+  if (hit) return hit;
+  const white = makeWhiteSilhouette(source);
+  flashCache.set(source, white);
+  return white;
+}
+
+function buildVinylCrate(palette: GenrePalette): PixelGrid {
+  const g = new PixelGrid(18, 16);
+  const wood = mixColor('#8a5a2b', palette.accent, 0.12);
+  const woodDark = shadeColor(wood, 0.62);
+  const woodLight = mixColor(wood, '#ffe6b8', 0.35);
+  // Vinyl records peeking out of the top.
+  const discs: Array<[number, string]> = [
+    [5, palette.accent],
+    [9, palette.highlight],
+    [13, palette.accent],
+  ];
+  for (const [cx, label] of discs) {
+    g.fillEllipse(cx, 4, 2.6, 3.6, '#15121c');
+    g.set(cx, 2, label);
+    g.set(cx - 1, 1, '#3a3448');
+  }
+  // Crate body + planks + corner posts.
+  g.fillRect(1, 5, 16, 11, wood);
+  g.fillRect(1, 5, 16, 1, woodLight);
+  g.fillRect(1, 9, 16, 1, woodDark);
+  g.fillRect(1, 13, 16, 1, woodDark);
+  g.fillRect(1, 5, 2, 11, woodDark);
+  g.fillRect(15, 5, 2, 11, woodDark);
+  for (let y = 6; y < 15; y += 4) {
+    g.set(2, y, woodLight);
+    g.set(15, y, woodLight);
+  }
+  // Genre sticker on the front.
+  g.fillRect(7, 10, 4, 2, palette.highlight);
+  g.set(7, 10, '#ffffff');
+  return g;
+}
+
+function buildBoombox(palette: GenrePalette): PixelGrid {
+  const g = new PixelGrid(22, 16);
+  const body = '#3a3a4a';
+  // Handle.
+  g.fillRect(6, 0, 10, 1, '#5a5a70');
+  g.fillRect(6, 1, 1, 2, '#5a5a70');
+  g.fillRect(15, 1, 1, 2, '#5a5a70');
+  // Body.
+  g.fillRect(1, 3, 20, 13, body);
+  g.fillRect(1, 3, 20, 1, '#5a5a70');
+  g.fillRect(1, 15, 20, 1, '#24242e');
+  // Twin speakers.
+  for (const cx of [5.5, 15.5]) {
+    g.fillEllipse(cx, 10, 4, 4, shadeColor(palette.accent, 0.7));
+    g.fillEllipse(cx, 10, 3, 3, '#16141e');
+    g.fillEllipse(cx, 10, 1.2, 1.2, '#6a6a80');
+    g.set(Math.floor(cx) - 1, 8, '#8a8aa0');
+  }
+  // Cassette deck + buttons.
+  g.fillRect(9, 5, 4, 4, shadeColor(palette.highlight, 0.55));
+  g.fillRect(10, 6, 2, 2, '#0d0a12');
+  g.set(3, 4, palette.accent);
+  g.set(5, 4, palette.highlight);
+  g.set(17, 4, '#ff4060');
+  g.set(19, 4, '#5dff8a');
+  return g;
+}
+
+/** Destructible vinyl crate / boombox (18×16 / 22×16). */
+export function getArenaCrateSprite(variant: ArenaCrateVariant, palette: GenrePalette): HTMLCanvasElement {
+  const key = `crate|${variant}|${palette.accent}|${palette.highlight}`;
+  return cachedArenaSprite(key, () => (variant === 'boombox' ? buildBoombox(palette) : buildVinylCrate(palette)));
+}
+
+/** Glowing turntable-altar obelisk for Beat Shrines (22×36). `glow` brightens the runes. */
+export function getBeatShrineSprite(palette: GenrePalette, glow: boolean): HTMLCanvasElement {
+  const key = `shrine|${palette.floorB}|${palette.accent}|${palette.highlight}|${glow ? 1 : 0}`;
+  return cachedArenaSprite(key, () => {
+    const g = new PixelGrid(22, 36);
+    const stone = mixColor(palette.floorB, '#c8c0d8', 0.45);
+    const stoneDark = shadeColor(stone, 0.68);
+    const stoneLight = mixColor(stone, '#ffffff', 0.3);
+    const rune = glow ? '#fff6a8' : palette.highlight;
+    // Obelisk column (tapered).
+    for (let y = 9; y <= 30; y++) {
+      const half = 5 + Math.floor((y - 9) / 11);
+      g.fillRect(11 - half, y, half * 2, 1, stone);
+      g.set(11 - half, y, stoneLight);
+      g.set(10 + half, y, stoneDark);
+    }
+    // Glowing rune bands + central rune line.
+    for (let y = 12; y <= 28; y += 5) g.fillRect(8, y, 6, 1, rune);
+    for (let y = 10; y <= 29; y += 2) g.set(10, y, rune);
+    for (let y = 11; y <= 29; y += 2) g.set(11, y, glow ? '#ffffff' : palette.accent);
+    // Plinth.
+    g.fillRect(1, 31, 20, 5, stoneDark);
+    g.fillRect(1, 31, 20, 1, stoneLight);
+    g.fillRect(3, 33, 16, 1, palette.accent);
+    // Turntable platter on top.
+    g.fillEllipse(11, 6, 9.4, 3.6, '#1c1a26');
+    g.fillEllipse(11, 6, 7, 2.5, '#2c2838');
+    g.fillEllipse(11, 6, 2, 1, palette.accent);
+    g.set(11, 6, '#ffffff');
+    // Tone arm.
+    g.set(19, 2, '#c0c0d0');
+    g.set(18, 3, '#c0c0d0');
+    g.set(17, 4, '#c0c0d0');
+    g.set(16, 5, '#ffffff');
+    return g;
+  });
+}
+
+/** Golden PS1-style memory-card chest (16×20). */
+export function getMemoryCardChestSprite(): HTMLCanvasElement {
+  return cachedArenaSprite('memcard', () => {
+    const g = new PixelGrid(16, 20);
+    const grey = '#8e8ea0';
+    const gold = '#ffd23f';
+    g.fillRect(1, 1, 14, 18, grey);
+    // Clipped corner.
+    g.set(14, 1, null);
+    g.set(13, 1, null);
+    g.set(14, 2, null);
+    // Gold trim.
+    g.fillRect(1, 1, 12, 1, gold);
+    g.fillRect(1, 18, 14, 1, gold);
+    g.fillRect(1, 1, 1, 18, gold);
+    g.fillRect(14, 3, 1, 16, gold);
+    g.set(13, 2, gold);
+    g.fillRect(2, 2, 1, 15, '#b8b8c8');
+    // Label with rainbow stripes.
+    g.fillRect(3, 4, 10, 8, '#e8e8f0');
+    g.fillRect(4, 5, 8, 1, '#ff3fa4');
+    g.fillRect(4, 6, 8, 1, '#ffe14d');
+    g.fillRect(4, 7, 8, 1, '#5cf2ff');
+    g.fillRect(4, 8, 8, 1, '#5dff8a');
+    g.fillRect(4, 10, 5, 1, '#4a4a5a');
+    // Connector pins.
+    for (let x = 3; x <= 12; x++) g.fillRect(x, 14, 1, 3, x % 2 === 0 ? '#2a2a36' : gold);
+    return g;
+  });
+}
+
+function buildSpeakerStack(color: string, accent: string): PixelGrid {
+  const g = new PixelGrid(20, 32);
+  const cab = '#1c1a24';
+  const ring = shadeColor(color, 0.8);
+  for (const top of [0, 16]) {
+    g.fillRect(1, top, 18, 15, cab);
+    g.fillRect(1, top, 18, 1, '#2e2c38');
+    g.fillRect(1, top, 1, 15, '#2e2c38');
+  }
+  // Upper cab: tweeter + woofer.
+  g.fillEllipse(10, 3.5, 1.6, 1.6, ring);
+  g.set(10, 3, accent);
+  g.fillEllipse(10, 10, 4.2, 4.2, ring);
+  g.fillEllipse(10, 10, 3.2, 3.2, '#26242e');
+  g.fillEllipse(10, 10, 1.2, 1.2, shadeColor(accent, 0.7));
+  // Lower cab: big woofer + port.
+  g.fillEllipse(10, 22, 5.2, 5.2, ring);
+  g.fillEllipse(10, 22, 4.2, 4.2, '#26242e');
+  g.fillEllipse(10, 22, 1.6, 1.6, shadeColor(accent, 0.7));
+  g.fillRect(6, 29, 8, 1, '#0d0a12');
+  g.set(3, 18, accent);
+  return g;
+}
+
+function buildLantern(color: string, accent: string): PixelGrid {
+  const g = new PixelGrid(12, 26);
+  g.fillRect(5, 12, 2, 14, '#3a2a20');
+  g.fillRect(3, 24, 6, 2, '#2a1a14');
+  g.fillRect(5, 0, 2, 1, '#2a1a14');
+  g.fillEllipse(5.5, 6.5, 5, 5.2, color);
+  g.fillEllipse(4, 5, 1.6, 2, mixColor(color, '#ffffff', 0.55));
+  for (const x of [2, 5, 9]) for (let y = 3; y <= 10; y += 2) g.set(x, y, shadeColor(color, 0.72));
+  g.fillRect(3, 1, 6, 1, '#2a1a14');
+  g.fillRect(3, 12, 6, 1, '#2a1a14');
+  g.set(6, 13, accent);
+  g.set(6, 14, accent);
+  return g;
+}
+
+function buildPropObelisk(color: string, accent: string): PixelGrid {
+  const g = new PixelGrid(14, 36);
+  const stone = mixColor('#5a5468', color, 0.2);
+  const dark = shadeColor(stone, 0.65);
+  const light = mixColor(stone, '#ffffff', 0.25);
+  for (let y = 0; y < 32; y++) {
+    const half = y < 4 ? 1 + y : 4 + Math.floor((y - 4) / 14);
+    g.fillRect(7 - half, y, half * 2, 1, stone);
+    g.set(7 - half, y, light);
+    g.set(6 + half, y, dark);
+  }
+  for (const y of [8, 14, 20, 26]) {
+    g.fillRect(5, y, 4, 1, accent);
+    g.set(6, y - 1, accent);
+  }
+  g.fillRect(1, 32, 12, 4, dark);
+  g.fillRect(1, 32, 12, 1, light);
+  return g;
+}
+
+function buildAmpWall(color: string, accent: string, seed: number): PixelGrid {
+  const g = new PixelGrid(32, 24);
+  // Amp head.
+  g.fillRect(3, 0, 26, 7, '#1a1820');
+  g.fillRect(4, 2, 24, 3, '#c8b890');
+  for (let x = 6; x <= 26; x += 3) g.set(x, 3, '#0d0a12');
+  g.fillRect(14, 1, 4, 1, accent);
+  // Two cabinets with dithered grille cloth.
+  const rng = createRng(seed);
+  const knobTint = rng() < 0.5 ? color : accent;
+  for (const left of [0, 16]) {
+    g.fillRect(left, 8, 16, 16, '#2a2630');
+    for (let y = 10; y < 22; y++) {
+      for (let x = left + 2; x < left + 14; x++) {
+        if (BAYER_4X4[y & 3][x & 3] < 6) g.set(x, y, '#3a3540');
+      }
+    }
+    for (const [cx, cy] of [
+      [left, 8],
+      [left + 15, 8],
+      [left, 23],
+      [left + 15, 23],
+    ]) {
+      g.set(cx, cy, '#9a9aa8');
+    }
+    g.fillRect(left + 6, 22, 4, 1, knobTint);
+  }
+  return g;
+}
+
+/** Decorative concert stage prop sprite (bottom-anchored). */
+export function getStagePropSprite(kind: StagePropKind, color: string, accent: string, seed: number): HTMLCanvasElement {
+  const key = `prop|${kind}|${color}|${accent}|${kind === 'amp_wall' ? seed % 7 : 0}`;
+  return cachedArenaSprite(key, () => {
+    switch (kind) {
+      case 'speaker_stack':
+        return buildSpeakerStack(color, accent);
+      case 'lantern':
+        return buildLantern(color, accent);
+      case 'obelisk':
+        return buildPropObelisk(color, accent);
+      case 'amp_wall':
+      default:
+        return buildAmpWall(color, accent, seed % 7);
+    }
+  });
 }
