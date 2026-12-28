@@ -1,0 +1,285 @@
+import type { BeatJudgment, GameStateSnapshot, SongPhase, SongTrack } from '../types/game';
+import { getGenre, getSubgenre } from './adapters';
+import { button, fmtNum, h, kbd } from './dom';
+
+export interface HUDHandlers {
+  onPause(): void;
+  onTapBpm(): void;
+  onOffset(deltaMs: number): void;
+  onToggleMute(): void;
+  onVolume(v: number): void;
+}
+
+const PHASE_LABEL: Record<SongPhase, string> = {
+  INTRO: 'INTRO',
+  VERSE: 'VERSE',
+  CHORUS: 'CHORUS',
+  MINIBOSS: 'MINI-BOSS',
+  BRIDGE: 'BRIDGE',
+  FINAL_BOSS: 'FINAL BOSS',
+  ENCORE: 'ENCORE',
+};
+
+const JUDGE_TEXT: Record<BeatJudgment, string> = { PERFECT: 'PERFECT!', GOOD: 'GOOD', OFF: 'OFF BEAT' };
+const JUDGE_CLASS: Record<BeatJudgment, string> = { PERFECT: 'j-perfect', GOOD: 'j-good', OFF: 'j-off' };
+
+/** How many beats are visible on each side of the center diamond. */
+const BEATS_VISIBLE = 2;
+
+export class GameHUD {
+  readonly el: HTMLElement;
+
+  private readonly hpCell: HTMLElement;
+  private readonly hpBlocks: HTMLElement;
+  private readonly levelVal: HTMLElement;
+  private readonly xpFill: HTMLElement;
+  private readonly grooveCell: HTMLElement;
+  private readonly grooveFill: HTMLElement;
+  private readonly scoreVal: HTMLElement;
+  private readonly killsVal: HTMLElement;
+  private readonly comboVal: HTMLElement;
+  private readonly phaseVal: HTMLElement;
+  private readonly judgeEl: HTMLElement;
+  private readonly beatbar: HTMLElement;
+  private readonly diamond: HTMLElement;
+  private readonly ticks: HTMLElement[] = [];
+  private readonly deck: HTMLElement;
+  private readonly bpmVal: HTMLElement;
+  private readonly offsetVal: HTMLElement;
+  private readonly muteBtn: HTMLButtonElement;
+  private readonly volSlider: HTMLInputElement;
+  private readonly deckDisc: HTMLElement;
+
+  private last = { hp: -1, maxHp: -1, level: -1, score: -1, kills: -1, combo: -1, phase: '' };
+
+  constructor(track: SongTrack, volume: number, handlers: HUDHandlers) {
+    /* --- top bar --- */
+    this.hpBlocks = h('div', { class: 'hp-blocks', attrs: { role: 'img', 'aria-label': 'Health' } });
+    this.hpCell = cell('HP', this.hpBlocks);
+    this.levelVal = h('span', { class: 'hud-value' }, 'LV 1');
+    this.xpFill = h('div', { class: 'fill' });
+    this.grooveFill = h('div', { class: 'fill' });
+    this.grooveCell = cell('GROOVE', h('div', { class: 'bar bar--groove' }, this.grooveFill), h('span', { class: 'break-hint' }, 'SPACE: BREAK!'));
+    this.grooveCell.classList.add('groove-cell');
+    this.scoreVal = h('span', { class: 'hud-value' }, '0');
+    this.killsVal = h('span', { class: 'hud-value' }, '0');
+    this.comboVal = h('span', { class: 'hud-value' }, '0');
+    this.phaseVal = h('span', { class: 'hud-value phase-tag' }, 'INTRO');
+
+    const top = h(
+      'div',
+      { class: 'hud-top' },
+      this.hpCell,
+      cell(null, this.levelVal, h('div', { class: 'bar bar--xp' }, this.xpFill)),
+      this.grooveCell,
+      cell('SCORE', this.scoreVal),
+      cell('KILLS', this.killsVal),
+      cell('COMBO', this.comboVal),
+      cell('PHASE', this.phaseVal),
+      h('div', { class: 'hud-spacer' }),
+      button(['❚❚ ', kbd('ESC')], () => handlers.onPause(), 'hud-pause ps1-btn--small', { 'aria-label': 'Pause' }),
+    );
+
+    /* --- beat bar --- */
+    this.judgeEl = h('div', { class: 'judgment', attrs: { 'aria-live': 'polite' } });
+    this.diamond = h('div', { class: 'diamond' });
+    this.beatbar = h('div', { class: 'beatbar' }, h('div', { class: 'window' }));
+    for (let i = 0; i < BEATS_VISIBLE * 2 + 2; i++) {
+      const t = h('div', { class: 'tick' });
+      this.ticks.push(t);
+      this.beatbar.appendChild(t);
+    }
+    this.beatbar.appendChild(this.diamond);
+    const beatWrap = h(
+      'div',
+      { class: 'beatbar-wrap' },
+      this.judgeEl,
+      this.beatbar,
+      h('div', { class: 'beat-legend' }, kbd('CLICK'), ' ON THE DIAMOND  ', kbd('SHIFT'), ' DASH  ', kbd('SPACE'), ' BREAK'),
+    );
+
+    /* --- mini deck --- */
+    const g = getGenre(track.parentGenre);
+    this.deckDisc = h('div', { class: `disc disc--small${track.source === 'synth' ? '' : ' disc--vinyl'}`, style: { '--disc-label': g.palette.accent } });
+    this.bpmVal = h('span', { class: 'val' }, `${Math.round(track.bpm)}`);
+    this.offsetVal = h('span', { class: 'val' }, `${track.beatOffsetMs}ms`);
+    this.muteBtn = button('🔊', () => handlers.onToggleMute(), 'ps1-btn--small', { 'aria-label': 'Mute' });
+    this.volSlider = h('input', {
+      class: 'ps1-range',
+      attrs: { type: 'range', min: 0, max: 100, value: Math.round(volume * 100), 'aria-label': 'Music volume' },
+      on: { input: () => handlers.onVolume(Number(this.volSlider.value) / 100) },
+    });
+    const collapseBtn = button('▾', () => this.toggleDeck(), 'ps1-btn--small', { 'aria-label': 'Collapse deck', 'aria-expanded': 'true' });
+    this.deck = h(
+      'aside',
+      { class: 'minideck ps1-win interactive', attrs: { 'aria-label': 'Music deck' } },
+      h(
+        'div',
+        { class: 'minideck-head' },
+        this.deckDisc,
+        h(
+          'div',
+          { class: 'now' },
+          h('div', { class: 't', attrs: { title: track.title } }, track.title),
+          h('div', { class: 'a' }, track.source === 'synth' ? sourceLabel(track.source) : `${track.artist} · ${sourceLabel(track.source)}`),
+        ),
+        collapseBtn,
+      ),
+      h(
+        'div',
+        { class: 'minideck-body' },
+        h(
+          'div',
+          { class: 'chip-row' },
+          h('span', { class: 'pill', style: { '--pill-color': g.palette.accent } }, g.name),
+          track.subgenres.map((s) => {
+            const m = getSubgenre(s);
+            return h('span', { class: 'pill', style: { '--pill-color': m?.colorTint ?? '#ccc' } }, m ? `${m.badgeIcon ?? ''} ${m.name}`.trim() : s);
+          }),
+        ),
+        h('div', { class: 'deck-row' }, h('span', { class: 'lbl' }, 'BPM'), this.bpmVal, button(['TAP ', kbd('T')], () => handlers.onTapBpm(), 'ps1-btn--small')),
+        h(
+          'div',
+          { class: 'deck-row' },
+          h('span', { class: 'lbl' }, 'OFFSET'),
+          button('−', () => handlers.onOffset(-10), 'ps1-btn--small', { 'aria-label': 'Beat offset minus 10ms', title: '[ key' }),
+          this.offsetVal,
+          button('+', () => handlers.onOffset(10), 'ps1-btn--small', { 'aria-label': 'Beat offset plus 10ms', title: '] key' }),
+        ),
+        h('div', { class: 'deck-row' }, h('span', { class: 'lbl' }, 'VOL'), this.muteBtn, this.volSlider),
+      ),
+    );
+    if (window.matchMedia('(max-width: 720px)').matches) this.toggleDeck();
+
+    this.el = h('div', { class: 'hud' }, top, beatWrap, this.deck);
+  }
+
+  private toggleDeck(): void {
+    const collapsed = this.deck.classList.toggle('is-collapsed');
+    const btn = this.deck.querySelector('.minideck-head .ps1-btn');
+    if (btn) {
+      btn.textContent = collapsed ? '▸' : '▾';
+      btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+    }
+  }
+
+  setBpm(bpm: number): void {
+    this.bpmVal.textContent = `${Math.round(bpm)}`;
+  }
+
+  setOffset(ms: number): void {
+    this.offsetVal.textContent = `${ms > 0 ? '+' : ''}${Math.round(ms)}ms`;
+  }
+
+  setMuted(m: boolean): void {
+    this.muteBtn.textContent = m ? '🔇' : '🔊';
+    this.muteBtn.setAttribute('aria-label', m ? 'Unmute' : 'Mute');
+  }
+
+  setPlaying(playing: boolean): void {
+    this.deckDisc.classList.toggle('is-paused', !playing);
+  }
+
+  /** Called every frame. Uses dirty checks to keep DOM writes minimal. */
+  update(s: GameStateSnapshot): void {
+    const p = s.player;
+    const hp = Math.max(0, Math.ceil(p.hp));
+    if (hp !== this.last.hp || p.maxHp !== this.last.maxHp) {
+      if (this.last.hp > hp) {
+        this.hpCell.classList.remove('is-hurt');
+        void this.hpCell.offsetWidth; // restart animation
+        this.hpCell.classList.add('is-hurt');
+      }
+      this.renderHp(p.hp, p.maxHp);
+      this.last.hp = hp;
+      this.last.maxHp = p.maxHp;
+    }
+    if (p.level !== this.last.level) {
+      this.levelVal.textContent = `LV ${p.level}`;
+      this.last.level = p.level;
+    }
+    this.xpFill.style.width = `${pct(p.xp, p.xpToNext)}%`;
+    this.grooveFill.style.width = `${pct(p.groove, 100)}%`;
+    this.grooveCell.classList.toggle('is-full', p.groove >= 100);
+
+    if (s.score !== this.last.score) {
+      this.scoreVal.textContent = fmtNum(s.score);
+      this.last.score = s.score;
+    }
+    if (s.kills !== this.last.kills) {
+      this.killsVal.textContent = fmtNum(s.kills);
+      this.last.kills = s.kills;
+    }
+    if (s.combo !== this.last.combo) {
+      this.comboVal.textContent = s.combo > 0 ? `x${s.combo}` : '0';
+      this.comboVal.style.color = s.combo >= 50 ? 'var(--c-yellow)' : s.combo >= 20 ? 'var(--c-magenta)' : '';
+      this.last.combo = s.combo;
+    }
+    if (s.phase !== this.last.phase) {
+      this.phaseVal.textContent = PHASE_LABEL[s.phase] ?? s.phase;
+      this.phaseVal.classList.toggle('is-boss', s.phase === 'MINIBOSS' || s.phase === 'FINAL_BOSS');
+      this.last.phase = s.phase;
+    }
+
+    this.renderBeat(s.beatIndex, s.beatProgress);
+  }
+
+  /** Driven by the engine's `judgment` events so every hit flashes, even repeats. */
+  flashJudgment(j: BeatJudgment): void {
+    this.judgeEl.textContent = JUDGE_TEXT[j];
+    this.judgeEl.className = `judgment ${JUDGE_CLASS[j]}`;
+    void this.judgeEl.offsetWidth;
+    this.judgeEl.classList.add('is-show');
+    this.beatbar.classList.remove('j-perfect', 'j-good', 'j-off');
+    this.beatbar.classList.add(JUDGE_CLASS[j]);
+  }
+
+  private renderHp(hp: number, maxHp: number): void {
+    // Each block is ≥10 HP; capped at 30 blocks so the cell never overflows.
+    const per = Math.max(10, Math.ceil(maxHp / 30));
+    const blocks = Math.max(1, Math.ceil(maxHp / per));
+    while (this.hpBlocks.children.length < blocks) this.hpBlocks.appendChild(h('div', { class: 'hp-block' }));
+    while (this.hpBlocks.children.length > blocks) this.hpBlocks.lastElementChild?.remove();
+    for (let i = 0; i < blocks; i++) {
+      const fillAmt = (hp - i * per) / per;
+      const b = this.hpBlocks.children[i];
+      b.classList.toggle('is-empty', fillAmt <= 0);
+      b.classList.toggle('is-half', fillAmt > 0 && fillAmt < 0.75);
+    }
+    this.hpBlocks.setAttribute('aria-label', `Health ${Math.ceil(hp)} of ${maxHp}`);
+  }
+
+  /** Ticks slide in from both edges and converge on the center diamond. */
+  private renderBeat(beatIndex: number, progress: number): void {
+    let k = 0;
+    for (let n = 0; n <= BEATS_VISIBLE; n++) {
+      const dist = (n - progress) / BEATS_VISIBLE; // 0 at center … 1 at edge
+      if (dist < 0 || dist > 1) continue;
+      const down = (((beatIndex + n) % 4) + 4) % 4 === 0;
+      for (const side of [-1, 1]) {
+        const t = this.ticks[k++];
+        if (!t) break;
+        t.style.display = '';
+        t.style.left = `${50 + side * dist * 50}%`;
+        t.style.opacity = String(Math.min(1, (1 - dist) * 1.6));
+        t.classList.toggle('is-down', down);
+      }
+    }
+    for (; k < this.ticks.length; k++) this.ticks[k].style.display = 'none';
+    // Diamond pulses right on the beat and relaxes over the measure.
+    const pulse = 1 + 0.45 * Math.pow(1 - Math.min(progress, 1 - progress) * 2, 6);
+    this.diamond.style.setProperty('--pulse', pulse.toFixed(3));
+  }
+}
+
+function cell(label: string | null, ...children: (HTMLElement | null)[]): HTMLElement {
+  return h('div', { class: 'hud-cell' }, label ? h('span', { class: 'hud-label' }, label) : null, ...children);
+}
+
+function pct(v: number, max: number): number {
+  return max > 0 ? Math.max(0, Math.min(100, (v / max) * 100)) : 0;
+}
+
+function sourceLabel(s: SongTrack['source']): string {
+  return s === 'youtube' ? 'YT MUSIC' : s === 'local' ? 'LOCAL' : 'PS1 SYNTH';
+}
