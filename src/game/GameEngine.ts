@@ -1122,18 +1122,22 @@ export class GameEngine {
   }
 
   private createEnemy(def: EnemyDefinition, x: number, y: number, mods: SubgenreModifier[], hpScale: number): SimEnemy {
-    let hp = def.hp * hpScale;
-    let speed = def.speed;
-    let damage = def.damage;
-    let radius = def.radius;
+    let hpMult = 1;
+    let speedMult = 1;
+    let damageMult = 1;
+    let sizeMult = 1;
     const behaviors = new Set<BehaviorTag>();
     for (const m of mods) {
-      hp *= m.statMultipliers.hp;
-      speed *= m.statMultipliers.speed;
-      damage *= m.statMultipliers.damage;
-      radius *= m.statMultipliers.size;
+      hpMult *= m.statMultipliers.hp;
+      speedMult *= m.statMultipliers.speed;
+      damageMult *= m.statMultipliers.damage;
+      sizeMult *= m.statMultipliers.size;
       behaviors.add(m.behaviorTag);
     }
+    const hp = def.hp * hpScale * clamp(hpMult, 0.5, 2.5);
+    let speed = def.speed * clamp(speedMult, 0.6, 1.8);
+    const damage = def.damage * clamp(damageMult, 0.6, 2.2);
+    const radius = def.radius * clamp(sizeMult, 0.7, 1.6);
     let cadence = Math.max(1, def.beatCadence);
     if (behaviors.has('thrash_flurry')) {
       cadence = Math.max(1, Math.floor(cadence / 2));

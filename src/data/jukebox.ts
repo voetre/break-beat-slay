@@ -433,6 +433,7 @@ export function parseYouTubeId(input: string): string | null {
         return YOUTUBE_ID_RE.test(id) ? id : null;
       }
     }
+    return null;
   } catch {
     // Fall through to regex extraction for messy pasted strings
   }
