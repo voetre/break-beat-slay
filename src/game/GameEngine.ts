@@ -55,15 +55,15 @@ const MAX_GROOVE = 100;
 const PLAYER_BASE_SPEED = 210;
 const PLAYER_BASE_HP = 100;
 const PLAYER_RADIUS = 14;
-const BASE_ATTACK_DAMAGE = 12;
+const BASE_ATTACK_DAMAGE = 16;
 const BASE_ATTACK_ARC = (110 * Math.PI) / 180;
-const BASE_ATTACK_RANGE = 78;
+const BASE_ATTACK_RANGE = 86;
 const ATTACK_COOLDOWN = 0.12;
 const ATTACK_ANIM_TIME = 0.18;
-const DASH_COOLDOWN = 1.2;
+const DASH_COOLDOWN = 0.95;
 const DASH_TIME = 0.18;
 const DASH_SPEED = 720;
-const HURT_INVULN = 0.7;
+const HURT_INVULN = 0.95;
 const BREAK_BURST_RADIUS = 280;
 const MAX_PARTICLES = 500;
 const MAX_TEXTS = 60;
@@ -245,8 +245,8 @@ interface PhaseConfig {
 }
 
 const PHASE_CONFIG: Record<SongPhase, PhaseConfig> = {
-  INTRO: { spawnEveryBeats: 2, perSpawn: 1, cap: 8, tierWeights: [1, 0, 0], modChance: 0.25 },
-  VERSE: { spawnEveryBeats: 2, perSpawn: 2, cap: 18, tierWeights: [0.7, 0.3, 0], modChance: 0.4 },
+  INTRO: { spawnEveryBeats: 3, perSpawn: 1, cap: 6, tierWeights: [1, 0, 0], modChance: 0.15 },
+  VERSE: { spawnEveryBeats: 2, perSpawn: 1, cap: 14, tierWeights: [0.8, 0.2, 0], modChance: 0.3 },
   CHORUS: { spawnEveryBeats: 1, perSpawn: 2, cap: 30, tierWeights: [0.5, 0.35, 0.15], modChance: 0.55 },
   MINIBOSS: { spawnEveryBeats: 4, perSpawn: 1, cap: 10, tierWeights: [0.7, 0.3, 0], modChance: 0.4 },
   BRIDGE: { spawnEveryBeats: 2, perSpawn: 2, cap: 22, tierWeights: [0.4, 0.4, 0.2], modChance: 0.55 },
@@ -1662,8 +1662,12 @@ export class GameEngine {
     };
   }
 
+  private earlyWarmup(floor: number): number {
+    return clamp(floor + (this.songTime / 55) * (1 - floor), floor, 1);
+  }
+
   private difficultyScale(): number {
-    return 1 + this.songTime / 240 + (this.encore ? this.encoreLevel * 0.35 : 0);
+    return (1 + this.songTime / 240 + (this.encore ? this.encoreLevel * 0.35 : 0)) * this.earlyWarmup(0.68);
   }
 
   private createEnemy(def: EnemyDefinition, x: number, y: number, mods: SubgenreModifier[], hpScale: number): SimEnemy {
@@ -1680,9 +1684,11 @@ export class GameEngine {
       behaviors.add(m.behaviorTag);
     }
     const hp = def.hp * hpScale * clamp(hpMult, 0.5, 2.5);
-    let speed = def.speed * clamp(speedMult, 0.6, 1.8) * clamp(this.mut.enemySpeedMult, 0.5, 2);
+    const speedWarmup = def.isBoss ? 1 : this.earlyWarmup(0.8);
+    const dmgWarmup = def.isBoss ? 1 : this.earlyWarmup(0.72);
+    let speed = def.speed * clamp(speedMult, 0.6, 1.8) * clamp(this.mut.enemySpeedMult, 0.5, 2) * speedWarmup;
     if (def.isBoss) speed *= clamp(this.mut.bossSpeedMult ?? 1, 0.5, 2.5);
-    const damage = def.damage * clamp(damageMult, 0.6, 2.2) * clamp(this.mut.enemyDamageMult ?? 1, 0.5, 3);
+    const damage = def.damage * clamp(damageMult, 0.6, 2.2) * clamp(this.mut.enemyDamageMult ?? 1, 0.5, 3) * dmgWarmup;
     const radius = def.radius * clamp(sizeMult, 0.7, 1.6);
     let cadence = Math.max(1, def.beatCadence);
     if (behaviors.has('thrash_flurry')) {
