@@ -14,6 +14,9 @@ import { TROPHY_MAP } from '../data/trophies';
 
 export const SAVE_KEY = 'break_beat_slay_save_v1';
 const MAX_RUN_HISTORY = 50;
+/** Daily history is capped so the memory card can't grow unbounded. */
+const MAX_DAILY_HISTORY = 366;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export const DEFAULT_UNLOCKED_CHARACTERS: readonly string[] = ['vinyl_knight', 'bass_crusher'];
 export const DEFAULT_CHARACTER = 'vinyl_knight';
@@ -22,8 +25,16 @@ export function createDefaultCareerStats(): CareerStats {
   return { kills: 0, bossesDefeated: 0, fevers: 0, runs: 0, victories: 0, genresCleared: [] };
 }
 
-/** Fully-populated save (all Phase C fields present). */
-export type ResolvedSaveData = Required<SaveData>;
+/** Phase F game-mode progress (absent in older saves; sanitized with defaults). */
+export interface ModeSaveData {
+  /** YYYY-MM-DD dates whose Daily Challenge was cleared (victory). */
+  dailyCompletedDates: string[];
+  /** Best score per Daily Challenge date (wins and losses). */
+  dailyBestScores: Record<string, number>;
+}
+
+/** Fully-populated save (all Phase C + Phase F fields present). */
+export type ResolvedSaveData = Required<SaveData> & ModeSaveData;
 
 export type BuyMetaResult =
   | { ok: true; level: number; cost: number; credits: number }
@@ -59,6 +70,8 @@ export function createDefaultSave(): ResolvedSaveData {
     unlockedTrophies: [],
     selectedMutators: [],
     careerStats: createDefaultCareerStats(),
+    dailyCompletedDates: [],
+    dailyBestScores: {},
   };
 }
 
@@ -167,10 +180,25 @@ function sanitizeCareer(v: unknown): CareerStats {
   };
 }
 
+function sanitizeDailyDates(v: unknown): string[] {
+  return stringArray<string>(v).filter((d) => DATE_RE.test(d)).sort().slice(-MAX_DAILY_HISTORY);
+}
+
+function sanitizeDailyScores(v: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  const entries = Object.entries(v as Record<string, unknown>)
+    .filter(([d, n]) => DATE_RE.test(d) && typeof n === 'number' && Number.isFinite(n))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .slice(-MAX_DAILY_HISTORY);
+  for (const [d, n] of entries) out[d] = Math.max(0, Math.floor(n as number));
+  return out;
+}
+
 export function sanitizeSave(raw: unknown): ResolvedSaveData {
   const base = createDefaultSave();
   if (!raw || typeof raw !== 'object') return base;
-  const r = raw as Partial<Record<keyof SaveData, unknown>>;
+  const r = raw as Partial<Record<keyof SaveData | keyof ModeSaveData, unknown>>;
   const runHistory = Array.isArray(r.runHistory) ? r.runHistory.filter(isRun).slice(0, MAX_RUN_HISTORY) : [];
   const best = runHistory.reduce((m, run) => Math.max(m, run.score), 0);
 
@@ -196,6 +224,8 @@ export function sanitizeSave(raw: unknown): ResolvedSaveData {
     unlockedTrophies: stringArray<string>(r.unlockedTrophies).filter((id) => id in TROPHY_MAP),
     selectedMutators: stringArray<string>(r.selectedMutators).filter((id) => id in MUTATOR_MAP),
     careerStats: sanitizeCareer(r.careerStats),
+    dailyCompletedDates: sanitizeDailyDates(r.dailyCompletedDates),
+    dailyBestScores: sanitizeDailyScores(r.dailyBestScores),
   };
 }
 
@@ -455,6 +485,42 @@ export class SaveManager {
     }
     this.save();
     return this.getCareerStats();
+  }
+
+  // ------------------------------------------------------------ daily challenge
+
+  isDailyCompleted(dateStr: string): boolean {
+    return this.data.dailyCompletedDates.includes(dateStr);
+  }
+
+  getDailyBest(dateStr: string): number {
+    return this.data.dailyBestScores[dateStr] ?? 0;
+  }
+
+  /**
+   * Records a Daily Challenge attempt (best score is kept for wins and losses).
+   * Returns true only the first time `dateStr` is cleared — the caller pays the bonus.
+   */
+  recordDailyResult(dateStr: string, score: number, victory: boolean): boolean {
+    if (!DATE_RE.test(dateStr)) return false;
+    const s = Number.isFinite(score) ? Math.max(0, Math.floor(score)) : 0;
+    let changed = false;
+    if (s > this.getDailyBest(dateStr) || !(dateStr in this.data.dailyBestScores)) {
+      this.data.dailyBestScores[dateStr] = Math.max(s, this.getDailyBest(dateStr));
+      changed = true;
+    }
+    const newlyCompleted = victory && !this.isDailyCompleted(dateStr);
+    if (newlyCompleted) {
+      this.data.dailyCompletedDates.push(dateStr);
+      this.data.dailyCompletedDates.sort();
+      changed = true;
+    }
+    if (changed) {
+      this.data.dailyCompletedDates = this.data.dailyCompletedDates.slice(-MAX_DAILY_HISTORY);
+      this.data.dailyBestScores = sanitizeDailyScores(this.data.dailyBestScores);
+      this.save();
+    }
+    return newlyCompleted;
   }
 
   // ------------------------------------------------------------ settings

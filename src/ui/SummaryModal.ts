@@ -10,6 +10,24 @@ export interface SummaryHandlers {
   onTitle(): void;
   /** Offered after a victory: keep playing in endless ENCORE mode. */
   onEncore?: () => void;
+  /** Album Tour: continue to the next track of the medley. */
+  onNextTrack?: () => void;
+}
+
+/** Album Tour medley progress line shown on the summary. */
+export interface TourProgress {
+  tourName: string;
+  /** 1-based index of the track that just ended. */
+  track: number;
+  total: number;
+  /** All tracks cleared (bonus paid). */
+  complete?: boolean;
+  /** The tour ended on a loss. */
+  failed?: boolean;
+  /** Credits awarded for completing the tour. */
+  bonus?: number;
+  /** Running score across the medley. */
+  tourScore?: number;
 }
 
 export interface SummaryExtras {
@@ -19,6 +37,16 @@ export interface SummaryExtras {
   totalCredits?: number;
   /** Credits paid out for this run (defaults to run.creditsEarned). */
   creditsPaid?: number;
+  /** Phase F: Daily Challenge badge, e.g. `DAILY CLEARED +100¢!`. */
+  dailyBadge?: string;
+  /** Phase F: Album Tour progress (`TRACK 1/3`, `NEXT TRACK →`, `TOUR COMPLETE +200¢!`). */
+  tourProgress?: TourProgress;
+}
+
+function tourLine(t: TourProgress): string {
+  if (t.complete) return `TOUR COMPLETE${t.bonus ? ` +${fmtNum(t.bonus)}¢` : ''}!`;
+  if (t.failed) return `TOUR ENDED ON TRACK ${t.track}/${t.total}`;
+  return `TRACK ${t.track}/${t.total} CLEARED`;
 }
 
 function grade(acc: number, victory: boolean): string {
@@ -29,9 +57,12 @@ function grade(acc: number, victory: boolean): string {
 export class SummaryModal {
   readonly el: HTMLElement;
   private readonly victory: boolean;
+  private readonly canAdvance: boolean;
 
   constructor(run: RunSummary, isNewBest: boolean, private readonly handlers: SummaryHandlers, extras: SummaryExtras = {}) {
     this.victory = run.victory;
+    const tour = extras.tourProgress;
+    this.canAdvance = !!(run.victory && handlers.onNextTrack && tour && !tour.complete && !tour.failed);
     const credits = extras.creditsPaid ?? run.creditsEarned;
     const synergies = (run.synergies ?? []).map((id) => SYNERGIES.find((s) => s.id === id)).filter((s) => s !== undefined);
     const trophies = extras.newTrophies ?? [];
@@ -45,6 +76,21 @@ export class SummaryModal {
         'div',
         { class: 'ps1-win', style: 'width:min(100%,640px)' },
         h('div', { class: `summary-banner ${run.victory ? 'is-win' : 'is-loss'}` }, run.victory ? 'TRACK CLEARED!' : 'GAME OVER'),
+        extras.dailyBadge || tour
+          ? h(
+              'div',
+              { class: 'mode-badges' },
+              extras.dailyBadge ? h('span', { class: `mode-badge is-daily${run.victory ? ' is-win' : ''}` }, `📅 ${extras.dailyBadge}`) : null,
+              tour
+                ? h(
+                    'span',
+                    { class: `mode-badge is-tour${tour.complete ? ' is-complete' : ''}${tour.failed ? ' is-failed' : ''}` },
+                    `💿 ${tour.tourName} · ${tourLine(tour)}`,
+                  )
+                : null,
+              tour?.tourScore !== undefined ? h('span', { class: 'mode-badge is-sub' }, `TOUR SCORE ${fmtNum(tour.tourScore)}`) : null,
+            )
+          : null,
         h(
           'div',
           { class: 'track-preview ps1-inset', style: 'margin-bottom:12px' },
@@ -112,8 +158,9 @@ export class SummaryModal {
           { class: 'modal-actions' },
           button('Title', () => handlers.onTitle()),
           run.victory && handlers.onEncore ? button(['Encore ', kbd('E')], () => handlers.onEncore?.(), 'ps1-btn--danger') : null,
-          button(['New Track ', kbd('N')], () => handlers.onNewTrack(), 'ps1-btn--primary'),
-          button(['Replay ', kbd('R')], () => handlers.onReplay(), 'ps1-btn--go'),
+          button(['New Track ', kbd('N')], () => handlers.onNewTrack(), this.canAdvance ? '' : 'ps1-btn--primary'),
+          button(['Replay ', kbd('R')], () => handlers.onReplay(), this.canAdvance ? '' : 'ps1-btn--go'),
+          this.canAdvance ? button(['NEXT TRACK → ', kbd('→')], () => handlers.onNextTrack?.(), 'ps1-btn--go ps1-btn--next') : null,
         ),
       ),
     );
@@ -122,7 +169,8 @@ export class SummaryModal {
 
   handleKey(e: KeyboardEvent): boolean {
     const k = e.key.toLowerCase();
-    if (k === 'r') this.handlers.onReplay();
+    if (this.canAdvance && k === 'arrowright') this.handlers.onNextTrack?.();
+    else if (k === 'r') this.handlers.onReplay();
     else if (k === 'n') this.handlers.onNewTrack();
     else if (k === 'e' && this.victory && this.handlers.onEncore) this.handlers.onEncore();
     else if (k === 'escape') this.handlers.onTitle();
