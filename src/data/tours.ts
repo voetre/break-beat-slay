@@ -413,6 +413,76 @@ export const ALBUM_TOURS: AlbumTour[] = [
       ),
     ],
   },
+  {
+    id: 'tour_century_world_odyssey',
+    name: 'Century World Odyssey',
+    icon: '🧭',
+    description:
+      'Transcontinental finale traversing Saharan guitar dunes, shimmering bronze gamelan courts, and perreo basslines.',
+    accentColor: '#f59e0b',
+    creditBonus: 300,
+    tracks: [
+      makeSynthTrack(
+        'tour_century_1',
+        'Tassili Mirage Caravan',
+        'BBS Century Collective',
+        'tuareg',
+        ['desert_blues', 'psychedelic'],
+        116,
+      ),
+      makeSynthTrack(
+        'tour_century_2',
+        'Bronze Pendulum Court',
+        'BBS Century Collective',
+        'gamelan',
+        ['taiko', 'trance'],
+        108,
+      ),
+      makeSynthTrack(
+        'tour_century_3',
+        'Dembow Solar Flare',
+        'BBS Century Collective',
+        'reggaeton',
+        ['reggaeton', 'dancehall'],
+        98,
+      ),
+    ],
+  },
+  {
+    id: 'tour_rave_millennium_2000',
+    name: 'Rave Millennium 2000',
+    icon: '🎆',
+    description:
+      'Y2K warehouse sprint from filtered Parisian disco loops through hypnotic psytrance spirals into neurofunk overdrive.',
+    accentColor: '#a855f7',
+    creditBonus: 320,
+    tracks: [
+      makeSynthTrack(
+        'tour_y2k_1',
+        'Strobe Filter 2000',
+        'BBS Millennium Sound',
+        'french_house',
+        ['frenchhouse', 'future_funk'],
+        124,
+      ),
+      makeSynthTrack(
+        'tour_y2k_2',
+        'Fractals at Dawn',
+        'BBS Millennium Sound',
+        'psytrance',
+        ['goa', 'trance'],
+        142,
+      ),
+      makeSynthTrack(
+        'tour_y2k_3',
+        'Reese Bass Singularity',
+        'BBS Millennium Sound',
+        'neurofunk',
+        ['neurofunk', 'hyper_dnb'],
+        174,
+      ),
+    ],
+  },
 ];
 
 const DAILY_FEATURED_GENRE_IDS: ParentGenreId[] = [

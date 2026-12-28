@@ -8,7 +8,9 @@ export type PlayableCharacterId =
   | 'turntable_monk'
   | 'cyber_shredder'
   | 'dub_alchemist'
-  | 'clockwork_maestro';
+  | 'clockwork_maestro'
+  | 'pixel_paladin'
+  | 'neon_ronin';
 
 export type WeaponStyle = 'blade' | 'hammer' | 'daggers' | 'laser' | 'orbital' | 'bomb';
 
@@ -244,6 +246,48 @@ export const CHARACTERS: Record<PlayableCharacterId, PlayableCharacter> = {
     startingOrbitals: 0,
     passiveDesc: 'Long-reach brass laser beams with finely tuned all-around stats.',
     unlockCost: 600,
+  },
+  pixel_paladin: {
+    id: 'pixel_paladin',
+    name: 'Pixel Paladin',
+    title: 'Chiptune Aegis',
+    icon: '🛡️',
+    primaryColor: '#fde047',
+    accentColor: '#ffffff',
+    visorColor: '#fef9c3',
+    weaponName: '8-Bit Downbeat Hammer',
+    weaponStyle: 'hammer',
+    baseHp: 156,
+    moveSpeed: 205,
+    damageMult: 1.35,
+    attackRange: 114,
+    attackArc: Math.PI * 0.9,
+    grooveGainMult: 1.0,
+    critPerfectBonus: 0.75,
+    startingOrbitals: 0,
+    passiveDesc: 'Golden-white chiptune armor with massive HP and crushing downbeat hammer slams.',
+    unlockCost: 660,
+  },
+  neon_ronin: {
+    id: 'neon_ronin',
+    name: 'Neon Ronin',
+    title: 'Cyber Katana Duelist',
+    icon: '🥷',
+    primaryColor: '#f43f5e',
+    accentColor: '#00f0ff',
+    visorColor: '#67e8f9',
+    weaponName: 'Crimson-Cyan Twin Tantos',
+    weaponStyle: 'daggers',
+    baseHp: 88,
+    moveSpeed: 295,
+    damageMult: 1.16,
+    attackRange: 92,
+    attackArc: Math.PI * 0.64,
+    grooveGainMult: 1.25,
+    critPerfectBonus: 1.35,
+    startingOrbitals: 0,
+    passiveDesc: 'Blazing cyber-footwork and devastating PERFECT crit multipliers with twin daggers.',
+    unlockCost: 720,
   },
 };
 

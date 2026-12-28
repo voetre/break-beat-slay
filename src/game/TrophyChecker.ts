@@ -9,7 +9,7 @@ type TrophyTest = (data: Readonly<SaveData>, run: RunSummary | null) => boolean;
 const won = (run: RunSummary | null): run is RunSummary => !!run && run.victory;
 const hasMut = (run: RunSummary | null, id: string): boolean => !!run?.mutators?.includes(id);
 
-/** Unlock condition for each of the 30 trophies. */
+/** Unlock condition for each of the 36 trophies. */
 const TESTS: Record<string, TrophyTest> = {
   first_blood: (d) => career(d).kills >= 1,
   crowd_control: (d) => career(d).kills >= 500,
@@ -41,6 +41,12 @@ const TESTS: Record<string, TrophyTest> = {
   sss_rank_victory: (_d, r) => won(r) && r.peakStyleRank === 'SSS',
   flawless_accuracy: (_d, r) => won(r) && r.accuracyPct >= 100,
   combo_king_200: (_d, r) => (r?.maxCombo ?? 0) >= 200,
+  genres_explored_100: (d) => (d.discoveredGenres ?? []).length >= 100,
+  bestiary_750: (d) => (d.discoveredEnemies ?? []).length >= 750,
+  bestiary_1000: (d) => (d.discoveredEnemies ?? []).length >= 1000,
+  mosh_god_2500: (d) => career(d).kills >= 2500,
+  boss_emperor_250: (d) => career(d).bossesDefeated >= 250,
+  century_legend: (d, r) => won(r) && ((d.unlockedTrophies ?? []).length >= 30 || r.score >= 100000),
 };
 
 function career(d: Readonly<SaveData>) {

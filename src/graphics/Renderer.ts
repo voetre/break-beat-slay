@@ -132,6 +132,15 @@ const MAX_GLOW_CACHE = 64;
 const DUST_COUNT = 26;
 const BOSS_WARNING_DURATION = 1.8;
 const SYNERGY_BANNER_DURATION = 2.0;
+const COMBO_CALLOUT_DURATION = 1.6;
+const COMBO_MILESTONES: ReadonlyArray<{ threshold: number; text: string; color: string }> = [
+  { threshold: 25, text: '25 HIT — ON FIRE!', color: '#ff9b42' },
+  { threshold: 50, text: '50 HIT — GROOVE MASTER!', color: '#00f0ff' },
+  { threshold: 100, text: '100 HIT — CENTURY BREAK!', color: '#ffe066' },
+  { threshold: 150, text: '150 HIT — UNSTOPPABLE!', color: '#ff2bd6' },
+  { threshold: 200, text: '200 HIT — RHYTHM GOD!', color: '#a6ff00' },
+  { threshold: 300, text: '300 HIT — TRANSCENDENT!', color: '#ffffff' },
+];
 
 export class Renderer {
   private scanlineCanvas: HTMLCanvasElement | null = null;
@@ -153,6 +162,10 @@ export class Renderer {
   private lastSynergyIds = new Set<string>();
   private synergyBannerTimer = 0;
   private synergyBannerName = '';
+  private lastComboMilestone = 0;
+  private comboCalloutTimer = 0;
+  private comboCalloutText = '';
+  private comboCalloutColor = '#ffe066';
 
   public reset(): void {
     this.afterimages.length = 0;
@@ -170,6 +183,10 @@ export class Renderer {
     this.lastSynergyIds.clear();
     this.synergyBannerTimer = 0;
     this.synergyBannerName = '';
+    this.lastComboMilestone = 0;
+    this.comboCalloutTimer = 0;
+    this.comboCalloutText = '';
+    this.comboCalloutColor = '#ffe066';
   }
 
   private formatSynergyName(raw: string): string {
@@ -260,6 +277,10 @@ export class Renderer {
       this.lastSynergyIds.clear();
       this.synergyBannerTimer = 0;
       this.synergyBannerName = '';
+      this.lastComboMilestone = 0;
+      this.comboCalloutTimer = 0;
+      this.comboCalloutText = '';
+      this.comboCalloutColor = '#ffe066';
       this.ensureDustMotes();
     }
 
@@ -302,6 +323,32 @@ export class Renderer {
     }
     if (this.synergyBannerTimer > 0) {
       this.synergyBannerTimer = Math.max(0, this.synergyBannerTimer - dt);
+    }
+
+    // Track Arcade Combo Milestone callouts
+    if (state.elapsedSec < 1 || state.combo < 25) {
+      this.lastComboMilestone = 0;
+      if (state.elapsedSec < 1) {
+        this.comboCalloutTimer = 0;
+        this.comboCalloutText = '';
+      }
+    } else {
+      let crossed: { threshold: number; text: string; color: string } | null = null;
+      for (let i = COMBO_MILESTONES.length - 1; i >= 0; i--) {
+        if (state.combo >= COMBO_MILESTONES[i].threshold) {
+          crossed = COMBO_MILESTONES[i];
+          break;
+        }
+      }
+      if (crossed && crossed.threshold > this.lastComboMilestone) {
+        this.lastComboMilestone = crossed.threshold;
+        this.comboCalloutText = crossed.text;
+        this.comboCalloutColor = crossed.color;
+        this.comboCalloutTimer = COMBO_CALLOUT_DURATION;
+      }
+    }
+    if (this.comboCalloutTimer > 0) {
+      this.comboCalloutTimer = Math.max(0, this.comboCalloutTimer - dt);
     }
 
     // Track enemy deaths between frames to spawn fading arena floor decals
@@ -617,6 +664,11 @@ export class Renderer {
     // 13c. PS1 OVERCLOCK SYNERGY splash ribbon banner
     if (this.synergyBannerTimer > 0 && this.synergyBannerName.length > 0) {
       this.drawSynergyBanner(ctx, state.elapsedSec, genre, beatPulse);
+    }
+
+    // 13d. PS1 Arcade Combo Milestone stamp callout
+    if (this.comboCalloutTimer > 0 && this.comboCalloutText.length > 0) {
+      this.drawComboMilestoneCallout(ctx, state.elapsedSec, beatPulse);
     }
 
     // 14. Optional PS1 CRT scanlines, vignette & FEVER corner pulse
@@ -1916,6 +1968,128 @@ export class Renderer {
       'center',
       'bold 9px monospace'
     );
+
+    ctx.restore();
+  }
+
+  private drawComboMilestoneCallout(
+    ctx: CanvasRenderingContext2D,
+    elapsedSec: number,
+    beatPulse: number
+  ): void {
+    const t = Math.max(0, Math.min(1, 1 - this.comboCalloutTimer / COMBO_CALLOUT_DURATION));
+
+    // Crisp arcade stamp scale-pop easing
+    let scale = 1;
+    let alphaEnv = 1;
+    let liftY = 0;
+    if (t < 0.14) {
+      const p = t / 0.14;
+      const easeOut = 1 - Math.pow(1 - p, 3);
+      scale = 1.85 - easeOut * 0.91; // 1.85 -> 0.94 slam
+      alphaEnv = Math.min(1, p * 2.2);
+    } else if (t < 0.24) {
+      const p = (t - 0.14) / 0.1;
+      scale = 0.94 + Math.sin(p * Math.PI * 0.5) * 0.06; // 0.94 -> 1.0 settle
+    } else if (t < 0.8) {
+      scale = 1 + beatPulse * 0.035;
+    } else {
+      const p = (t - 0.8) / 0.2;
+      const easeIn = p * p;
+      scale = 1 - easeIn * 0.08;
+      liftY = -easeIn * 6;
+      alphaEnv = Math.max(0, 1 - p * 1.15);
+    }
+
+    const font = 'bold 8px monospace';
+    ctx.save();
+    ctx.font = font;
+    const textW = ctx.measureText(this.comboCalloutText).width;
+    const badgeW = Math.ceil(textW) + 22;
+    const badgeH = 18;
+    const halfW = badgeW / 2;
+    const halfH = badgeH / 2;
+
+    const centerX = Math.round(INTERNAL_WIDTH / 2);
+    const centerY = Math.round(58 + liftY);
+    const accent = this.comboCalloutColor;
+    const isStampFlash = t < 0.09;
+    const pulseOn = Math.floor(elapsedSec * 16) % 2 === 0;
+
+    // Radiating pixel spark dots around the stamp
+    const sparkProgress = Math.min(1, t / 0.55);
+    if (sparkProgress < 1) {
+      const sparkAlpha = alphaEnv * (1 - sparkProgress * sparkProgress);
+      const sparkCount = 10;
+      const easeBurst = 1 - Math.pow(1 - sparkProgress, 3);
+      for (let i = 0; i < sparkCount; i++) {
+        const ang = (i / sparkCount) * Math.PI * 2 + (i % 2 === 0 ? 0.12 : -0.1);
+        const rx = halfW + 4 + easeBurst * (12 + (i % 3) * 6);
+        const ry = halfH + 3 + easeBurst * (8 + (i % 2) * 5);
+        const sx = Math.round(centerX + Math.cos(ang) * rx);
+        const sy = Math.round(centerY + Math.sin(ang) * ry);
+        ctx.globalAlpha = sparkAlpha;
+        ctx.fillStyle = i % 2 === 0 ? accent : '#fff6c7';
+        if (i % 3 === 0 && sparkProgress < 0.6) {
+          ctx.fillRect(sx, sy - 1, 1, 3);
+          ctx.fillRect(sx - 1, sy, 3, 1);
+        } else {
+          ctx.fillRect(sx, sy, i % 4 === 0 ? 2 : 1, i % 4 === 0 ? 2 : 1);
+        }
+      }
+    }
+
+    // Badge transform centered at (centerX, centerY)
+    ctx.translate(centerX, centerY);
+    ctx.scale(scale, scale);
+    ctx.globalAlpha = alphaEnv;
+
+    const x = -Math.round(halfW);
+    const y = -Math.round(halfH);
+
+    // Helper for crisp 2px-chamfered PS1 pixel badge silhouette
+    const fillBeveledRect = (bx: number, by: number, bw: number, bh: number): void => {
+      ctx.fillRect(bx + 2, by, bw - 4, bh);
+      ctx.fillRect(bx, by + 2, bw, bh - 4);
+      ctx.fillRect(bx + 1, by + 1, bw - 2, bh - 2);
+    };
+
+    // Drop shadow
+    ctx.fillStyle = 'rgba(5, 8, 18, 0.78)';
+    fillBeveledRect(x + 2, y + 2, badgeW, badgeH);
+
+    // Outer dark pixel frame
+    ctx.fillStyle = '#090d1a';
+    fillBeveledRect(x - 1, y - 1, badgeW + 2, badgeH + 2);
+
+    // Colored beveled border trim
+    ctx.fillStyle = isStampFlash ? '#ffffff' : accent;
+    fillBeveledRect(x, y, badgeW, badgeH);
+
+    // Dark recessed interior body
+    const bodyGrad = ctx.createLinearGradient(0, y + 1, 0, y + badgeH - 1);
+    bodyGrad.addColorStop(0, '#1f1833');
+    bodyGrad.addColorStop(0.5, '#130e22');
+    bodyGrad.addColorStop(1, '#0b0814');
+    ctx.fillStyle = bodyGrad;
+    fillBeveledRect(x + 1, y + 1, badgeW - 2, badgeH - 2);
+
+    // Crisp top specular highlight & bottom bevel shadow
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.fillRect(x + 3, y + 2, badgeW - 6, 3);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+    ctx.fillRect(x + 3, y + badgeH - 4, badgeW - 6, 2);
+
+    // Corner pixel rivets
+    ctx.fillStyle = isStampFlash || pulseOn ? '#fff6c7' : accent;
+    ctx.fillRect(x + 3, y + 3, 2, 2);
+    ctx.fillRect(x + badgeW - 5, y + 3, 2, 2);
+    ctx.fillRect(x + 3, y + badgeH - 5, 2, 2);
+    ctx.fillRect(x + badgeW - 5, y + badgeH - 5, 2, 2);
+
+    // Milestone text
+    const textFill = isStampFlash ? '#ffffff' : accent;
+    drawOutlinedText(ctx, this.comboCalloutText, 0, 0.5, textFill, 'center', font);
 
     ctx.restore();
   }

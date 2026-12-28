@@ -400,12 +400,29 @@ export function cleanSongTitle(title: string): string {
  * before rnb, "Big Band" before jazz, "Opera" before classical, "Happy Hardcore" before techno,
  * "Nu Metal" before metal/hiphop, "Phonk" before trap before hiphop, "Post-Punk" before goth/punk,
  * "UK Garage" before house, "Soundtrack" before classical, "Tango" before latin.
- * Covers all 84 ParentGenreIds and the common iTunes primaryGenreName values.
+ * Covers all 100 ParentGenreIds and the common iTunes primaryGenreName values.
  */
 const GENRE_KEYWORDS: Array<[ParentGenreId, RegExp]> = [
   // iTunes umbrella categories that would otherwise be stolen by a narrower keyword.
   ['rnb', /^r&b\s*\/\s*soul$/i],
   ['gospel', /^christian(?: & gospel)?$/i],
+  // ---- Phase J (16 new parent genres — most specific first)
+  ['dreampop', /dream[\s-]?pop|ethereal wave|beach pop/i],
+  ['chillwave', /chill[\s-]?wave|glo[\s-]?fi|hypnagogic pop/i],
+  ['darksynth', /dark[\s-]?synth|horror[\s-]?synth|demonic synth|cyberpunk synth/i],
+  ['french_house', /french[\s-]?house|french touch|filter house|disco house/i],
+  ['deep_house', /deep[\s-]?house|soulful house|afro[\s-]?house|melodic house/i],
+  ['psytrance', /psy[\s-]?trance|psychedelic trance|\bgoa\b|full[\s-]?on psy|darkpsy|hi[\s-]?tech psy/i],
+  ['neurofunk', /neuro[\s-]?funk|\bneuro\b(?=.*(?:dnb|d&b|bass))/i],
+  ['footwork', /foot[\s-]?work|\bjuke\b|teklife|chicago juke/i],
+  ['electroswing', /electro[\s-]?swing|swing[\s-]?house/i],
+  ['neoclassical', /neo[\s-]?classical|modern classical|chamber pop|post[\s-]?classical|contemporary classical/i],
+  ['acid_jazz', /acid[\s-]?jazz|jazz[\s-]?funk|nu[\s-]?jazz/i],
+  ['reggaeton', /reggaet[oó]n|dembow|perreo|neoperreo/i],
+  ['dancehall', /dance[\s-]?hall|ragga\b|bashment|riddim dancehall/i],
+  ['gamelan', /gamelan|javanese|balinese|slendro|pelog/i],
+  ['tuareg', /tuareg|tishoumaren|desert blues|assouf|tinariwen|tamikrest|mali blues/i],
+  ['choral', /\bchoral\b|a[\s-]?cappella|madrigal|motet|satb|chamber choir|symphonic choir|vocal ensemble/i],
   // ---- Phase H (12 new parent genres — most specific first)
   ['ambient_dnb', /ambient[\s-]?(?:dnb|d&b|drum\s*(?:&|and|n)\s*bass|jungle)|atmospheric[\s-]?(?:dnb|d&b|drum\s*(?:&|and|n)\s*bass|jungle)|liquid[\s-]?(?:dnb|d&b|funk|drum\s*(?:&|and|n)\s*bass)|intelligent[\s-]?dnb/i],
   ['deathmetal', /death[\s-]?metal|melodeath|melodic death|brutal death|tech[\s-]?death|deathcore|slam metal/i],

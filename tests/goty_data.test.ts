@@ -4,7 +4,7 @@ import { SYNERGIES, findActiveSynergies } from '../src/data/synergies';
 import { UPGRADES } from '../src/data/upgrades';
 
 describe('GOTY Data — DJ Classes & Relic Synergies', () => {
-  it('defines 10 unique playable DJ classes with valid stats and starter unlocks', () => {
+  it('defines 12 unique playable DJ classes with valid stats and starter unlocks', () => {
     const expectedIds: PlayableCharacterId[] = [
       'vinyl_knight',
       'bass_crusher',
@@ -16,9 +16,11 @@ describe('GOTY Data — DJ Classes & Relic Synergies', () => {
       'cyber_shredder',
       'dub_alchemist',
       'clockwork_maestro',
+      'pixel_paladin',
+      'neon_ronin',
     ];
 
-    expect(CHARACTER_LIST).toHaveLength(10);
+    expect(CHARACTER_LIST).toHaveLength(12);
     const seenIds = new Set<string>();
     const seenStyles = new Set<string>();
 
