@@ -577,6 +577,426 @@ function buildEntityGrid(
       grid.setSym(Math.floor(cx - 1.1 * s), Math.floor(cy - 0.6 * s), eyeColor);
       break;
     }
+
+    case 'mech': {
+      // Chunky armored cockpit torso
+      const cw = Math.ceil(8.4 * s);
+      const ch = Math.ceil(6.4 * s);
+      grid.fillRect(Math.floor(cx - cw / 2), Math.floor(cy - 3.2 * s + bob), cw, ch, base);
+      // Shoulder pods + twin cannons
+      grid.fillRect(Math.floor(cx - 6.4 * s), Math.floor(cy - 4.4 * s + bob), Math.ceil(2.6 * s), Math.ceil(3.4 * s), base);
+      grid.fillRect(Math.ceil(cx + 3.8 * s), Math.floor(cy - 4.4 * s + bob), Math.ceil(2.6 * s), Math.ceil(3.4 * s), base);
+      // Cannon barrels extending up with subtle beat recoil
+      const recoil = f === 1 ? 1 : 0;
+      grid.fillRect(Math.floor(cx - 5.6 * s), Math.floor(cy - 6.2 * s + bob + recoil), Math.max(1, Math.round(1.2 * s)), Math.ceil(2.2 * s), trim);
+      grid.fillRect(Math.ceil(cx + 4.4 * s), Math.floor(cy - 6.2 * s + bob + (1 - recoil)), Math.max(1, Math.round(1.2 * s)), Math.ceil(2.2 * s), trim);
+      // Piston legs
+      const legL = f === 1 ? -0.6 * s : 0;
+      const legR = f === 1 ? 0 : -0.6 * s;
+      grid.fillRect(Math.floor(cx - 3.6 * s), Math.floor(cy + 3.2 * s + legL), Math.ceil(2.4 * s), Math.ceil(3.2 * s), base);
+      grid.fillRect(Math.ceil(cx + 1.2 * s), Math.floor(cy + 3.2 * s + legR), Math.ceil(2.4 * s), Math.ceil(3.2 * s), base);
+      // Heavy feet
+      grid.fillRect(Math.floor(cx - 4.2 * s), Math.floor(cy + 5.6 * s + legL), Math.ceil(3.2 * s), Math.max(1, Math.round(1.2 * s)), shadow);
+      grid.fillRect(Math.ceil(cx + 1 * s), Math.floor(cy + 5.6 * s + legR), Math.ceil(3.2 * s), Math.max(1, Math.round(1.2 * s)), shadow);
+      grid.applyShading(base, shadow, highlight, dither);
+      // Glowing cockpit canopy visor
+      const vw = Math.ceil(5.2 * s);
+      grid.fillRect(Math.floor(cx - vw / 2), Math.floor(cy - 2.1 * s + bob), vw, Math.ceil(2.4 * s), OUTLINE_COLOR);
+      grid.fillRect(Math.floor(cx - vw / 2 + 1), Math.floor(cy - 1.5 * s + bob), Math.max(1, vw - 2), Math.max(1, Math.round(1.3 * s)), eyeColor);
+      grid.set(Math.floor(cx - 1.5 * s), Math.floor(cy - 1.5 * s + bob), '#ffffff');
+      // Chest hazard vents
+      grid.fillRect(Math.floor(cx - 2 * s), Math.floor(cy + 1.4 * s + bob), Math.ceil(4 * s), Math.max(1, Math.round(0.9 * s)), OUTLINE_COLOR);
+      break;
+    }
+
+    case 'angel': {
+      const wingSpread = f === 1 ? -1.4 * s : 0.6 * s;
+      // Glowing feathered symmetric wings
+      for (let dx = 2; dx <= Math.floor(6.8 * s); dx++) {
+        const t = dx / (6.8 * s);
+        const topY = Math.floor(cy - 3.6 * s + wingSpread * t + Math.pow(t - 0.3, 2) * 3 * s);
+        const botY = Math.floor(cy + 1.8 * s - t * 2.2 * s + wingSpread * t * 0.4);
+        for (let y = topY; y <= botY; y++) {
+          if (y === botY && dx % 2 === 1) continue; // feathered tips
+          grid.setSym(Math.floor(cx - dx), y + bob, dx > 4.2 * s ? '#eef4ff' : mixColor(base, '#ffffff', 0.45));
+        }
+      }
+      // Halo above head
+      const haloY = Math.floor(cy - 6.0 * s + bob);
+      for (let hx = Math.floor(cx - 2.6 * s); hx <= Math.ceil(cx + 2.6 * s); hx++) {
+        if (Math.abs(hx - cx) > 0.6 * s || f === 0) {
+          grid.set(hx, haloY, '#ffe066');
+        }
+      }
+      grid.setSym(Math.floor(cx - 2.8 * s), haloY + 1, '#ffbb33');
+      // Robe body
+      grid.fillEllipse(cx, cy - 2.2 * s + bob, 2.8 * s, 2.8 * s, base);
+      for (let y = Math.floor(cy); y <= Math.floor(cy + 5.8 * s); y++) {
+        const t = (y - cy) / (5.8 * s);
+        const halfW = Math.max(2, Math.round((2.2 + t * 2.2) * s));
+        for (let x = -halfW; x <= halfW; x++) {
+          grid.set(Math.round(cx + x), y + bob, base);
+        }
+      }
+      grid.applyShading(base, shadow, highlight, dither);
+      // Center glowing sash
+      for (let y = Math.floor(cy + 0.5 * s); y <= Math.floor(cy + 5.2 * s); y++) {
+        grid.set(Math.round(cx), y + bob, trim);
+      }
+      // Serene glowing eyes
+      grid.setSym(Math.floor(cx - 1.1 * s), Math.floor(cy - 2.2 * s + bob), eyeColor);
+      break;
+    }
+
+    case 'spider': {
+      // Segmented abdomen behind/above
+      grid.fillEllipse(cx, cy - 1.4 * s + bob, 3.8 * s, 3.4 * s, base);
+      // Head / cephalothorax
+      grid.fillEllipse(cx, cy + 1.8 * s + bob, 2.8 * s, 2.2 * s, base);
+      // 8 splayed jointed legs (4 symmetric pairs)
+      const legOffsets = [-3.2, -1.2, 0.8, 2.8];
+      for (let i = 0; i < legOffsets.length; i++) {
+        const ly = cy + legOffsets[i] * s * 0.8;
+        const lift = ((i + f) & 1) === 0 ? -0.9 * s : 0.7 * s;
+        // Upper segment going out-up
+        const kx = Math.floor(cx - (4.6 + (i === 1 || i === 2 ? 1.1 : 0)) * s);
+        const ky = Math.floor(ly - 1.5 * s + lift);
+        for (let step = 0; step <= 3; step++) {
+          const t = step / 3;
+          const sx = Math.floor(cx - 2.2 * s + (kx - (cx - 2.2 * s)) * t);
+          const sy = Math.floor(ly + (ky - ly) * t);
+          grid.setSym(sx, sy, base);
+        }
+        // Lower segment going down-out to tip
+        const tx = Math.floor(cx - (6.0 + (i === 1 || i === 2 ? 0.8 : 0)) * s);
+        const ty = Math.floor(ly + 2.4 * s + lift);
+        for (let step = 0; step <= 3; step++) {
+          const t = step / 3;
+          const sx = Math.floor(kx + (tx - kx) * t);
+          const sy = Math.floor(ky + (ty - ky) * t);
+          grid.setSym(sx, sy, shadow);
+        }
+      }
+      grid.applyShading(base, shadow, highlight, dither);
+      // Glowing abdomen hourglass/mark
+      grid.set(Math.round(cx), Math.floor(cy - 2.4 * s + bob), trim);
+      grid.set(Math.round(cx), Math.floor(cy - 1.4 * s + bob), trim);
+      // Glowing eye cluster
+      const ey = Math.floor(cy + 1.5 * s + bob);
+      grid.setSym(Math.floor(cx - 1.0 * s), ey, eyeColor);
+      grid.setSym(Math.floor(cx - 2.0 * s), ey + Math.max(0, Math.round(0.4 * s)), '#ff3b6b');
+      grid.set(Math.round(cx), ey - 1, eyeColor);
+      break;
+    }
+
+    case 'samurai': {
+      // Diagonal katana behind/across shoulder
+      for (let i = 0; i <= Math.ceil(11 * s); i++) {
+        const kx = Math.floor(cx - 5.2 * s + i * 0.95);
+        const ky = Math.floor(cy + 3.5 * s - i * 0.85 + bob);
+        const bladeCol = i > Math.ceil(3 * s) ? '#e8f5ff' : '#ffd84d';
+        grid.set(kx, ky, bladeCol);
+        if (size >= 20 && i > Math.ceil(3 * s)) {
+          grid.set(kx, ky - 1, '#9cc4e4');
+        }
+      }
+      // Kabuto helmet dome
+      grid.fillEllipse(cx, cy - 2.0 * s + bob, 4.0 * s, 3.4 * s, base);
+      // Wide shoulder plates (sode)
+      grid.fillRect(Math.floor(cx - 5.8 * s), Math.floor(cy + 0.8 * s + bob), Math.ceil(2.6 * s), Math.ceil(3.6 * s), base);
+      grid.fillRect(Math.ceil(cx + 3.2 * s), Math.floor(cy + 0.8 * s + bob), Math.ceil(2.6 * s), Math.ceil(3.6 * s), base);
+      // Armored torso
+      grid.fillRect(Math.floor(cx - 3.6 * s), Math.floor(cy + 0.8 * s + bob), Math.ceil(7.2 * s), Math.ceil(4.8 * s), base);
+      // Golden kabuto crescent horns (kuwagata)
+      for (let i = 0; i <= Math.ceil(3.4 * s); i++) {
+        const hx = Math.floor(cx - 0.8 * s - i * 0.9);
+        const hy = Math.floor(cy - 4.0 * s - i * 0.65 + bob);
+        grid.setSym(hx, hy, '#ffd84d');
+      }
+      grid.set(Math.round(cx), Math.floor(cy - 4.2 * s + bob), '#fff6a1');
+      grid.applyShading(base, shadow, highlight, dither);
+      // Menpo face mask & glowing eyes
+      const my = Math.floor(cy - 1.5 * s + bob);
+      grid.fillRect(Math.floor(cx - 2.4 * s), my, Math.ceil(4.8 * s), Math.ceil(2.4 * s), OUTLINE_COLOR);
+      grid.setSym(Math.floor(cx - 1.3 * s), my + Math.max(0, Math.round(0.4 * s)), eyeColor);
+      // Waist belt trim
+      grid.fillRect(Math.floor(cx - 3.6 * s), Math.floor(cy + 3.8 * s + bob), Math.ceil(7.2 * s), Math.max(1, Math.round(0.8 * s)), trim);
+      break;
+    }
+
+    case 'dj': {
+      // Glowing jacket shoulders & torso
+      grid.fillRect(Math.floor(cx - 4.8 * s), Math.floor(cy + 1.0 * s + bob), Math.ceil(9.6 * s), Math.ceil(4.4 * s), base);
+      // Head
+      grid.fillEllipse(cx, cy - 2.0 * s + bob, 3.6 * s, 3.4 * s, mixColor(base, '#221c30', 0.45));
+      // Oversized headphones band + giant earcups
+      for (let hx = Math.floor(cx - 4.6 * s); hx <= Math.ceil(cx + 4.6 * s); hx++) {
+        const t = Math.abs(hx - cx) / (4.6 * s);
+        const hy = Math.floor(cy - 5.2 * s + t * t * 1.8 * s + bob);
+        grid.set(hx, hy, trim);
+      }
+      const cupW = Math.max(2, Math.round(1.9 * s));
+      const cupH = Math.ceil(3.6 * s);
+      grid.fillRect(Math.floor(cx - 5.6 * s), Math.floor(cy - 3.6 * s + bob), cupW, cupH, '#ff4d9a');
+      grid.fillRect(Math.ceil(cx + 3.7 * s), Math.floor(cy - 3.6 * s + bob), cupW, cupH, '#ff4d9a');
+      // Turntable deck bar in front
+      const deckY = Math.floor(cy + 3.2 * s + bob);
+      grid.fillRect(Math.floor(cx - 6.0 * s), deckY, Math.ceil(12.0 * s), Math.ceil(2.6 * s), '#1f1b2e');
+      grid.fillEllipse(cx - 3.0 * s, deckY + 1.2 * s, 1.5 * s, 1.1 * s, '#3b3352');
+      grid.fillEllipse(cx + 3.0 * s, deckY + 1.2 * s, 1.5 * s, 1.1 * s, '#3b3352');
+      grid.set(Math.floor(cx - 3.0 * s + (f ? 1 : -1)), Math.floor(deckY + 1.2 * s), '#42f5e6');
+      grid.set(Math.floor(cx + 3.0 * s + (f ? -1 : 1)), Math.floor(deckY + 1.2 * s), '#ff4d9a');
+      grid.applyShading(base, shadow, highlight, dither);
+      // Glowing EQ visor
+      const visorY = Math.floor(cy - 2.3 * s + bob);
+      grid.fillRect(Math.floor(cx - 2.8 * s), visorY, Math.ceil(5.6 * s), Math.max(2, Math.round(1.8 * s)), OUTLINE_COLOR);
+      for (let bx = -2; bx <= 2; bx++) {
+        const lit = (Math.abs(bx) + f) % 2 === 0;
+        grid.set(Math.round(cx + bx * s), visorY + Math.max(0, Math.round(0.4 * s)), lit ? '#42f5e6' : eyeColor);
+      }
+      // Jacket collar glow
+      grid.setSym(Math.floor(cx - 2.2 * s), Math.floor(cy + 1.6 * s + bob), trim);
+      break;
+    }
+
+    case 'dragon': {
+      const wingLift = f === 1 ? -1.8 * s : 1.0 * s;
+      // Swept bat wings behind
+      for (let dx = 2; dx <= Math.floor(6.8 * s); dx++) {
+        const t = dx / (6.8 * s);
+        const topY = Math.floor(cy - 3.4 * s + wingLift * t);
+        const botY = Math.floor(cy + 1.6 * s + wingLift * t * 0.4 - (dx % 2 === 0 ? 1 : 0));
+        for (let y = topY; y <= botY; y++) {
+          grid.setSym(Math.floor(cx - dx), y, shadow);
+        }
+      }
+      // Curled tail at bottom
+      for (let i = 0; i <= Math.ceil(6 * s); i++) {
+        const t = i / (6 * s);
+        const tx = Math.floor(cx + 1.5 * s + Math.sin(t * Math.PI * 1.4) * 3.2 * s);
+        const ty = Math.floor(cy + 3.2 * s + Math.cos(t * Math.PI) * 1.6 * s);
+        grid.set(tx, ty, base);
+        grid.set(tx, ty + 1, base);
+      }
+      // Armored chest / torso
+      grid.fillEllipse(cx, cy + 1.0 * s + bob, 3.6 * s, 3.6 * s, base);
+      // Horned dragon snout/head
+      grid.fillEllipse(cx, cy - 2.8 * s + bob, 3.0 * s, 2.5 * s, base);
+      // Twin horns
+      grid.setSym(Math.floor(cx - 2.0 * s), Math.floor(cy - 5.2 * s + bob), '#ffd84d');
+      grid.setSym(Math.floor(cx - 2.8 * s), Math.floor(cy - 6.0 * s + bob), '#fff3b0');
+      grid.applyShading(base, shadow, highlight, dither);
+      // Glowing ember chest core
+      grid.fillEllipse(cx, cy + 1.2 * s + bob, 1.6 * s, 1.8 * s, '#ff7b29');
+      grid.set(Math.round(cx), Math.floor(cy + 1.1 * s + bob), '#fff380');
+      // Fierce eyes & nostrils
+      grid.setSym(Math.floor(cx - 1.4 * s), Math.floor(cy - 3.0 * s + bob), eyeColor);
+      grid.setSym(Math.floor(cx - 0.8 * s), Math.floor(cy - 1.6 * s + bob), OUTLINE_COLOR);
+      break;
+    }
+
+    case 'cactus': {
+      // Main ribbed trunk
+      const tw = Math.ceil(4.6 * s);
+      grid.fillRect(Math.floor(cx - tw / 2), Math.floor(cy - 4.0 * s + bob), tw, Math.ceil(10.0 * s), base);
+      grid.fillEllipse(cx, cy - 4.0 * s + bob, tw / 2, 1.8 * s, base);
+      // Left arm (lower)
+      const armL = f === 1 ? -1 : 0;
+      grid.fillRect(Math.floor(cx - 5.4 * s), Math.floor(cy - 0.2 * s + armL), Math.ceil(3.4 * s), Math.ceil(1.8 * s), base);
+      grid.fillRect(Math.floor(cx - 5.4 * s), Math.floor(cy - 3.2 * s + armL), Math.ceil(1.9 * s), Math.ceil(3.8 * s), base);
+      // Right arm (higher)
+      const armR = f === 1 ? 0 : -1;
+      grid.fillRect(Math.ceil(cx + 2.0 * s), Math.floor(cy - 1.6 * s + armR), Math.ceil(3.4 * s), Math.ceil(1.8 * s), base);
+      grid.fillRect(Math.ceil(cx + 3.5 * s), Math.floor(cy - 4.6 * s + armR), Math.ceil(1.9 * s), Math.ceil(3.8 * s), base);
+      grid.applyShading(base, shadow, highlight, dither);
+      // Vertical rib highlights
+      for (let y = Math.floor(cy - 3.6 * s); y <= Math.floor(cy + 5.2 * s); y++) {
+        grid.set(Math.floor(cx - 1.0 * s), y + bob, shadow);
+        grid.set(Math.ceil(cx + 1.0 * s), y + bob, shadow);
+      }
+      // Desert flower or cowboy hat based on seed
+      if (seed % 2 === 0) {
+        // Cowboy hat
+        grid.fillRect(Math.floor(cx - 4.2 * s), Math.floor(cy - 5.0 * s + bob), Math.ceil(8.4 * s), Math.max(1, Math.round(1.1 * s)), '#7a4b2a');
+        grid.fillRect(Math.floor(cx - 2.4 * s), Math.floor(cy - 6.8 * s + bob), Math.ceil(4.8 * s), Math.ceil(2.0 * s), '#945b33');
+        grid.fillRect(Math.floor(cx - 2.4 * s), Math.floor(cy - 5.4 * s + bob), Math.ceil(4.8 * s), Math.max(1, Math.round(0.7 * s)), '#ffd84d');
+      } else {
+        // Bright desert flower
+        grid.fillEllipse(cx + 0.5 * s, cy - 5.8 * s + bob, 1.8 * s, 1.2 * s, '#ff4d9a');
+        grid.set(Math.round(cx + 0.5 * s), Math.floor(cy - 5.8 * s + bob), '#fff380');
+      }
+      // Spines along edges
+      for (let sy = Math.floor(cy - 3 * s); sy <= Math.floor(cy + 4 * s); sy += Math.max(2, Math.round(2 * s))) {
+        grid.set(Math.floor(cx - 2.8 * s), sy + bob, '#f5f2dc');
+        grid.set(Math.ceil(cx + 2.8 * s), sy + bob, '#f5f2dc');
+      }
+      // Cute fierce eyes
+      grid.setSym(Math.floor(cx - 1.1 * s), Math.floor(cy - 1.8 * s + bob), OUTLINE_COLOR);
+      grid.setSym(Math.floor(cx - 1.1 * s), Math.floor(cy - 2.1 * s + bob), eyeColor);
+      break;
+    }
+
+    case 'jester': {
+      // Head / mask
+      grid.fillEllipse(cx, cy - 1.4 * s + bob, 3.4 * s, 3.2 * s, '#f2edf7');
+      // Twin curved fool's cap horns
+      for (let i = 0; i <= Math.ceil(4.2 * s); i++) {
+        const t = i / (4.2 * s);
+        const hx = Math.floor(cx - 1.2 * s - t * 4.4 * s);
+        const hy = Math.floor(cy - 4.0 * s - Math.sin(t * Math.PI * 0.85) * 2.4 * s + t * 2.0 * s + bob);
+        grid.set(hx, hy, base);
+        grid.set(hx, hy + 1, base);
+        // Mirror right side with accent color
+        const rx = size - 1 - hx;
+        grid.set(rx, hy, trim);
+        grid.set(rx, hy + 1, trim);
+      }
+      // Jingle bells on cap tips
+      grid.fillEllipse(cx - 5.6 * s, cy - 2.4 * s + bob + (f ? -1 : 1), 1.1 * s, 1.1 * s, '#ffd84d');
+      grid.fillEllipse(cx + 5.6 * s, cy - 2.4 * s + bob + (f ? 1 : -1), 1.1 * s, 1.1 * s, '#ffd84d');
+      // Ruffled collar
+      for (let rx = Math.floor(cx - 4.6 * s); rx <= Math.ceil(cx + 4.6 * s); rx++) {
+        const ruff = Math.abs(rx) % 2 === 0 ? 1 : 0;
+        grid.set(rx, Math.floor(cy + 1.8 * s + ruff + bob), ruff ? '#ffd84d' : trim);
+      }
+      // Torso diamond tunic
+      grid.fillRect(Math.floor(cx - 3.8 * s), Math.floor(cy + 2.6 * s + bob), Math.ceil(7.6 * s), Math.ceil(3.4 * s), base);
+      grid.applyShading(base, shadow, highlight, dither);
+      // Grinning mask eyes & wide smile
+      grid.setSym(Math.floor(cx - 1.4 * s), Math.floor(cy - 2.0 * s + bob), OUTLINE_COLOR);
+      grid.setSym(Math.floor(cx - 1.4 * s), Math.floor(cy - 2.0 * s + bob - 0.5), eyeColor);
+      for (let gx = -2; gx <= 2; gx++) {
+        const smileY = Math.floor(cy - 0.2 * s - Math.abs(gx) * 0.35 + bob);
+        grid.set(Math.round(cx + gx * s), smileY, '#ff2e63');
+      }
+      break;
+    }
+
+    case 'oni': {
+      // Wild mane hair framing head
+      grid.fillEllipse(cx, cy - 2.2 * s + bob, 4.8 * s, 4.2 * s, shadow);
+      // Face / broad demon torso
+      grid.fillEllipse(cx, cy - 1.2 * s + bob, 3.8 * s, 3.4 * s, base);
+      grid.fillRect(Math.floor(cx - 4.4 * s), Math.floor(cy + 1.4 * s + bob), Math.ceil(8.8 * s), Math.ceil(4.2 * s), base);
+      // Iron kanabo club held vertically on right side
+      const clubY = Math.floor(cy - 4.0 * s + (f === 1 ? -1 : 1));
+      grid.fillRect(Math.ceil(cx + 4.8 * s), clubY, Math.ceil(2.0 * s), Math.ceil(8.5 * s), '#3a3447');
+      // Club studs
+      for (let sy = 1; sy <= 6; sy += 2) {
+        grid.set(Math.ceil(cx + 4.6 * s), clubY + Math.round(sy * s), '#cbd5e1');
+        grid.set(Math.ceil(cx + 6.6 * s), clubY + Math.round(sy * s), '#cbd5e1');
+      }
+      // Curling demon horns
+      for (let i = 0; i <= Math.ceil(3.0 * s); i++) {
+        grid.setSym(Math.floor(cx - 2.2 * s - i * 0.4), Math.floor(cy - 4.6 * s - i * 0.7 + bob), '#fff3b0');
+      }
+      grid.applyShading(base, shadow, highlight, dither);
+      // Glowing eyes & fierce brow
+      const ey = Math.floor(cy - 1.8 * s + bob);
+      grid.fillRect(Math.floor(cx - 2.4 * s), ey, Math.max(1, Math.round(1.5 * s)), Math.max(1, Math.round(1.1 * s)), eyeColor);
+      grid.fillRect(Math.ceil(cx + 0.9 * s), ey, Math.max(1, Math.round(1.5 * s)), Math.max(1, Math.round(1.1 * s)), eyeColor);
+      // Mouth & tusks/fangs
+      grid.fillRect(Math.floor(cx - 2.2 * s), Math.floor(cy + 0.2 * s + bob), Math.ceil(4.4 * s), Math.max(1, Math.round(1.0 * s)), OUTLINE_COLOR);
+      grid.setSym(Math.floor(cx - 1.6 * s), Math.floor(cy - 0.1 * s + bob), '#ffffff');
+      // Tiger-stripe loin belt
+      grid.fillRect(Math.floor(cx - 4.4 * s), Math.floor(cy + 4.0 * s + bob), Math.ceil(8.8 * s), Math.max(1, Math.round(1.2 * s)), '#ffd84d');
+      break;
+    }
+
+    case 'phoenix': {
+      const flap = f === 1 ? -1.8 * s : 0.8 * s;
+      // Swept fiery wings
+      for (let dx = 2; dx <= Math.floor(7.0 * s); dx++) {
+        const t = dx / (7.0 * s);
+        const topY = Math.floor(cy - 2.6 * s + flap * t - t * 2.2 * s);
+        const botY = Math.floor(cy + 1.8 * s + flap * t * 0.3 - t * 1.4 * s);
+        for (let y = topY; y <= botY; y++) {
+          const flameCol = t > 0.72 ? '#fff380' : t > 0.42 ? '#ff7b29' : base;
+          grid.setSym(Math.floor(cx - dx), y, flameCol);
+        }
+      }
+      // Ember tail feathers streaming down
+      for (let i = 0; i <= Math.ceil(4.8 * s); i++) {
+        const sway = (i + f) % 2 === 0 ? 0 : 1;
+        grid.set(Math.round(cx), Math.floor(cy + 2.0 * s + i), i > 3 * s ? '#fff380' : '#ff5a1f');
+        grid.set(Math.floor(cx - 1.6 * s - sway * 0.5), Math.floor(cy + 2.2 * s + i * 0.85), '#ff7b29');
+        grid.set(Math.ceil(cx + 1.6 * s + sway * 0.5), Math.floor(cy + 2.2 * s + i * 0.85), '#ff7b29');
+      }
+      // Central bird body & head
+      grid.fillEllipse(cx, cy + 0.4 * s + bob, 2.6 * s, 3.0 * s, base);
+      grid.fillEllipse(cx, cy - 2.8 * s + bob, 2.2 * s, 2.1 * s, base);
+      // Flaming crest
+      grid.set(Math.round(cx), Math.floor(cy - 5.6 * s + bob), '#fff380');
+      grid.set(Math.round(cx - 1), Math.floor(cy - 4.8 * s + bob), '#ff7b29');
+      grid.set(Math.round(cx + 1), Math.floor(cy - 4.8 * s + bob), '#ff7b29');
+      grid.applyShading(base, shadow, highlight, dither);
+      // Bright eyes & golden beak
+      grid.setSym(Math.floor(cx - 1.0 * s), Math.floor(cy - 2.9 * s + bob), eyeColor);
+      grid.set(Math.round(cx), Math.floor(cy - 1.8 * s + bob), '#ffd84d');
+      break;
+    }
+
+    case 'kraken': {
+      // Bulbous mantle dome
+      grid.fillEllipse(cx, cy - 1.8 * s + bob, 4.6 * s, 4.4 * s, base);
+      // Side fins on mantle
+      grid.fillEllipse(cx - 4.8 * s, cy - 3.6 * s + bob, 1.4 * s, 1.8 * s, base);
+      grid.fillEllipse(cx + 4.8 * s, cy - 3.6 * s + bob, 1.4 * s, 1.8 * s, base);
+      // Curling tentacles radiating downward
+      const tentCount = 6;
+      for (let t = 0; t < tentCount; t++) {
+        const baseX = cx + ((t - (tentCount - 1) / 2) * 1.9 * s);
+        for (let step = 0; step <= Math.ceil(5.2 * s); step++) {
+          const u = step / (5.2 * s);
+          const wave = Math.sin(u * Math.PI * 1.8 + t * 0.9 + f * 1.5) * 1.1 * s;
+          const tx = Math.round(baseX + wave);
+          const ty = Math.floor(cy + 1.5 * s + step);
+          grid.set(tx, ty, step > 3.5 * s ? shadow : base);
+          if (size >= 20 && step < 3 * s) {
+            grid.set(tx + 1, ty, base);
+          }
+        }
+      }
+      grid.applyShading(base, shadow, highlight, dither);
+      // Glowing mantle spots
+      grid.setSym(Math.floor(cx - 2.4 * s), Math.floor(cy - 3.8 * s + bob), highlight);
+      // Large hypnotic eyes
+      const eyeY = Math.floor(cy - 0.5 * s + bob);
+      grid.fillEllipse(cx - 1.8 * s, eyeY, 1.3 * s, 1.3 * s, '#fff380');
+      grid.fillEllipse(cx + 1.8 * s, eyeY, 1.3 * s, 1.3 * s, '#fff380');
+      grid.set(Math.floor(cx - 1.8 * s), eyeY, OUTLINE_COLOR);
+      grid.set(Math.ceil(cx + 1.8 * s), eyeY, OUTLINE_COLOR);
+      break;
+    }
+
+    case 'clockwork': {
+      // Brass outer gear teeth
+      const gearR = 4.6 * s;
+      const toothStep = Math.PI / 4;
+      for (let i = 0; i < 8; i++) {
+        const ang = i * toothStep + (f === 1 ? Math.PI / 8 : 0);
+        const tx = Math.round(cx + Math.cos(ang) * (gearR + 1.1 * s));
+        const ty = Math.round(cy + Math.sin(ang) * (gearR + 1.1 * s));
+        grid.fillRect(tx - 1, ty - 1, Math.max(2, Math.round(1.6 * s)), Math.max(2, Math.round(1.6 * s)), '#d4a64a');
+      }
+      // Winding key at top
+      const kw = Math.ceil(3.6 * s);
+      grid.fillRect(Math.floor(cx - 0.5 * s), Math.floor(cy - 6.6 * s + bob), Math.max(1, Math.round(1.0 * s)), Math.ceil(2.2 * s), '#ffd84d');
+      grid.fillRect(Math.floor(cx - kw / 2), Math.floor(cy - 7.0 * s + bob), kw, Math.max(1, Math.round(1.2 * s)), '#ffd84d');
+      // Brass clock face body
+      grid.fillEllipse(cx, cy, gearR, gearR, base);
+      grid.applyShading(base, shadow, highlight, dither);
+      // Inner dark dial
+      grid.fillEllipse(cx, cy, 3.0 * s, 3.0 * s, OUTLINE_COLOR);
+      // Clock hands
+      grid.set(Math.round(cx), Math.floor(cy - 1.5 * s), '#ffd84d');
+      grid.set(Math.round(cx), Math.floor(cy - 0.8 * s), '#ffd84d');
+      grid.set(Math.round(cx + (f ? 1.5 : -1.5) * s), Math.floor(cy + 0.5 * s), '#42f5e6');
+      // Pendulum glowing eyes
+      grid.setSym(Math.floor(cx - 1.4 * s), Math.floor(cy - 0.6 * s), eyeColor);
+      grid.set(Math.round(cx), Math.round(cy), '#ffffff');
+      break;
+    }
   }
 
   // Boss crown accent for immediate silhouette readability
@@ -933,6 +1353,138 @@ export function getFloorTile(
         ctx.fillStyle = accentLine;
         ctx.fillRect(10, 0, 1, 1);
         ctx.fillRect(26, 8, 1, 1);
+      }
+      break;
+    }
+
+    case 'tatami': {
+      // Woven straw mat diagonal texture
+      const strawLight = mixColor(palette.floorA, palette.highlight, 0.14);
+      const strawDark = mixColor(palette.floorA, palette.floorB, 0.55);
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const weave = (x + y * 2) & 3;
+          ctx.fillStyle = weave === 0 ? strawLight : weave === 2 ? strawDark : palette.floorA;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      // Tatami cloth borders (heri) splitting 32x32 into 2 halves
+      ctx.fillStyle = palette.floorB;
+      ctx.fillRect(0, 0, size, 2);
+      ctx.fillRect(0, 15, size, 2);
+      ctx.fillRect(0, 0, 2, 16);
+      ctx.fillRect(16, 16, 2, 16);
+      // Subtle gold/accent trim on borders with beat pulse
+      ctx.fillStyle = accentLine;
+      ctx.fillRect(0, 1, size, 1);
+      ctx.fillRect(0, 16, size, 1);
+      if (pulseStep >= 2) {
+        ctx.fillStyle = glowDot;
+        ctx.fillRect(1, 1, 1, 1);
+        ctx.fillRect(17, 16, 1, 1);
+      }
+      break;
+    }
+
+    case 'mosaic': {
+      // Intricate Mediterranean / club diamond tile mosaic
+      ctx.fillStyle = palette.floorB;
+      ctx.fillRect(0, 0, size, size);
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const lx = (x % 16) - 7.5;
+          const ly = (y % 16) - 7.5;
+          const manh = Math.abs(lx) + Math.abs(ly);
+          if (manh < 2.2) {
+            ctx.fillStyle = pulseStep >= 2 ? glowDot : accentLine;
+            ctx.fillRect(x, y, 1, 1);
+          } else if (manh < 5.5) {
+            ctx.fillStyle = palette.floorA;
+            ctx.fillRect(x, y, 1, 1);
+          } else if (manh >= 6.8 && manh <= 7.8) {
+            ctx.fillStyle = accentLine;
+            ctx.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+      // Corner rosette dots
+      ctx.fillStyle = mixColor(palette.floorA, palette.highlight, 0.25);
+      ctx.fillRect(0, 0, 1, 1);
+      ctx.fillRect(15, 0, 1, 1);
+      ctx.fillRect(0, 15, 1, 1);
+      ctx.fillRect(15, 15, 1, 1);
+      break;
+    }
+
+    case 'lava': {
+      // Dark cracked basalt base
+      ctx.fillStyle = mixColor(palette.floorA, '#140c10', 0.55);
+      ctx.fillRect(0, 0, size, size);
+      // Basalt crust grain
+      ctx.fillStyle = palette.floorB;
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          if (BAYER_4X4[y & 3][x & 3] < 4) {
+            ctx.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+      // Pulsing molten cracks/veins
+      const magma = mixColor('#ff4a1c', palette.accent, 0.35 + pulseAmt * 0.4);
+      const magmaCore = mixColor('#ffd84d', palette.highlight, 0.3 + pulseAmt * 0.5);
+      const drawVein = (x: number, y: number, hot: boolean) => {
+        ctx.fillStyle = hot ? magmaCore : magma;
+        ctx.fillRect(((x % size) + size) % size, ((y % size) + size) % size, 1, 1);
+      };
+      for (let i = 0; i < size; i++) {
+        const y1 = Math.round(8 + Math.sin(i * 0.35) * 3.5);
+        const x2 = Math.round(20 + Math.cos(i * 0.28) * 3.0);
+        drawVein(i, y1, pulseStep >= 2 && (i & 3) === 0);
+        drawVein(i, y1 + 1, false);
+        drawVein(x2, i, pulseStep >= 1 && (i & 3) === 2);
+      }
+      if (pulseStep >= 2) {
+        drawVein(20, 8, true);
+        drawVein(21, 8, true);
+        drawVein(19, 9, true);
+      }
+      break;
+    }
+
+    case 'neon_tile': {
+      // Retro synthwave beveled neon-trimmed tiles (16x16 sub-tiles)
+      ctx.fillStyle = palette.floorA;
+      ctx.fillRect(0, 0, size, size);
+      const bevelDark = mixColor(palette.floorA, '#090612', 0.45);
+      const bevelLight = mixColor(palette.floorB, palette.accent, 0.28 + pulseAmt * 0.35);
+      for (let oy = 0; oy < size; oy += 16) {
+        for (let ox = 0; ox < size; ox += 16) {
+          // Recessed inner center
+          ctx.fillStyle = palette.floorB;
+          ctx.fillRect(ox + 2, oy + 2, 12, 12);
+          ctx.fillStyle = palette.floorA;
+          ctx.fillRect(ox + 3, oy + 3, 10, 10);
+          // Bevel highlight top/left
+          ctx.fillStyle = bevelLight;
+          ctx.fillRect(ox + 1, oy + 1, 14, 1);
+          ctx.fillRect(ox + 1, oy + 1, 1, 14);
+          // Bevel shadow bottom/right
+          ctx.fillStyle = bevelDark;
+          ctx.fillRect(ox + 1, oy + 14, 14, 1);
+          ctx.fillRect(ox + 14, oy + 1, 1, 14);
+          // Outer neon grid seam
+          ctx.fillStyle = accentLine;
+          ctx.fillRect(ox, oy, 16, 1);
+          ctx.fillRect(ox, oy, 1, 16);
+          // Corner glow node
+          ctx.fillStyle = glowDot;
+          ctx.fillRect(ox, oy, 2, 2);
+          // Subtle inner scanline sheen on beat
+          if (pulseStep >= 2) {
+            ctx.fillStyle = mixColor(palette.accent, palette.highlight, 0.25);
+            ctx.fillRect(ox + 4, oy + 7, 8, 1);
+          }
+        }
       }
       break;
     }

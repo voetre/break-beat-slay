@@ -68,9 +68,245 @@ function drawOutlinedText(
   ctx.fillText(text, rx, ry);
 }
 
+interface AfterimageGhost {
+  x: number;
+  y: number;
+  frame: number;
+  facing: number;
+  attacking: boolean;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+interface FloorDecal {
+  x: number;
+  y: number;
+  radius: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  seed: number;
+  isBoss: boolean;
+}
+
+interface DustMote {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  phase: number;
+  alpha: number;
+  isNote: boolean;
+}
+
+interface TrackedEnemyPos {
+  x: number;
+  y: number;
+  radius: number;
+  color: string;
+  isBoss: boolean;
+}
+
+const MAX_AFTERIMAGES = 14;
+const MAX_DECALS = 48;
+const MAX_GLOW_CACHE = 64;
+const DUST_COUNT = 26;
+
 export class Renderer {
   private scanlineCanvas: HTMLCanvasElement | null = null;
   private vignetteCanvas: HTMLCanvasElement | null = null;
+  private glowCache = new Map<string, HTMLCanvasElement>();
+  private afterimages: AfterimageGhost[] = [];
+  private decals: FloorDecal[] = [];
+  private dustMotes: DustMote[] = [];
+  private prevEnemies = new Map<number, TrackedEnemyPos>();
+  private lastElapsedSec = -1;
+  private ghostTimer = 0;
+  private speedLineTimer = 0;
+  private chromaFlashTimer = 0;
+  private lastKillCount = 0;
+
+  private getGlowSprite(color: string): HTMLCanvasElement {
+    const existing = this.glowCache.get(color);
+    if (existing) return existing;
+
+    if (this.glowCache.size >= MAX_GLOW_CACHE) {
+      const firstKey = this.glowCache.keys().next().value;
+      if (firstKey !== undefined) this.glowCache.delete(firstKey);
+    }
+
+    const size = 48;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const gctx = c.getContext('2d')!;
+    const grad = gctx.createRadialGradient(size / 2, size / 2, 1, size / 2, size / 2, size / 2);
+    grad.addColorStop(0, color);
+    grad.addColorStop(0.35, color);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    gctx.fillStyle = grad;
+    gctx.fillRect(0, 0, size, size);
+    this.glowCache.set(color, c);
+    return c;
+  }
+
+  private drawGlow(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    radius: number,
+    color: string,
+    alpha: number
+  ): void {
+    if (alpha <= 0.01 || radius <= 1) return;
+    const sprite = this.getGlowSprite(color);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+    const d = Math.round(radius * 2);
+    ctx.drawImage(sprite, Math.round(x - radius), Math.round(y - radius), d, d);
+    ctx.restore();
+  }
+
+  private ensureDustMotes(): void {
+    if (this.dustMotes.length > 0) return;
+    for (let i = 0; i < DUST_COUNT; i++) {
+      this.dustMotes.push({
+        x: Math.random() * INTERNAL_WIDTH,
+        y: Math.random() * INTERNAL_HEIGHT,
+        vx: 8 + Math.random() * 14,
+        vy: -5 - Math.random() * 10,
+        size: i % 5 === 0 ? 2 : 1,
+        phase: Math.random() * Math.PI * 2,
+        alpha: 0.18 + Math.random() * 0.34,
+        isNote: i % 9 === 0,
+      });
+    }
+  }
+
+  private updateEffects(
+    state: GameStateSnapshot,
+    world: RenderWorld,
+    palette: GenreDefinition['palette'],
+    subgenreMap: Map<string, SubgenreModifier>
+  ): void {
+    const elapsed = state.elapsedSec;
+    const isReset = this.lastElapsedSec < 0 || elapsed + 0.25 < this.lastElapsedSec || state.status === 'MENU';
+    const dt = isReset ? 0.016 : Math.max(0, Math.min(0.08, elapsed - this.lastElapsedSec));
+    this.lastElapsedSec = elapsed;
+
+    if (isReset) {
+      this.afterimages.length = 0;
+      this.decals.length = 0;
+      this.prevEnemies.clear();
+      this.speedLineTimer = 0;
+      this.chromaFlashTimer = 0;
+      this.lastKillCount = state.kills;
+      this.ghostTimer = 0;
+      this.ensureDustMotes();
+    }
+
+    // Track enemy deaths between frames to spawn fading arena floor decals
+    const currentUids = new Set<number>();
+    const didKill = state.kills > this.lastKillCount;
+    for (const enemy of world.enemies) {
+      currentUids.add(enemy.uid);
+      const firstSub = enemy.subgenres.length > 0 ? subgenreMap.get(enemy.subgenres[0]) : undefined;
+      this.prevEnemies.set(enemy.uid, {
+        x: enemy.x,
+        y: enemy.y,
+        radius: enemy.radius,
+        color: firstSub?.colorTint ?? palette.accent,
+        isBoss: enemy.isBoss,
+      });
+    }
+
+    if (!isReset && state.status === 'PLAYING') {
+      for (const [uid, info] of this.prevEnemies.entries()) {
+        if (!currentUids.has(uid)) {
+          if (didKill || info.isBoss) {
+            this.decals.push({
+              x: info.x,
+              y: info.y + info.radius * 0.4,
+              radius: info.isBoss ? Math.max(16, info.radius * 1.4) : Math.max(7, info.radius * 0.95),
+              color: info.color,
+              life: info.isBoss ? 18 : 10,
+              maxLife: info.isBoss ? 18 : 10,
+              seed: uid * 131,
+              isBoss: info.isBoss,
+            });
+            if (this.decals.length > MAX_DECALS) {
+              this.decals.shift();
+            }
+          }
+          this.prevEnemies.delete(uid);
+        }
+      }
+    }
+    this.lastKillCount = state.kills;
+
+    // Fade decals
+    for (let i = this.decals.length - 1; i >= 0; i--) {
+      this.decals[i].life -= dt;
+      if (this.decals[i].life <= 0) this.decals.splice(i, 1);
+    }
+
+    // Player afterimage ghosts (fast movement / dash / high combo)
+    const p = state.player;
+    const speed = Math.hypot(p.vx, p.vy);
+    const shouldGhost = state.status === 'PLAYING' && (speed > 135 || state.combo >= 10 || p.attackAnimTimer > 0.08);
+    this.ghostTimer -= dt;
+    if (shouldGhost && this.ghostTimer <= 0) {
+      this.ghostTimer = speed > 170 ? 0.024 : 0.042;
+      const frame = speed > 8 ? Math.floor(p.walkPhase * 8) : Math.floor(state.beatIndex) & 1;
+      const ghostColor =
+        state.combo >= 20
+          ? '#ffd84d'
+          : this.afterimages.length % 2 === 0
+            ? '#42f5e6'
+            : '#ff4d9a';
+      this.afterimages.push({
+        x: p.x,
+        y: p.y,
+        frame,
+        facing: p.facing,
+        attacking: p.attackAnimTimer > 0,
+        life: 0.24,
+        maxLife: 0.24,
+        color: ghostColor,
+      });
+      if (this.afterimages.length > MAX_AFTERIMAGES) {
+        this.afterimages.shift();
+      }
+    }
+
+    for (let i = this.afterimages.length - 1; i >= 0; i--) {
+      this.afterimages[i].life -= dt;
+      if (this.afterimages[i].life <= 0) this.afterimages.splice(i, 1);
+    }
+
+    // Big-hit speed lines & chromatic edge burst
+    if (world.hitstop > 0.015 || world.shake >= 3.2) {
+      this.speedLineTimer = Math.max(this.speedLineTimer, 0.16);
+      this.chromaFlashTimer = Math.max(this.chromaFlashTimer, 0.12);
+    } else if (state.player.groove >= 100 && state.beatProgress < 0.18) {
+      this.speedLineTimer = Math.max(this.speedLineTimer, 0.1);
+    }
+    this.speedLineTimer = Math.max(0, this.speedLineTimer - dt);
+    this.chromaFlashTimer = Math.max(0, this.chromaFlashTimer - dt);
+
+    // Drift ambient dust motes
+    this.ensureDustMotes();
+    for (const m of this.dustMotes) {
+      m.x += m.vx * dt;
+      m.y += (m.vy + Math.sin(elapsed * 1.8 + m.phase) * 5) * dt;
+      if (m.x > INTERNAL_WIDTH + 6) m.x = -6;
+      if (m.y < -6) m.y = INTERNAL_HEIGHT + 6;
+      if (m.y > INTERNAL_HEIGHT + 6) m.y = -6;
+    }
+  }
 
   private ensureOverlays(): void {
     if (!this.scanlineCanvas) {
@@ -121,6 +357,8 @@ export class Renderer {
     const subgenreMap = new Map<string, SubgenreModifier>();
     for (const sg of subgenres) subgenreMap.set(sg.id, sg);
 
+    this.updateEffects(state, world, palette, subgenreMap);
+
     // Clear outer backdrop
     ctx.fillStyle = palette.bg;
     ctx.fillRect(0, 0, INTERNAL_WIDTH, INTERNAL_HEIGHT);
@@ -138,8 +376,14 @@ export class Renderer {
     // 1. Tiled arena floor
     this.drawFloor(ctx, world, genre, beatPulse, camX, camY);
 
+    // 1b. Fading arena floor decals from defeated enemies
+    this.drawDecals(ctx);
+
     // 2. Subtle beat-synced pulse ring around player
     this.drawBeatPulseRing(ctx, state, palette.accent, beatPulse);
+
+    // 2b. Soft additive glow pools (world-space)
+    this.drawWorldGlows(ctx, state, world, palette, subgenreMap, beatPulse);
 
     // 3. Hazard zones
     for (const hz of world.hazards) {
@@ -158,13 +402,16 @@ export class Renderer {
       this.drawPickup(ctx, p, state.elapsedSec);
     }
 
+    // 5b. Dash & high-combo afterimage ghosts behind player
+    this.drawAfterimages(ctx);
+
     // 6. Y-sorted entities (player + enemies/bosses)
     const drawList: Array<{ y: number; draw: () => void }> = [];
 
     const player = state.player;
     drawList.push({
       y: player.y,
-      draw: () => this.drawPlayer(ctx, state),
+      draw: () => this.drawPlayer(ctx, state, beatPulse),
     });
 
     for (const enemy of world.enemies) {
@@ -208,7 +455,21 @@ export class Renderer {
 
     ctx.restore(); // end camera transform
 
-    // 12. Subtle beat border flash on hitstop or strong beat
+    // 11b. Ambient drifting dust motes / music notes
+    this.drawAmbientDust(ctx, palette, beatPulse);
+
+    // 11c. Perimeter beat spectrum equalizer
+    this.drawPerimeterEqualizer(ctx, state, palette, beatPulse);
+
+    // 12. Chromatic edge flash & Katana ZERO radial speed lines on big hits / Groove 100
+    if (this.speedLineTimer > 0) {
+      this.drawSpeedLines(ctx, state, palette);
+    }
+    if (this.chromaFlashTimer > 0) {
+      this.drawChromaticEdges(ctx);
+    }
+
+    // Subtle beat border flash on hitstop
     if (world.hitstop > 0) {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
       ctx.fillRect(0, 0, INTERNAL_WIDTH, INTERNAL_HEIGHT);
@@ -446,7 +707,202 @@ export class Renderer {
     }
   }
 
-  private drawPlayer(ctx: CanvasRenderingContext2D, state: GameStateSnapshot): void {
+  private drawDecals(ctx: CanvasRenderingContext2D): void {
+    for (const d of this.decals) {
+      const lifeFrac = Math.max(0, Math.min(1, d.life / Math.max(0.01, d.maxLife)));
+      const x = Math.round(d.x);
+      const y = Math.round(d.y);
+      const r = Math.round(d.radius);
+
+      ctx.save();
+      ctx.globalAlpha = lifeFrac * (d.isBoss ? 0.34 : 0.24);
+      // Faint dark scorch base
+      ctx.fillStyle = '#09060f';
+      ctx.beginPath();
+      ctx.ellipse(x, y, r, Math.max(2, Math.round(r * 0.6)), 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tinted neon splatter speckles
+      ctx.fillStyle = d.color;
+      ctx.globalAlpha = lifeFrac * (d.isBoss ? 0.28 : 0.18);
+      for (let i = 0; i < (d.isBoss ? 7 : 4); i++) {
+        const ang = (d.seed + i * 2.39996) % (Math.PI * 2);
+        const dist = (0.35 + ((d.seed * (i + 3)) % 100) / 140) * r;
+        const sx = Math.round(x + Math.cos(ang) * dist);
+        const sy = Math.round(y + Math.sin(ang) * dist * 0.6);
+        const sz = i === 0 ? 3 : 2;
+        ctx.fillRect(sx, sy, sz, sz);
+      }
+      ctx.restore();
+    }
+  }
+
+  private drawWorldGlows(
+    ctx: CanvasRenderingContext2D,
+    state: GameStateSnapshot,
+    world: RenderWorld,
+    palette: GenreDefinition['palette'],
+    subgenreMap: Map<string, SubgenreModifier>,
+    beatPulse: number
+  ): void {
+    // Player spotlight glow
+    const playerGlow = state.player.groove >= 100 ? '#ffd84d' : palette.highlight;
+    this.drawGlow(ctx, state.player.x, state.player.y + 1, 22 + beatPulse * 7, playerGlow, 0.2 + beatPulse * 0.1);
+
+    // Boss menacing glow pool
+    for (const enemy of world.enemies) {
+      if (!enemy.isBoss) continue;
+      const firstSub = enemy.subgenres.length > 0 ? subgenreMap.get(enemy.subgenres[0]) : undefined;
+      this.drawGlow(
+        ctx,
+        enemy.x,
+        enemy.y + 2,
+        enemy.radius * 2.2 + beatPulse * 10,
+        firstSub?.colorTint ?? palette.accent,
+        0.24 + beatPulse * 0.12
+      );
+    }
+
+    // Hazards (acid / flame / nova / laser)
+    for (const hz of world.hazards) {
+      if (hz.kind === 'tar') continue;
+      const lifeFrac = Math.max(0, Math.min(1, hz.life / Math.max(0.01, hz.maxLife)));
+      const col = hz.kind === 'flame' ? '#ff6a1a' : hz.color;
+      this.drawGlow(ctx, hz.x, hz.y, hz.radius * 1.45, col, 0.18 * lifeFrac + 0.05);
+    }
+
+    // Pickups
+    for (const p of world.pickups) {
+      const col = p.kind === 'xp' ? '#42f5e6' : p.kind === 'heal' ? '#ff4d7d' : '#ffd84d';
+      this.drawGlow(ctx, p.x, p.y, 11 + beatPulse * 2, col, 0.22);
+    }
+
+    // Active projectiles
+    for (const proj of world.projectiles) {
+      this.drawGlow(ctx, proj.x, proj.y, proj.radius * 3.2, proj.color, 0.22);
+    }
+  }
+
+  private drawAfterimages(ctx: CanvasRenderingContext2D): void {
+    for (const g of this.afterimages) {
+      const t = Math.max(0, Math.min(1, g.life / Math.max(0.01, g.maxLife)));
+      const sprite = getPlayerHitFlashSprite(g.frame, g.facing, g.attacking);
+      const drawX = Math.round(g.x - sprite.width / 2);
+      const drawY = Math.round(g.y - sprite.height / 2 - 2);
+      ctx.save();
+      ctx.globalAlpha = t * 0.34;
+      ctx.drawImage(sprite, drawX, drawY);
+      ctx.restore();
+      this.drawGlow(ctx, g.x, g.y, 12, g.color, t * 0.16);
+    }
+  }
+
+  private drawAmbientDust(
+    ctx: CanvasRenderingContext2D,
+    palette: GenreDefinition['palette'],
+    beatPulse: number
+  ): void {
+    ctx.save();
+    for (const m of this.dustMotes) {
+      const twinkle = 0.75 + 0.25 * Math.sin(this.lastElapsedSec * 3.5 + m.phase);
+      ctx.globalAlpha = m.alpha * twinkle * (0.85 + beatPulse * 0.45);
+      const rx = Math.round(m.x);
+      const ry = Math.round(m.y);
+      ctx.fillStyle = m.isNote ? palette.highlight : palette.accent;
+      if (m.isNote) {
+        // Tiny pixel music note
+        ctx.fillRect(rx, ry, 2, 1);
+        ctx.fillRect(rx + 1, ry - 2, 1, 2);
+      } else {
+        ctx.fillRect(rx, ry, m.size, m.size);
+      }
+    }
+    ctx.restore();
+  }
+
+  private drawPerimeterEqualizer(
+    ctx: CanvasRenderingContext2D,
+    state: GameStateSnapshot,
+    palette: GenreDefinition['palette'],
+    beatPulse: number
+  ): void {
+    const bars = 24;
+    const barW = Math.floor(INTERNAL_WIDTH / bars);
+    const energy = 0.3 + beatPulse * 0.75 + Math.min(0.45, state.combo * 0.015);
+    const t = state.elapsedSec;
+
+    ctx.save();
+    for (let i = 0; i < bars; i++) {
+      const wave =
+        0.35 +
+        0.45 * Math.abs(Math.sin(t * 7.5 + i * 0.55)) +
+        0.2 * Math.abs(Math.cos(t * 11 - i * 0.38));
+      const h = Math.max(1, Math.round(wave * energy * (state.player.groove >= 100 ? 9 : 6)));
+      const x = i * barW + 1;
+      const w = Math.max(2, barW - 3);
+      const color = i % 2 === 0 ? palette.accent : palette.highlight;
+
+      // Bottom edge bars
+      ctx.globalAlpha = 0.26 + beatPulse * 0.2;
+      ctx.fillStyle = color;
+      ctx.fillRect(x, INTERNAL_HEIGHT - h, w, h);
+
+      // Crisp bright cap pixel
+      ctx.globalAlpha = 0.55 + beatPulse * 0.3;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(x, INTERNAL_HEIGHT - h, w, 1);
+
+      // Mirrored subtle top edge bars
+      const th = Math.max(1, Math.round(h * 0.55));
+      ctx.globalAlpha = 0.14 + beatPulse * 0.12;
+      ctx.fillStyle = color;
+      ctx.fillRect(x, 0, w, th);
+    }
+    ctx.restore();
+  }
+
+  private drawSpeedLines(
+    ctx: CanvasRenderingContext2D,
+    state: GameStateSnapshot,
+    palette: GenreDefinition['palette']
+  ): void {
+    const alpha = Math.max(0, Math.min(0.42, (this.speedLineTimer / 0.16) * 0.35));
+    if (alpha <= 0.01) return;
+    const cx = INTERNAL_WIDTH / 2;
+    const cy = INTERNAL_HEIGHT / 2;
+    const count = 18;
+    const col = state.player.groove >= 100 ? '#ffd84d' : palette.highlight;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 1;
+    for (let i = 0; i < count; i++) {
+      const ang = (i / count) * Math.PI * 2 + Math.floor(state.elapsedSec * 24) * 0.17;
+      const innerR = 92 + ((i * 29) % 36);
+      const outerR = INTERNAL_WIDTH * 0.65;
+      ctx.beginPath();
+      ctx.moveTo(Math.round(cx + Math.cos(ang) * innerR), Math.round(cy + Math.sin(ang) * innerR));
+      ctx.lineTo(Math.round(cx + Math.cos(ang) * outerR), Math.round(cy + Math.sin(ang) * outerR));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private drawChromaticEdges(ctx: CanvasRenderingContext2D): void {
+    const alpha = Math.max(0, Math.min(0.28, (this.chromaFlashTimer / 0.12) * 0.28));
+    if (alpha <= 0.01) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#ff2a6d';
+    ctx.fillRect(0, 0, 4, INTERNAL_HEIGHT);
+    ctx.fillStyle = '#05d9e8';
+    ctx.fillRect(INTERNAL_WIDTH - 4, 0, 4, INTERNAL_HEIGHT);
+    ctx.restore();
+  }
+
+  private drawPlayer(ctx: CanvasRenderingContext2D, state: GameStateSnapshot, beatPulse: number): void {
     const p = state.player;
     const x = Math.round(p.x);
     const y = Math.round(p.y);
@@ -470,7 +926,14 @@ export class Renderer {
         ? getPlayerHitFlashSprite(frame, p.facing, attacking)
         : getPlayerSprite(frame, p.facing, attacking);
 
-    ctx.drawImage(sprite, Math.round(x - sprite.width / 2), Math.round(y - sprite.height / 2 - 2));
+    // Subtle beat-synced squash-and-stretch anchored near feet
+    const squash = beatPulse * 0.08 + (attacking ? 0.06 : 0);
+    const scaleX = 1 + squash;
+    const scaleY = 1 - squash;
+    const dw = Math.max(1, Math.round(sprite.width * scaleX));
+    const dh = Math.max(1, Math.round(sprite.height * scaleY));
+    const footY = y + 8;
+    ctx.drawImage(sprite, Math.round(x - dw / 2), Math.round(footY - dh), dw, dh);
   }
 
   private drawEnemy(
@@ -500,22 +963,23 @@ export class Renderer {
     );
     ctx.fill();
 
-    // Boss imposing beat aura
+    // Boss imposing beat aura (dual pulsing ground rings)
     if (enemy.isBoss) {
       ctx.save();
-      ctx.strokeStyle = tint ?? palette.highlight;
-      ctx.globalAlpha = 0.45 + beatPulse * 0.4;
+      const auraColor = tint ?? palette.highlight;
+      const baseRx = enemy.radius + 7 + beatPulse * 5;
+      const baseRy = (enemy.radius + 7) * 0.48 + beatPulse * 2;
+      ctx.strokeStyle = auraColor;
+      ctx.globalAlpha = 0.25 + beatPulse * 0.25;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(x, y + Math.round(enemy.radius * 0.52), Math.round(baseRx + 4), Math.round(baseRy + 2), 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.globalAlpha = 0.5 + beatPulse * 0.4;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.ellipse(
-        x,
-        y + Math.round(enemy.radius * 0.5),
-        Math.round(enemy.radius + 5 + beatPulse * 4),
-        Math.round((enemy.radius + 5) * 0.48),
-        0,
-        0,
-        Math.PI * 2
-      );
+      ctx.ellipse(x, y + Math.round(enemy.radius * 0.52), Math.round(baseRx), Math.round(baseRy), 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     } else if (tint) {
@@ -546,7 +1010,35 @@ export class Renderer {
 
     const drawX = Math.round(x - sprite.width / 2);
     const drawY = Math.round(y - sprite.height / 2 - (enemy.isBoss ? 2 : 0));
-    ctx.drawImage(sprite, drawX, drawY);
+
+    // Subtle beat-synced squash-and-stretch anchored at enemy base
+    const hitSquash = enemy.hitFlashTimer > 0 ? 0.14 : 0;
+    const phaseBeat = Math.max(0, beatPulse - ((enemy.uid & 1) * 0.18));
+    const squash = (enemy.isBoss ? phaseBeat * 0.06 : phaseBeat * 0.11) + hitSquash;
+    const dw = Math.max(1, Math.round(sprite.width * (1 + squash)));
+    const dh = Math.max(1, Math.round(sprite.height * (1 - squash)));
+    const baseY = drawY + sprite.height;
+    ctx.drawImage(sprite, Math.round(x - dw / 2), Math.round(baseY - dh), dw, dh);
+
+    // Subtle shimmering crown / beat halo above bosses
+    if (enemy.isBoss) {
+      const haloY = drawY - 4 + Math.round(Math.sin(state.elapsedSec * 6 + enemy.uid) * 1);
+      const haloW = Math.round(10 + beatPulse * 4);
+      ctx.save();
+      ctx.globalAlpha = 0.55 + beatPulse * 0.4;
+      ctx.strokeStyle = '#ffd84d';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(x, haloY, haloW, 3, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      // Shimmering sparkles along the halo
+      const sparkOffset = Math.sin(state.elapsedSec * 9 + enemy.uid) * haloW * 0.8;
+      ctx.fillStyle = '#fff9c4';
+      ctx.fillRect(Math.round(x + sparkOffset), haloY - 1, 2, 2);
+      ctx.fillStyle = tint ?? palette.highlight;
+      ctx.fillRect(Math.round(x - sparkOffset), haloY, 2, 1);
+      ctx.restore();
+    }
 
     // Slow indicator ring
     if (enemy.slowTimer > 0) {
