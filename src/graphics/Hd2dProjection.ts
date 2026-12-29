@@ -14,8 +14,10 @@ export interface Hd2dPoint {
   depth: number;
 }
 
+const MAX_NEAR_DEPTH = 2.2;
+
 function clampDepth(d: number): number {
-  return d < -1.25 ? -1.25 : d > 1.25 ? 1.25 : d;
+  return d > MAX_NEAR_DEPTH ? MAX_NEAR_DEPTH : d;
 }
 
 /** Projects a world-space point (wx, wy, wz) onto the 480×270 HD-2D viewport. */
@@ -49,7 +51,7 @@ export function unprojectHd2d(
 ): { wx: number; wy: number } {
   const halfH = viewH * 0.5;
   const dy = sy - viewH * HD2D_CENTER_Y_RATIO;
-  const denom = Math.max(0.18, HD2D_Y_SQUASH + (dy * HD2D_TILT) / halfH);
+  const denom = Math.max(0.05, HD2D_Y_SQUASH + (dy * HD2D_TILT) / halfH);
   const ry = dy / denom;
   const depth = clampDepth(ry / halfH);
   const scale = 1 / (1 - depth * HD2D_TILT);

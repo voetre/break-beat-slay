@@ -1816,7 +1816,7 @@ export class Renderer {
     const startSy = Math.max(0, Math.floor(topP.sy));
     const endSy = Math.min(INTERNAL_HEIGHT, Math.ceil(botP.sy));
 
-    for (let sy = startSy; sy < endSy; sy += 2) {
+    for (let sy = startSy; sy < endSy; sy += 1) {
       const { wy } = unprojectHd2d(INTERNAL_WIDTH * 0.5, sy, camCX, camCY);
       if (wy < 0 || wy > world.height) continue;
       const pL = projectHd2d(0, wy, 0, camCX, camCY);
@@ -1826,15 +1826,16 @@ export class Renderer {
       if (right <= left) continue;
 
       const sc = pL.scale;
+      const wxStart = Math.max(0, (left - INTERNAL_WIDTH * 0.5) / sc + camCX);
+      const wxEnd = Math.min(world.width, (right - INTERNAL_WIDTH * 0.5) / sc + camCX);
+      if (wxEnd <= wxStart) continue;
+
       const tileY = ((wy % 32) + 32) % 32;
       ctx.save();
-      ctx.beginPath();
-      ctx.rect(left, sy, right - left, 2);
-      ctx.clip();
       ctx.translate(INTERNAL_WIDTH * 0.5 - camCX * sc, sy - tileY);
       ctx.scale(sc, 1);
       ctx.fillStyle = pattern;
-      ctx.fillRect(0, tileY, world.width, 2);
+      ctx.fillRect(wxStart, tileY, wxEnd - wxStart, 1);
       ctx.restore();
     }
 
