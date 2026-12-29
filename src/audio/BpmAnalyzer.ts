@@ -1,4 +1,4 @@
-import type { SongTrack } from '../types/game';
+import type { SongTerrainProfile, SongTrack } from '../types/game';
 
 export interface BpmAnalysisResult {
   bpm: number;
@@ -6,6 +6,7 @@ export interface BpmAnalysisResult {
   found: boolean;
   genreHint?: string;
   confidence?: number;
+  terrainProfile?: SongTerrainProfile;
 }
 
 const BPM_CACHE_KEY = 'bbs_bpm_cache_v1';
@@ -183,7 +184,60 @@ export function detectBpmFromPcm(samples: Float32Array, sampleRate: number): { b
   };
 }
 
-export function analyzeAudioBuffer(buf: AudioBuffer): { bpm: number; confidence: number } {
+/** Extracts 64 normalized frequency-band slices from PCM to sculpt 3D terrain heightmaps. */
+export function extractTerrainProfileFromPcm(samples: Float32Array, sampleRate: number): SongTerrainProfile {
+  const SLICES = 64;
+  const bass = new Array<number>(SLICES).fill(0);
+  const mids = new Array<number>(SLICES).fill(0);
+  const highs = new Array<number>(SLICES).fill(0);
+  if (samples.length < SLICES || sampleRate <= 0) {
+    return { bass, mids, highs, dynamicRange: 0 };
+  }
+
+  const aLo = 1 - Math.exp((-2 * Math.PI * 180) / sampleRate);
+  const aHi = 1 - Math.exp((-2 * Math.PI * 2500) / sampleRate);
+  const chunk = Math.floor(samples.length / SLICES);
+
+  let lpLo = 0;
+  let lpHi = 0;
+  for (let s = 0; s < SLICES; s++) {
+    const start = s * chunk;
+    const end = s === SLICES - 1 ? samples.length : start + chunk;
+    let sumB = 0;
+    let sumM = 0;
+    let sumH = 0;
+    for (let i = start; i < end; i++) {
+      const x = samples[i];
+      lpLo += aLo * (x - lpLo);
+      lpHi += aHi * (x - lpHi);
+      const mid = lpHi - lpLo;
+      const hi = x - lpHi;
+      sumB += lpLo * lpLo;
+      sumM += mid * mid;
+      sumH += hi * hi;
+    }
+    const n = Math.max(1, end - start);
+    bass[s] = Math.sqrt(sumB / n);
+    mids[s] = Math.sqrt(sumM / n);
+    highs[s] = Math.sqrt(sumH / n);
+  }
+
+  const normalize = (arr: number[]): number[] => {
+    const max = Math.max(1e-6, ...arr);
+    const min = Math.min(...arr);
+    const span = Math.max(1e-6, max - min);
+    return arr.map((v) => Math.max(0, Math.min(1, (v - min) / span)));
+  };
+
+  const nB = normalize(bass);
+  const nM = normalize(mids);
+  const nH = normalize(highs);
+  const rmsAll = bass.map((b, i) => (b + mids[i] + highs[i]) / 3);
+  const dr = Math.max(0, Math.min(1, (Math.max(...rmsAll) - Math.min(...rmsAll)) / Math.max(1e-6, Math.max(...rmsAll))));
+  return { bass: nB, mids: nM, highs: nH, dynamicRange: dr };
+}
+
+export function analyzeAudioBuffer(buf: AudioBuffer): { bpm: number; confidence: number; terrainProfile: SongTerrainProfile } {
   const maxSamples = Math.min(buf.length, Math.floor(buf.sampleRate * 35));
   const chCount = Math.max(1, buf.numberOfChannels);
   const mono = new Float32Array(maxSamples);
@@ -193,10 +247,11 @@ export function analyzeAudioBuffer(buf: AudioBuffer): { bpm: number; confidence:
       mono[i] += ch[i] / chCount;
     }
   }
-  return detectBpmFromPcm(mono, buf.sampleRate);
+  const bpmRes = detectBpmFromPcm(mono, buf.sampleRate);
+  return { ...bpmRes, terrainProfile: extractTerrainProfileFromPcm(mono, buf.sampleRate) };
 }
 
-async function decodeAndAnalyze(arrayBuf: ArrayBuffer): Promise<{ bpm: number; confidence: number }> {
+async function decodeAndAnalyze(arrayBuf: ArrayBuffer): Promise<{ bpm: number; confidence: number; terrainProfile: SongTerrainProfile }> {
   const AudioCtx =
     typeof window !== 'undefined'
       ? window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
@@ -252,9 +307,9 @@ export async function preAnalyzeTrackBpm(
       const res = await fetchWithTimeout(localUrl, 5000, opts?.signal);
       const buf = await res.arrayBuffer();
       opts?.onStatus?.('COMPUTING SPECTRAL FLUX BPM…');
-      const { bpm, confidence } = await decodeAndAnalyze(buf);
+      const { bpm, confidence, terrainProfile } = await decodeAndAnalyze(buf);
       setCachedTrackBpm(key, bpm);
-      return { bpm, source: 'audio-dsp', found: true, confidence };
+      return { bpm, source: 'audio-dsp', found: true, confidence, terrainProfile };
     } catch {
       return { bpm: track.bpm, source: 'fallback', found: false };
     }
@@ -278,7 +333,7 @@ export async function preAnalyzeTrackBpm(
       const audioRes = await fetchWithTimeout(match.previewUrl, 4500, opts?.signal);
       if (!audioRes.ok) return { bpm: track.bpm, source: 'fallback', found: false };
       const arr = await audioRes.arrayBuffer();
-      const { bpm, confidence } = await decodeAndAnalyze(arr);
+      const { bpm, confidence, terrainProfile } = await decodeAndAnalyze(arr);
       setCachedTrackBpm(key, bpm);
       return {
         bpm,
@@ -286,6 +341,7 @@ export async function preAnalyzeTrackBpm(
         found: true,
         genreHint: match.primaryGenreName,
         confidence,
+        terrainProfile,
       };
     } catch {
       return { bpm: track.bpm, source: 'fallback', found: false };
