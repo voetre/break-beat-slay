@@ -117,6 +117,8 @@ const input = {
   aimSource: 'pointer' as 'pointer' | 'pad',
   /** True while gamepad focus ring & hints are active. */
   padMode: false,
+  /** True once any touch pointerdown has been observed. */
+  seenTouch: false,
   wasPadConnected: false,
   /** Gamepad menu navigation: held direction & repeat timer. */
   navDirX: 0,
@@ -133,19 +135,44 @@ function setPadMode(active: boolean): void {
   if (typeof document !== 'undefined') {
     document.body.classList.toggle('pad-active', active);
   }
+  syncTouchControls();
 }
 
 const gamepad = new GamepadInput();
-const touch: TouchControls | null = TouchControls.shouldShow()
-  ? new TouchControls({
+let touch: TouchControls | null = null;
+
+function ensureTouchControls(): TouchControls {
+  if (!touch) {
+    touch = new TouchControls({
       onAttack: () => run?.view.engine.triggerAttack(),
       onDash: () => run?.view.engine.triggerDash(),
       onBreak: () => triggerBreak(),
-    })
-  : null;
-if (touch) {
-  uiRoot.appendChild(touch.el);
-  document.body.classList.add('has-touch-controls');
+      onTapBpm: () => tapBpm(),
+      onBuild: () => run?.hud.toggleDrawer(),
+    });
+    uiRoot.appendChild(touch.el);
+  }
+  return touch;
+}
+
+function syncTouchControls(): void {
+  const mode = settings().touchControls ?? 'auto';
+  const enabled = TouchControls.shouldShow(mode, input.seenTouch);
+  const suppressedByPad = input.padMode && mode !== 'on';
+  const visible = enabled && !suppressedByPad && screen === 'game' && !modal;
+  if (enabled) {
+    const tc = ensureTouchControls();
+    tc.setHapticsEnabled(settings().controllerRumble !== false);
+    tc.setVisible(visible);
+    if (tc.el.parentElement !== uiRoot || uiRoot.lastElementChild !== tc.el) {
+      uiRoot.appendChild(tc.el);
+    }
+  } else {
+    touch?.setVisible(false);
+  }
+  if (typeof document !== 'undefined') {
+    document.body.classList.toggle('has-touch-controls', visible);
+  }
 }
 
 deck.onFallback = (reason) => toast(uiRoot, `Audio unavailable (${reason}) — PS1 Synth takes over.`, 3200);
@@ -170,6 +197,7 @@ function applySettings(s: GameSettings): void {
   document.body.classList.toggle('crt-on', s.crtScanlines && screen !== 'game');
   deck.setVolumes({ master: s.masterVolume, music: s.musicVolume, sfx: s.sfxVolume });
   run?.view.engine.setSettings(s);
+  syncTouchControls();
 }
 
 function updateSettings(patch: Partial<GameSettings>): void {
@@ -189,8 +217,6 @@ function setScreen(next: Screen, el: HTMLElement): void {
   screen = next;
   uiRoot.appendChild(el);
   canvas.style.visibility = next === 'game' ? 'visible' : 'hidden';
-  touch?.setVisible(next === 'game');
-  if (touch) uiRoot.appendChild(touch.el); // keep the overlay above the freshly mounted HUD
   applySettings(settings());
 }
 
@@ -198,6 +224,7 @@ function openModal(m: KeyModal): void {
   closeModal();
   modal = m;
   uiRoot.appendChild(m.el);
+  syncTouchControls();
 }
 
 function closeModal(): void {
@@ -205,6 +232,7 @@ function closeModal(): void {
   modal.destroy?.();
   modal.el.remove();
   modal = null;
+  syncTouchControls();
 }
 
 function importSave(raw: string): boolean {
@@ -1165,12 +1193,16 @@ function frame(now: number): void {
     const ky = (k.has('s') || k.has('arrowdown') ? 1 : 0) - (k.has('w') || k.has('arrowup') ? 1 : 0);
     engine.move(clamp(kx + pad.moveX + tm.x, -1, 1), clamp(ky + pad.moveY + tm.y, -1, 1));
 
-    // Aim priority: right stick > stick / touch D-PAD heading > mouse / last tap.
+    // Aim priority: right stick > touch SLASH drag-aim > stick / touch D-PAD heading > mouse / last tap.
+    const touchAim = touch?.getAimAngle() ?? null;
     const hx = pad.moveX + tm.x;
     const hy = pad.moveY + tm.y;
     if (pad.aimAngle !== null) {
       input.aimSource = 'pad';
       engine.aim(pad.aimAngle);
+    } else if (touchAim !== null) {
+      input.aimSource = 'pad';
+      engine.aim(touchAim);
     } else if (Math.hypot(hx, hy) > 0.05) {
       input.aimSource = 'pad';
       engine.aim(Math.atan2(hy, hx));
@@ -1205,6 +1237,7 @@ function frame(now: number): void {
     deck.tick();
     const snap = r.view.render(settings(), deck.synth.getSpectrum?.() ?? null);
     r.hud.update(snap);
+    touch?.updateState(snap);
     driveIntensity(snap);
 
     if (canRumble && inPlay) {
@@ -1327,7 +1360,18 @@ function rescanGamepad(): void {
 
 window.addEventListener('focus', rescanGamepad);
 window.addEventListener('pageshow', rescanGamepad);
-window.addEventListener('pointerdown', () => { if (!gamepad.connected) rescanGamepad(); }, { passive: true });
+window.addEventListener(
+  'pointerdown',
+  (e) => {
+    if (e.pointerType === 'touch' && !input.seenTouch) {
+      input.seenTouch = true;
+      setPadMode(false);
+      syncTouchControls();
+    }
+    if (!gamepad.connected) rescanGamepad();
+  },
+  { passive: true },
+);
 window.addEventListener('keydown', () => { if (!gamepad.connected) rescanGamepad(); }, { passive: true });
 
 window.addEventListener('gamepadconnected', (e) => {
@@ -1361,6 +1405,7 @@ canvas.addEventListener('pointermove', (e) => {
 canvas.addEventListener('pointerdown', (e) => {
   const r = run;
   if (!r || modal) return;
+  if (e.pointerType === 'touch' && touch?.isVisible()) return;
   input.pointerX = e.clientX;
   input.pointerY = e.clientY;
   input.aimSource = 'pointer';

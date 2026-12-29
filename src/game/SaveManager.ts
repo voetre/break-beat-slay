@@ -58,6 +58,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   beatTrackerStyle: 'foot_rail',
   controllerRumble: true,
   hd2dMode: true,
+  touchControls: 'auto',
 };
 
 export function createDefaultSave(): ResolvedSaveData {
@@ -153,6 +154,10 @@ function sanitizeSettings(v: unknown): GameSettings {
         : d.beatTrackerStyle,
     controllerRumble: bool(s.controllerRumble, d.controllerRumble ?? true),
     hd2dMode: bool(s.hd2dMode, d.hd2dMode ?? true),
+    touchControls:
+      s.touchControls === 'auto' || s.touchControls === 'on' || s.touchControls === 'off'
+        ? s.touchControls
+        : (d.touchControls ?? 'auto'),
   };
 }
 

@@ -1,4 +1,4 @@
-import type { BeatTrackerStyle, GameSettings, SongTrack } from '../types/game';
+import type { BeatTrackerStyle, GameSettings, SongTrack, TouchControlsMode } from '../types/game';
 import { button, h, kbd } from './dom';
 
 export interface PauseHandlers {
@@ -84,6 +84,34 @@ export function settingsForm(settings: GameSettings, onChange: (patch: Partial<G
       { class: 'ps1-field' },
       h('span', { class: 'ps1-label' }, 'Beat Tracker'),
       trackerSelect,
+    ),
+  );
+  const touchOptions: { value: TouchControlsMode; label: string }[] = [
+    { value: 'auto', label: 'Auto (Phone / Touch)' },
+    { value: 'on', label: 'Always On' },
+    { value: 'off', label: 'Off' },
+  ];
+  const touchSelect = h(
+    'select',
+    {
+      class: 'ps1-select',
+      attrs: { 'aria-label': 'Mobile Controls mode' },
+      on: {
+        change: () => {
+          onChange({ touchControls: touchSelect.value as TouchControlsMode });
+        },
+      },
+    },
+    touchOptions.map((opt) =>
+      h('option', { attrs: { value: opt.value, selected: (settings.touchControls ?? 'auto') === opt.value } }, opt.label),
+    ),
+  );
+  list.appendChild(
+    h(
+      'div',
+      { class: 'ps1-field' },
+      h('span', { class: 'ps1-label' }, 'Mobile Controls'),
+      touchSelect,
     ),
   );
   for (const v of VOLUMES) {

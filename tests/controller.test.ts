@@ -7,6 +7,7 @@ import {
   GamepadInput,
   getPadGlyphs,
   getRumbleParams,
+  TouchControls,
 } from '../src/ui/GamepadInput';
 
 function makePad(overrides: {
@@ -242,5 +243,11 @@ describe('Controller support (GamepadInput)', () => {
     const fRescan = gp.rescan();
     expect(gp.connected).toBe(true);
     expect(fRescan.yPressed).toBe(true);
+  });
+
+  it('resolves TouchControls.shouldShow across auto/on/off modes', () => {
+    expect(TouchControls.shouldShow('on', false)).toBe(true);
+    expect(TouchControls.shouldShow('off', true)).toBe(false);
+    expect(TouchControls.shouldShow('auto', true)).toBe(true);
   });
 });

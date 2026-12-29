@@ -1,5 +1,6 @@
 import { BeatClock, PERFECT_WINDOW_MS } from '../audio/BeatClock';
 import { GENRES } from '../data/genres';
+import { CastleTerrain, isMetalCastleGenre } from './CastleTerrain';
 import { SUBGENRES } from '../data/subgenres';
 import { ENEMIES_BY_GENRE, BOSSES_BY_GENRE } from '../data/enemies';
 import { UPGRADES } from '../data/upgrades';
@@ -384,6 +385,7 @@ export interface RenderWorld {
   chests?: ReadonlyArray<BossChest>;
   stageProps?: ReadonlyArray<StageProp>;
   feverActive?: boolean;
+  castleTerrain?: CastleTerrain;
 }
 
 export interface GameEngineOptions {
@@ -756,6 +758,7 @@ export class GameEngine {
   private shrines: BeatShrine[] = [];
   private chests: BossChest[] = [];
   private stageProps: StageProp[] = [];
+  private castleTerrain: CastleTerrain | null = null;
   private crateTimer = CRATE_TRICKLE_SEC;
   private shrineTimer = SHRINE_RESPAWN_SEC;
   private vampiricTimer = 0;
@@ -784,6 +787,14 @@ export class GameEngine {
     this.seed = options.seed ?? Math.floor(Math.random() * 0xffffffff);
     this.rng = mulberry32(this.seed);
     this.genre = GENRES[this.track.parentGenre] ?? fallbackGenre(this.track.parentGenre);
+    if (isMetalCastleGenre(this.genre.id)) {
+      this.castleTerrain = new CastleTerrain(WORLD_WIDTH, WORLD_HEIGHT, {
+        key: `${this.track.id}|${this.track.title}|${this.track.artist}`,
+        bpm: this.track.bpm,
+        durationSec: this.track.durationSec,
+        subgenres: this.track.subgenres,
+      });
+    }
     this.loadContent();
     this.resetState();
     this.renderWorld = this.buildRenderWorld();
@@ -874,9 +885,12 @@ export class GameEngine {
     this.lastTriplet = -1;
     this.nextUid = 1;
     const startHp = this.startingMaxHp();
+    const spawnPos = this.castleTerrain
+      ? this.castleTerrain.findNearestSafe(WORLD_WIDTH / 2, WORLD_HEIGHT / 2, PLAYER_RADIUS)
+      : { x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 };
     this.player = {
-      x: WORLD_WIDTH / 2,
-      y: WORLD_HEIGHT / 2,
+      x: spawnPos.x,
+      y: spawnPos.y,
       vx: 0,
       vy: 0,
       aimAngle: 0,
@@ -1039,6 +1053,16 @@ export class GameEngine {
   setTrack(track: SongTrack): void {
     this.track = { ...track };
     this.genre = GENRES[this.track.parentGenre] ?? fallbackGenre(this.track.parentGenre);
+    if (isMetalCastleGenre(this.genre.id)) {
+      this.castleTerrain = new CastleTerrain(WORLD_WIDTH, WORLD_HEIGHT, {
+        key: `${this.track.id}|${this.track.title}|${this.track.artist}`,
+        bpm: this.track.bpm,
+        durationSec: this.track.durationSec,
+        subgenres: this.track.subgenres,
+      });
+    } else {
+      this.castleTerrain = null;
+    }
     this.loadContent();
     this.resetState();
     this.renderWorld = this.buildRenderWorld();
@@ -1707,18 +1731,18 @@ export class GameEngine {
 
   private spawnPosition(minDist: number): { x: number; y: number } {
     const p = this.player;
-    for (let attempt = 0; attempt < 8; attempt++) {
+    for (let attempt = 0; attempt < 16; attempt++) {
       const a = this.rng() * Math.PI * 2;
       const d = minDist + this.rng() * 120;
-      const x = clamp(p.x + Math.cos(a) * d, 30, WORLD_WIDTH - 30);
-      const y = clamp(p.y + Math.sin(a) * d, 30, WORLD_HEIGHT - 30);
+      const x = clamp(p.x + Math.cos(a) * d, 42, WORLD_WIDTH - 42);
+      const y = clamp(p.y + Math.sin(a) * d, 42, WORLD_HEIGHT - 42);
+      if (this.castleTerrain && this.castleTerrain.isBlockedAt(x, y, 14)) continue;
       if (dist2(x, y, p.x, p.y) >= (minDist * 0.6) ** 2) return { x, y };
     }
-    // Fallback: farthest corner.
-    return {
-      x: p.x < WORLD_WIDTH / 2 ? WORLD_WIDTH - 40 : 40,
-      y: p.y < WORLD_HEIGHT / 2 ? WORLD_HEIGHT - 40 : 40,
-    };
+    // Fallback: farthest corner (snapped to safe castle floor if active).
+    const fx = p.x < WORLD_WIDTH / 2 ? WORLD_WIDTH - 64 : 64;
+    const fy = p.y < WORLD_HEIGHT / 2 ? WORLD_HEIGHT - 64 : 64;
+    return this.castleTerrain ? this.castleTerrain.findNearestSafe(fx, fy, 14) : { x: fx, y: fy };
   }
 
   private earlyWarmup(floor: number): number {
@@ -1936,8 +1960,42 @@ export class GameEngine {
       p.vx += (tx - p.vx) * k;
       p.vy += (ty - p.vy) * k;
     }
-    p.x = clamp(p.x + p.vx * dt, p.radius, WORLD_WIDTH - p.radius);
-    p.y = clamp(p.y + p.vy * dt, p.radius, WORLD_HEIGHT - p.radius);
+    const nx = clamp(p.x + p.vx * dt, p.radius, WORLD_WIDTH - p.radius);
+    const ny = clamp(p.y + p.vy * dt, p.radius, WORLD_HEIGHT - p.radius);
+    if (this.castleTerrain) {
+      const prevZ = this.castleTerrain.sampleHeight(p.x, p.y);
+      const moved = this.castleTerrain.resolveMove(p.x, p.y, nx, ny, this.dashTimer > 0, p.radius, true);
+      p.x = moved.x;
+      p.y = moved.y;
+      const nextZ = this.castleTerrain.sampleHeight(p.x, p.y);
+      if (nextZ < prevZ - 14) {
+        // One-way ledge hop clearance nudge + stone dust landing puff
+        const md = Math.hypot(p.vx, p.vy) || 1;
+        const nudged = this.castleTerrain.resolveMove(
+          p.x,
+          p.y,
+          p.x + (p.vx / md) * 10,
+          p.y + (p.vy / md) * 10,
+          true,
+          p.radius,
+          true,
+        );
+        p.x = nudged.x;
+        p.y = nudged.y;
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2 + this.rng() * 0.4;
+          this.spawnParticle(p.x, p.y, Math.cos(a) * 34, Math.sin(a) * 24, '#a8a29e', 2.5, 0.28);
+        }
+      }
+      if (this.castleTerrain.isBlockedAt(p.x, p.y, p.radius)) {
+        const safe = this.castleTerrain.findNearestSafe(p.x, p.y, p.radius);
+        p.x = safe.x;
+        p.y = safe.y;
+      }
+    } else {
+      p.x = nx;
+      p.y = ny;
+    }
     const moving = Math.hypot(p.vx, p.vy);
     if (moving > 10) p.walkPhase = (p.walkPhase + dt * moving * 0.05) % (Math.PI * 2);
     if (Math.abs(this.moveX) > 0.1 && p.attackAnimTimer <= 0) p.facing = this.moveX > 0 ? 1 : -1;
@@ -3293,18 +3351,34 @@ export class GameEngine {
         e.vy += (ty - e.vy) * k;
       }
 
-      e.x += e.vx * dt;
-      e.y += e.vy * dt;
-      // Walls.
-      if (e.x < e.radius || e.x > WORLD_WIDTH - e.radius) {
-        e.x = clamp(e.x, e.radius, WORLD_WIDTH - e.radius);
-        e.vx = -e.vx;
-        if (e.archetype === 'bouncer') e.bounceAngle = Math.PI - e.bounceAngle;
-      }
-      if (e.y < e.radius || e.y > WORLD_HEIGHT - e.radius) {
-        e.y = clamp(e.y, e.radius, WORLD_HEIGHT - e.radius);
-        e.vy = -e.vy;
-        if (e.archetype === 'bouncer') e.bounceAngle = -e.bounceAngle;
+      const nx = clamp(e.x + e.vx * dt, e.radius, WORLD_WIDTH - e.radius);
+      const ny = clamp(e.y + e.vy * dt, e.radius, WORLD_HEIGHT - e.radius);
+      if (this.castleTerrain) {
+        const moved = this.castleTerrain.resolveMove(e.x, e.y, nx, ny, false, Math.min(e.radius, 12));
+        if (Math.abs(moved.x - e.x) < 0.05 && Math.abs(nx - e.x) > 0.2) {
+          e.vx = -e.vx;
+          if (e.archetype === 'bouncer') e.bounceAngle = Math.PI - e.bounceAngle;
+        }
+        if (Math.abs(moved.y - e.y) < 0.05 && Math.abs(ny - e.y) > 0.2) {
+          e.vy = -e.vy;
+          if (e.archetype === 'bouncer') e.bounceAngle = -e.bounceAngle;
+        }
+        e.x = moved.x;
+        e.y = moved.y;
+      } else {
+        e.x = nx;
+        e.y = ny;
+        // Walls.
+        if (e.x < e.radius || e.x > WORLD_WIDTH - e.radius) {
+          e.x = clamp(e.x, e.radius, WORLD_WIDTH - e.radius);
+          e.vx = -e.vx;
+          if (e.archetype === 'bouncer') e.bounceAngle = Math.PI - e.bounceAngle;
+        }
+        if (e.y < e.radius || e.y > WORLD_HEIGHT - e.radius) {
+          e.y = clamp(e.y, e.radius, WORLD_HEIGHT - e.radius);
+          e.vy = -e.vy;
+          if (e.archetype === 'bouncer') e.bounceAngle = -e.bounceAngle;
+        }
       }
 
       // Trails.
@@ -3818,6 +3892,7 @@ export class GameEngine {
       const d = 170 + this.arenaRng() * 380;
       const x = clamp(p.x + Math.cos(a) * d, 90, WORLD_WIDTH - 90);
       const y = clamp(p.y + Math.sin(a) * d, 90, WORLD_HEIGHT - 90);
+      if (this.castleTerrain && this.castleTerrain.isBlockedAt(x, y, 14)) continue;
       if (dist2(x, y, p.x, p.y) < 150 * 150) continue;
       if (this.crates.some((c) => dist2(c.x, c.y, x, y) < 70 * 70)) continue;
       if (this.shrines.some((s) => dist2(s.x, s.y, x, y) < (s.radius + 40) ** 2)) continue;
@@ -4145,8 +4220,12 @@ export class GameEngine {
 
   private updateCamera(_dt: number, _snap: boolean): void {
     const p = this.player;
-    this.camera.x = clamp(p.x - ARENA_WIDTH / 2, 0, WORLD_WIDTH - ARENA_WIDTH);
-    this.camera.y = clamp(p.y - ARENA_HEIGHT / 2, 0, WORLD_HEIGHT - ARENA_HEIGHT);
+    const minCamX = 220 - ARENA_WIDTH / 2;
+    const maxCamX = WORLD_WIDTH - 220 - ARENA_WIDTH / 2;
+    const minCamY = 130 - ARENA_HEIGHT / 2;
+    const maxCamY = WORLD_HEIGHT - 130 - ARENA_HEIGHT / 2;
+    this.camera.x = clamp(p.x - ARENA_WIDTH / 2, minCamX, maxCamX);
+    this.camera.y = clamp(p.y - ARENA_HEIGHT / 2, minCamY, maxCamY);
     if (this.settings.screenShake && this.trauma > 0) {
       const s = this.trauma * this.trauma * 4.5;
       this.camera.shakeX = Math.sin(this.time * 71.3) * Math.cos(this.time * 23.1) * s;
@@ -4352,6 +4431,7 @@ export class GameEngine {
       chests: this.chests,
       stageProps: this.stageProps,
       feverActive: this.feverTimer > 0,
+      castleTerrain: this.castleTerrain ?? undefined,
     };
   }
 
@@ -4388,5 +4468,6 @@ export class GameEngine {
     w.chests = this.chests;
     w.stageProps = this.stageProps;
     w.feverActive = this.feverTimer > 0;
+    w.castleTerrain = this.castleTerrain ?? undefined;
   }
 }

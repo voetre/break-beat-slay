@@ -650,6 +650,8 @@ export interface SongTimelineView {
   markers: SongTimelineMarker[];
 }
 
+export type TouchControlsMode = 'auto' | 'on' | 'off';
+
 export interface GameSettings {
   crtScanlines: boolean;
   screenShake: boolean;
@@ -664,6 +666,7 @@ export interface GameSettings {
   beatTrackerStyle?: BeatTrackerStyle;
   controllerRumble?: boolean;
   hd2dMode?: boolean;
+  touchControls?: TouchControlsMode;
 }
 
 /** Build state carried over between consecutive tracks in a playlist run. */

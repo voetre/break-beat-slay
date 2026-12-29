@@ -279,7 +279,7 @@ export class GameHUD {
         h('div', { class: 'deck-row' }, h('span', { class: 'lbl' }, 'VOL'), this.muteBtn, this.volSlider),
       ),
     );
-    if (window.matchMedia('(max-width: 720px)').matches) this.toggleDeck();
+    if (window.matchMedia('(max-width: 900px), (pointer: coarse)').matches) this.toggleDeck();
 
     this.el = h('div', { class: 'hud' }, top, this.drawer, beatWrap, this.deck);
 
@@ -298,7 +298,7 @@ export class GameHUD {
     window.addEventListener('keydown', this.onKeyDown);
   }
 
-  private toggleDrawer(force?: boolean): void {
+  public toggleDrawer(force?: boolean): void {
     const next = force ?? !this.drawerOpen;
     if (next === this.drawerOpen) return;
     this.drawerOpen = next;

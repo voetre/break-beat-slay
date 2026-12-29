@@ -1,4 +1,5 @@
 import { CHARACTERS } from '../data/characters';
+import { CastleTerrain, isMetalCastleGenre } from '../game/CastleTerrain';
 import { HD2D_Y_SQUASH, isInHd2dView, projectHd2d, unprojectHd2d } from './Hd2dProjection';
 import { Hd2dWebGlStage } from './Hd2dWebGlStage';
 import {
@@ -63,6 +64,7 @@ export interface RenderWorld {
   shrines?: ReadonlyArray<BeatShrine>;
   chests?: ReadonlyArray<BossChest>;
   stageProps?: ReadonlyArray<StageProp>;
+  castleTerrain?: CastleTerrain;
 }
 
 function drawOutlinedText(
@@ -250,6 +252,13 @@ export class Renderer {
   private scanlineCanvas: HTMLCanvasElement | null = null;
   private vignetteCanvas: HTMLCanvasElement | null = null;
   private glStage: Hd2dWebGlStage | null = null;
+  private cachedCastleKey = '';
+  private cachedCastle: CastleTerrain | null = null;
+  private lastPlayerGroundZ: number | null = null;
+  private playerHopTimer = 0;
+  private playerHopFromZ = 0;
+  private playerHopToZ = 0;
+  private lastRenderTime = 0;
   private glowCache = new Map<string, HTMLCanvasElement>();
   private afterimages: AfterimageGhost[] = [];
   private decals: FloorDecal[] = [];
@@ -1543,8 +1552,18 @@ export class Renderer {
   ): void {
     const camCX = camX + INTERNAL_WIDTH / 2;
     const camCY = camY + INTERNAL_HEIGHT / 2;
+    let castleTerrain = world.castleTerrain ?? null;
+    if (!castleTerrain && isMetalCastleGenre(genre.id)) {
+      const cKey = `${world.width}|${world.height}`;
+      if (cKey !== this.cachedCastleKey || !this.cachedCastle) {
+        this.cachedCastleKey = cKey;
+        this.cachedCastle = new CastleTerrain(world.width, world.height);
+      }
+      castleTerrain = this.cachedCastle;
+    }
+    const gz = (wx: number, wy: number) => (castleTerrain ? castleTerrain.sampleHeight(wx, wy) : 0);
 
-    // A. True 3D perspective-correct floor + extruded arena walls (WebGL with 2D fallback)
+    // A. True 3D perspective-correct floor + extruded arena/castle walls (WebGL with 2D fallback)
     if (!this.glStage) {
       this.glStage = new Hd2dWebGlStage(INTERNAL_WIDTH, INTERNAL_HEIGHT);
     }
@@ -1561,6 +1580,8 @@ export class Renderer {
       accentHex: palette.accent,
       highlightHex: palette.highlight,
       bgHex: palette.bg,
+      castleTerrain,
+      elapsedSec: state.elapsedSec,
     });
     if (glCanvas) {
       ctx.drawImage(glCanvas, 0, 0);
@@ -1571,7 +1592,7 @@ export class Renderer {
 
     // B. Ground-plane projected effects
     for (const d of this.decals) {
-      this.withHd2dGround(ctx, d.x, d.y, camCX, camCY, () => {
+      this.withHd2dGround(ctx, d.x, d.y, gz(d.x, d.y), camCX, camCY, () => {
         ctx.save();
         ctx.globalAlpha = Math.max(0, Math.min(0.65, d.life / Math.max(0.01, d.maxLife)));
         ctx.fillStyle = d.color;
@@ -1591,101 +1612,225 @@ export class Renderer {
     const stageProps = world.stageProps ?? arena?.stageProps ?? [];
 
     for (const s of shrines) {
-      if (isInHd2dView(s.x, s.y, camCX, camCY, s.radius + 160)) {
-        this.withHd2dGround(ctx, s.x, s.y, camCX, camCY, () =>
+      const sz = gz(s.x, s.y);
+      if (isInHd2dView(s.x, s.y, camCX, camCY, s.radius + 160, INTERNAL_WIDTH, INTERNAL_HEIGHT, sz)) {
+        this.withHd2dGround(ctx, s.x, s.y, sz, camCX, camCY, () =>
           this.drawShrineRing(ctx, s, state.elapsedSec, beatPulse, palette.highlight)
         );
       }
     }
 
-    this.withHd2dGround(ctx, state.player.x, state.player.y, camCX, camCY, () =>
+    this.withHd2dGround(ctx, state.player.x, state.player.y, gz(state.player.x, state.player.y), camCX, camCY, () =>
       this.drawBeatPulseRing(ctx, state, palette.accent, beatPulse)
     );
 
     for (const hz of world.hazards) {
-      this.withHd2dGround(ctx, hz.x, hz.y, camCX, camCY, () => this.drawHazard(ctx, hz, state.elapsedSec));
+      this.withHd2dGround(ctx, hz.x, hz.y, gz(hz.x, hz.y), camCX, camCY, () => this.drawHazard(ctx, hz, state.elapsedSec));
     }
 
     for (const e of world.enemies) {
-      if (e.telegraphTimer > 0 && isInHd2dView(e.x, e.y, camCX, camCY, 80)) {
-        this.withHd2dGround(ctx, e.x, e.y, camCX, camCY, () => this.drawTelegraph(ctx, e, beatPulse));
+      const ez = gz(e.x, e.y);
+      if (e.telegraphTimer > 0 && isInHd2dView(e.x, e.y, camCX, camCY, 80, INTERNAL_WIDTH, INTERNAL_HEIGHT, ez)) {
+        this.withHd2dGround(ctx, e.x, e.y, ez, camCX, camCY, () => this.drawTelegraph(ctx, e, beatPulse));
       }
     }
 
     for (const p of world.pickups) {
-      if (isInHd2dView(p.x, p.y, camCX, camCY, 40)) {
-        this.withHd2dBillboard(ctx, p.x, p.y, 2, camCX, camCY, () => this.drawPickup(ctx, p, state.elapsedSec));
+      const pz = gz(p.x, p.y);
+      if (isInHd2dView(p.x, p.y, camCX, camCY, 40, INTERNAL_WIDTH, INTERNAL_HEIGHT, pz)) {
+        const occluded = castleTerrain?.isOccludedBy3D(p.x, p.y, pz) ?? false;
+        this.withHd2dBillboard(ctx, p.x, p.y, pz + 2, camCX, camCY, () => {
+          if (occluded) {
+            ctx.save();
+            ctx.globalAlpha = 0.28;
+            ctx.filter = 'brightness(0.5) saturate(0.6)';
+            this.drawPickup(ctx, p, state.elapsedSec);
+            ctx.restore();
+          } else {
+            this.drawPickup(ctx, p, state.elapsedSec);
+          }
+        });
       }
     }
 
     for (const g of this.afterimages) {
-      this.withHd2dBillboard(ctx, g.x, g.y, 0, camCX, camCY, () => {
+      this.withHd2dBillboard(ctx, g.x, g.y, gz(g.x, g.y), camCX, camCY, () => {
         const cls = state.characterId ? CHARACTERS[state.characterId as keyof typeof CHARACTERS] : undefined;
         const spr = getPlayerSprite(g.frame, g.facing, g.attacking, cls?.primaryColor, cls?.accentColor, cls?.visorColor, cls?.weaponStyle);
         ctx.save();
         ctx.globalAlpha = (g.life / Math.max(0.01, g.maxLife)) * 0.42;
         ctx.drawImage(spr, Math.round(g.x - spr.width / 2), Math.round(g.y + 8 - spr.height));
         ctx.restore();
-      });
+      }, 8);
     }
 
     // C. Y-sorted upright HD-2D billboard sprites with directional shadows & beat bounce
     const drawList: Array<{ y: number; draw: () => void }> = [];
     const p = state.player;
-    const pHop = Math.hypot(p.vx, p.vy) > 10 ? beatPulse * 2.4 : beatPulse * 0.9;
+    const pBaseZ = gz(p.x, p.y);
+    const dt = state.elapsedSec >= this.lastRenderTime ? Math.min(0.05, state.elapsedSec - this.lastRenderTime) : 0;
+    this.lastRenderTime = state.elapsedSec;
+    if (state.elapsedSec < 0.2) this.lastPlayerGroundZ = null;
+    if (this.lastPlayerGroundZ !== null && pBaseZ < this.lastPlayerGroundZ - 14) {
+      this.playerHopFromZ = this.lastPlayerGroundZ;
+      this.playerHopToZ = pBaseZ;
+      this.playerHopTimer = 0.24;
+    }
+    this.lastPlayerGroundZ = pBaseZ;
+
+    let pVisualZ = pBaseZ + (Math.hypot(p.vx, p.vy) > 10 ? beatPulse * 2.4 : beatPulse * 0.9);
+    let pShadowR = 9;
+    if (this.playerHopTimer > 0) {
+      this.playerHopTimer = Math.max(0, this.playerHopTimer - dt);
+      const u = 1 - this.playerHopTimer / 0.24;
+      const arc = Math.sin(u * Math.PI);
+      pVisualZ = this.playerHopFromZ + (this.playerHopToZ - this.playerHopFromZ) * u + arc * 18;
+      pShadowR = 9 * (1 - arc * 0.3);
+    }
+
     drawList.push({
       y: p.y,
       draw: () => {
-        this.drawHd2dDirectionalShadow(ctx, p.x, p.y, 9, camCX, camCY);
-        this.withHd2dBillboard(ctx, p.x, p.y, pHop, camCX, camCY, () => this.drawPlayer(ctx, state, beatPulse));
+        const occluded = castleTerrain?.isOccludedBy3D(p.x, p.y, pBaseZ) ?? false;
+        if (!occluded) {
+          this.drawHd2dDirectionalShadow(ctx, p.x, p.y, pBaseZ, pShadowR, camCX, camCY);
+        }
+        this.withHd2dBillboard(ctx, p.x, p.y, pVisualZ, camCX, camCY, () => {
+          if (occluded) {
+            ctx.save();
+            ctx.globalAlpha = 0.36;
+            ctx.filter = 'brightness(0.55) saturate(0.65)';
+            this.drawPlayer(ctx, state, beatPulse);
+            ctx.restore();
+          } else {
+            this.drawPlayer(ctx, state, beatPulse);
+          }
+        }, 8);
       },
     });
 
+    if (castleTerrain) {
+      for (const b of castleTerrain.braziers) {
+        if (!isInHd2dView(b.x, b.y, camCX, camCY, 60, INTERNAL_WIDTH, INTERNAL_HEIGHT, b.z + 18)) continue;
+        drawList.push({
+          y: b.y,
+          draw: () => {
+            this.withHd2dBillboard(ctx, b.x, b.y, b.z + 18, camCX, camCY, () => {
+              const flick = Math.round(Math.sin(state.elapsedSec * 12 + b.x) * 2 + beatPulse * 3);
+              ctx.save();
+              ctx.fillStyle = 'rgba(255, 110, 20, 0.28)';
+              ctx.beginPath();
+              ctx.arc(b.x, b.y - 6, 16 + flick, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#ff5e1f';
+              ctx.fillRect(Math.round(b.x - 4), Math.round(b.y - 8 - flick), 8, 8 + flick);
+              ctx.fillStyle = '#fde047';
+              ctx.fillRect(Math.round(b.x - 2), Math.round(b.y - 5 - Math.max(0, flick - 2)), 4, 5 + Math.max(0, flick - 2));
+              ctx.restore();
+            });
+          },
+        });
+      }
+
+      for (const t of castleTerrain.torches) {
+        if (!isInHd2dView(t.x, t.y, camCX, camCY, 60, INTERNAL_WIDTH, INTERNAL_HEIGHT, t.z + 7)) continue;
+        drawList.push({
+          y: t.y,
+          draw: () => {
+            this.withHd2dBillboard(ctx, t.x, t.y, t.z + 7, camCX, camCY, () => {
+              const flick = Math.round(Math.sin(state.elapsedSec * 14 + t.x * 0.37) * 1.5 + beatPulse * 2);
+              ctx.save();
+              ctx.fillStyle = 'rgba(255, 130, 35, 0.24)';
+              ctx.beginPath();
+              ctx.arc(t.x, t.y - 4, 13 + flick, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#ff5e1f';
+              ctx.fillRect(Math.round(t.x - 3), Math.round(t.y - 6 - flick), 6, 6 + flick);
+              ctx.fillStyle = '#fde047';
+              ctx.fillRect(Math.round(t.x - 1.5), Math.round(t.y - 4 - Math.max(0, flick - 1)), 3, 4 + Math.max(0, flick - 1));
+              ctx.restore();
+            });
+          },
+        });
+      }
+    }
+
     for (const enemy of world.enemies) {
-      if (!isInHd2dView(enemy.x, enemy.y, camCX, camCY, 80)) continue;
+      const ez = gz(enemy.x, enemy.y);
+      if (!isInHd2dView(enemy.x, enemy.y, camCX, camCY, 80, INTERNAL_WIDTH, INTERNAL_HEIGHT, ez)) continue;
       const eHop = beatPulse * (enemy.isBoss ? 1.5 : 2.2);
+      const footLift = Math.min(8, enemy.radius * 0.65);
       drawList.push({
         y: enemy.y,
         draw: () => {
-          this.drawHd2dDirectionalShadow(ctx, enemy.x, enemy.y, Math.max(7, enemy.radius * 0.95), camCX, camCY);
-          this.withHd2dBillboard(ctx, enemy.x, enemy.y, eHop, camCX, camCY, () =>
-            this.drawEnemy(ctx, enemy, state, palette, subgenreMap, beatPulse)
-          );
+          const occluded = castleTerrain?.isOccludedBy3D(enemy.x, enemy.y, ez) ?? false;
+          if (!occluded) {
+            this.drawHd2dDirectionalShadow(ctx, enemy.x, enemy.y, ez, Math.max(7, enemy.radius * 0.95), camCX, camCY);
+          }
+          this.withHd2dBillboard(ctx, enemy.x, enemy.y, ez + eHop, camCX, camCY, () => {
+            if (occluded) {
+              ctx.save();
+              ctx.globalAlpha = 0.28;
+              ctx.filter = 'brightness(0.5) saturate(0.6)';
+              this.drawEnemy(ctx, enemy, state, palette, subgenreMap, beatPulse);
+              ctx.restore();
+            } else {
+              this.drawEnemy(ctx, enemy, state, palette, subgenreMap, beatPulse);
+            }
+          }, footLift);
         },
       });
     }
 
-    for (const prop of stageProps) {
-      if (!isInHd2dView(prop.x, prop.y, camCX, camCY, 70)) continue;
-      drawList.push({
-        y: prop.y,
-        draw: () => {
-          this.drawHd2dDirectionalShadow(ctx, prop.x, prop.y, 12, camCX, camCY);
-          this.withHd2dBillboard(ctx, prop.x, prop.y, 0, camCX, camCY, () =>
-            this.drawStageProp(ctx, prop, state.elapsedSec, beatPulse)
-          );
-        },
-      });
+    if (!castleTerrain) {
+      for (const prop of stageProps) {
+        const prz = gz(prop.x, prop.y);
+        if (!isInHd2dView(prop.x, prop.y, camCX, camCY, 70, INTERNAL_WIDTH, INTERNAL_HEIGHT, prz)) continue;
+        drawList.push({
+          y: prop.y,
+          draw: () => {
+            this.drawHd2dDirectionalShadow(ctx, prop.x, prop.y, prz, 12, camCX, camCY);
+            this.withHd2dBillboard(ctx, prop.x, prop.y, prz, camCX, camCY, () =>
+              this.drawStageProp(ctx, prop, state.elapsedSec, beatPulse)
+            );
+          },
+        });
+      }
     }
 
     for (const c of crates) {
-      if (c.hp <= 0 || !isInHd2dView(c.x, c.y, camCX, camCY, 40)) continue;
+      const cz = gz(c.x, c.y);
+      if (c.hp <= 0 || !isInHd2dView(c.x, c.y, camCX, camCY, 40, INTERNAL_WIDTH, INTERNAL_HEIGHT, cz)) continue;
       drawList.push({
         y: c.y,
         draw: () => {
-          this.drawHd2dDirectionalShadow(ctx, c.x, c.y, 9, camCX, camCY);
-          this.withHd2dBillboard(ctx, c.x, c.y, 0, camCX, camCY, () => this.drawCrate(ctx, c, palette, beatPulse));
+          const occluded = castleTerrain?.isOccludedBy3D(c.x, c.y, cz) ?? false;
+          if (!occluded) {
+            this.drawHd2dDirectionalShadow(ctx, c.x, c.y, cz, 9, camCX, camCY);
+          }
+          this.withHd2dBillboard(ctx, c.x, c.y, cz, camCX, camCY, () => {
+            if (occluded) {
+              ctx.save();
+              ctx.globalAlpha = 0.28;
+              ctx.filter = 'brightness(0.5) saturate(0.6)';
+              this.drawCrate(ctx, c, palette, beatPulse);
+              ctx.restore();
+            } else {
+              this.drawCrate(ctx, c, palette, beatPulse);
+            }
+          });
         },
       });
     }
 
     for (const s of shrines) {
-      if (!isInHd2dView(s.x, s.y, camCX, camCY, 60)) continue;
+      const sz = gz(s.x, s.y);
+      if (!isInHd2dView(s.x, s.y, camCX, camCY, 60, INTERNAL_WIDTH, INTERNAL_HEIGHT, sz)) continue;
       drawList.push({
         y: s.y,
         draw: () => {
-          this.drawHd2dDirectionalShadow(ctx, s.x, s.y, 11, camCX, camCY);
-          this.withHd2dBillboard(ctx, s.x, s.y, 0, camCX, camCY, () =>
+          this.drawHd2dDirectionalShadow(ctx, s.x, s.y, sz, 11, camCX, camCY);
+          this.withHd2dBillboard(ctx, s.x, s.y, sz, camCX, camCY, () =>
             this.drawShrineObelisk(ctx, s, palette, state.elapsedSec, beatPulse)
           );
         },
@@ -1693,12 +1838,26 @@ export class Renderer {
     }
 
     for (const ch of chests) {
-      if (ch.collected || !isInHd2dView(ch.x, ch.y, camCX, camCY, 50)) continue;
+      const chz = gz(ch.x, ch.y);
+      if (ch.collected || !isInHd2dView(ch.x, ch.y, camCX, camCY, 50, INTERNAL_WIDTH, INTERNAL_HEIGHT, chz)) continue;
       drawList.push({
         y: ch.y,
         draw: () => {
-          this.drawHd2dDirectionalShadow(ctx, ch.x, ch.y, 10, camCX, camCY);
-          this.withHd2dBillboard(ctx, ch.x, ch.y, 0, camCX, camCY, () => this.drawChest(ctx, ch, state.elapsedSec));
+          const occluded = castleTerrain?.isOccludedBy3D(ch.x, ch.y, chz) ?? false;
+          if (!occluded) {
+            this.drawHd2dDirectionalShadow(ctx, ch.x, ch.y, chz, 10, camCX, camCY);
+          }
+          this.withHd2dBillboard(ctx, ch.x, ch.y, chz, camCX, camCY, () => {
+            if (occluded) {
+              ctx.save();
+              ctx.globalAlpha = 0.28;
+              ctx.filter = 'brightness(0.5) saturate(0.6)';
+              this.drawChest(ctx, ch, state.elapsedSec);
+              ctx.restore();
+            } else {
+              this.drawChest(ctx, ch, state.elapsedSec);
+            }
+          });
         },
       });
     }
@@ -1708,7 +1867,7 @@ export class Renderer {
 
     // D. Projected slash arc, reticle, orbitals, projectiles, particles, BPM tracker, & text
     if (world.slashArc && world.slashArc.timer > 0) {
-      this.withHd2dGround(ctx, world.slashArc.x, world.slashArc.y, camCX, camCY, () =>
+      this.withHd2dGround(ctx, world.slashArc.x, world.slashArc.y, gz(world.slashArc.x, world.slashArc.y), camCX, camCY, () =>
         this.drawSlashArc(ctx, world.slashArc!)
       );
     }
@@ -1716,40 +1875,43 @@ export class Renderer {
     if (state.status === 'PLAYING') {
       const aimX = p.x + Math.cos(p.aimAngle) * 34;
       const aimY = p.y + Math.sin(p.aimAngle) * 34;
-      this.withHd2dGround(ctx, aimX, aimY, camCX, camCY, () =>
+      this.withHd2dGround(ctx, aimX, aimY, gz(aimX, aimY), camCX, camCY, () =>
         this.drawAimReticle(ctx, state, palette.highlight, beatPulse)
       );
     }
 
     for (let i = 0; i < world.orbitals.length; i++) {
       const orb = world.orbitals[i];
-      this.withHd2dBillboard(ctx, orb.x, orb.y, 6, camCX, camCY, () =>
+      this.withHd2dBillboard(ctx, orb.x, orb.y, gz(orb.x, orb.y) + 6, camCX, camCY, () =>
         this.drawOrbital(ctx, orb, state.elapsedSec, i, palette.highlight)
       );
     }
 
     for (const proj of world.projectiles) {
-      if (isInHd2dView(proj.x, proj.y, camCX, camCY, 30)) {
-        this.withHd2dBillboard(ctx, proj.x, proj.y, 5, camCX, camCY, () => this.drawProjectile(ctx, proj));
+      const prz = gz(proj.x, proj.y);
+      if (isInHd2dView(proj.x, proj.y, camCX, camCY, 30, INTERNAL_WIDTH, INTERNAL_HEIGHT, prz)) {
+        this.withHd2dBillboard(ctx, proj.x, proj.y, prz + 5, camCX, camCY, () => this.drawProjectile(ctx, proj));
       }
     }
 
     for (const pt of world.particles) {
-      if (isInHd2dView(pt.x, pt.y, camCX, camCY, 30)) {
-        this.withHd2dBillboard(ctx, pt.x, pt.y, 4, camCX, camCY, () => this.drawParticle(ctx, pt));
+      const ptz = gz(pt.x, pt.y);
+      if (isInHd2dView(pt.x, pt.y, camCX, camCY, 30, INTERNAL_WIDTH, INTERNAL_HEIGHT, ptz)) {
+        this.withHd2dBillboard(ctx, pt.x, pt.y, ptz + 4, camCX, camCY, () => this.drawParticle(ctx, pt));
       }
     }
 
     if (state.status === 'PLAYING') {
-      this.withHd2dBillboard(ctx, p.x, p.y, 0, camCX, camCY, () =>
+      this.withHd2dBillboard(ctx, p.x, p.y, pBaseZ, camCX, camCY, () =>
         this.drawPlayerBeatTracker(ctx, state, palette, beatPulse, beatTrackerStyle)
       );
     }
 
     for (const ft of world.floatingTexts) {
-      if (!isInHd2dView(ft.x, ft.y, camCX, camCY, 40)) continue;
+      const ftz = gz(ft.x, ft.y);
+      if (!isInHd2dView(ft.x, ft.y, camCX, camCY, 40, INTERNAL_WIDTH, INTERNAL_HEIGHT, ftz)) continue;
       const alpha = Math.max(0, Math.min(1, ft.life / Math.max(0.01, ft.maxLife)));
-      const pt = projectHd2d(ft.x, ft.y, 14, camCX, camCY);
+      const pt = projectHd2d(ft.x, ft.y, ftz + 14, camCX, camCY);
       ctx.save();
       ctx.globalAlpha = alpha;
       drawOutlinedText(ctx, ft.text, pt.sx, pt.sy, ft.color, 'center', 'bold 7px monospace');
@@ -1774,11 +1936,12 @@ export class Renderer {
     ctx: CanvasRenderingContext2D,
     wx: number,
     wy: number,
+    wz: number,
     camCX: number,
     camCY: number,
     fn: () => void
   ): void {
-    const pt = projectHd2d(wx, wy, 0, camCX, camCY);
+    const pt = projectHd2d(wx, wy, wz, camCX, camCY);
     ctx.save();
     ctx.translate(pt.sx, pt.sy);
     ctx.scale(pt.scale, pt.scale * HD2D_Y_SQUASH);
@@ -1794,11 +1957,12 @@ export class Renderer {
     wz: number,
     camCX: number,
     camCY: number,
-    fn: () => void
+    fn: () => void,
+    footLiftPx = 0
   ): void {
     const pt = projectHd2d(wx, wy, wz, camCX, camCY);
     ctx.save();
-    ctx.translate(pt.sx, pt.sy);
+    ctx.translate(pt.sx, pt.sy - footLiftPx * pt.scale);
     ctx.scale(pt.scale, pt.scale);
     ctx.translate(-wx, -wy);
     fn();
@@ -1809,15 +1973,16 @@ export class Renderer {
     ctx: CanvasRenderingContext2D,
     wx: number,
     wy: number,
+    wz: number,
     radius: number,
     camCX: number,
     camCY: number
   ): void {
-    const pt = projectHd2d(wx + 3, wy + 2, 0, camCX, camCY);
+    const pt = projectHd2d(wx + 3, wy + 2, wz, camCX, camCY);
     ctx.save();
     ctx.fillStyle = 'rgba(6, 5, 14, 0.42)';
     ctx.beginPath();
-    ctx.ellipse(pt.sx, pt.sy + 4 * pt.scale, radius * pt.scale * 1.15, radius * pt.scale * 0.36, 0.14, 0, Math.PI * 2);
+    ctx.ellipse(pt.sx, pt.sy, radius * pt.scale * 1.15, radius * pt.scale * 0.36, 0.14, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }

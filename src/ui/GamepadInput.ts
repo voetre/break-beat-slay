@@ -9,6 +9,7 @@
  *   Menu: D-pad/Stick → 2D spatial nav · A → confirm · B → back · L1/R1 → prev/next tab
  */
 
+import type { GameStateSnapshot, TouchControlsMode } from '../types/game';
 import { h } from './dom';
 
 export type ControllerBrand = 'xbox' | 'playstation' | 'nintendo' | 'generic';
@@ -511,57 +512,159 @@ export interface TouchControlHandlers {
   onAttack(): void;
   onDash(): void;
   onBreak(): void;
+  onTapBpm?: () => void;
+  onBuild?: () => void;
 }
 
 /**
- * Minimal translucent PS1 touch overlay: an analog D-PAD on the left and
- * ATK / DASH / BREAK buttons on the right. Only mounts on coarse-pointer touch devices.
+ * Ergonomic GBA-styled phone/tablet touch overlay:
+ * - Left floating analog thumbstick zone (snaps under thumb anywhere in bottom-left)
+ * - Right rhythm action cluster (beat-pulsing SLASH with optional drag-aim, DASH cooldown,
+ *   BREAK with live Groove % fill, plus compact TAP BPM & BUILD utility pills).
  */
 export class TouchControls {
   readonly el: HTMLElement;
+  private readonly moveZone: HTMLElement;
   private readonly pad: HTMLElement;
   private readonly knob: HTMLElement;
+  private readonly arrows: { up: HTMLElement; down: HTMLElement; left: HTMLElement; right: HTMLElement };
+  private readonly atkBtn: HTMLButtonElement;
+  private readonly dashBtn: HTMLButtonElement;
+  private readonly breakBtn: HTMLButtonElement;
+  private readonly breakPctEl: HTMLElement;
   private moveX = 0;
   private moveY = 0;
   private padPointer: number | null = null;
+  private padOriginX = 0;
+  private padOriginY = 0;
+  private atkPointer: number | null = null;
+  private atkOriginX = 0;
+  private atkOriginY = 0;
+  private aimAngle: number | null = null;
+  private hapticsEnabled = true;
+  private lastGroovePct = -1;
+  private lastDashCooldown = false;
+  private lastBeatPulse = -1;
 
-  /** True on touch-first devices (phones / tablets) — never on desktop mice. */
-  static shouldShow(): boolean {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-    const coarse = window.matchMedia('(pointer: coarse)').matches;
-    const touch = 'ontouchstart' in window || (navigator.maxTouchPoints ?? 0) > 0;
-    return coarse && touch;
+  /** True on touch-first devices (phones / tablets). */
+  static isTouchDevice(): boolean {
+    if (typeof window === 'undefined') return false;
+    const coarse =
+      typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    const anyCoarse =
+      typeof window.matchMedia === 'function' && window.matchMedia('(any-pointer: coarse)').matches;
+    const hasTouch =
+      'ontouchstart' in window || (typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0);
+    const mobileUA =
+      typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent ?? '');
+    return coarse || (anyCoarse && hasTouch) || mobileUA;
+  }
+
+  /** Whether touch controls should mount/display for the current setting mode. */
+  static shouldShow(mode: TouchControlsMode = 'auto', seenTouch = false): boolean {
+    if (mode === 'on') return true;
+    if (mode === 'off') return false;
+    return seenTouch || TouchControls.isTouchDevice();
   }
 
   constructor(private readonly handlers: TouchControlHandlers) {
     this.knob = h('div', { class: 'touch-knob' });
+    this.arrows = {
+      up: h('span', { class: 'touch-dpad-arrow is-up' }, '▲'),
+      down: h('span', { class: 'touch-dpad-arrow is-down' }, '▼'),
+      left: h('span', { class: 'touch-dpad-arrow is-left' }, '◀'),
+      right: h('span', { class: 'touch-dpad-arrow is-right' }, '▶'),
+    };
     this.pad = h(
       'div',
       { class: 'touch-dpad', attrs: { role: 'group', 'aria-label': 'Movement pad' } },
-      h('span', { class: 'touch-dpad-arrow is-up' }, '▲'),
-      h('span', { class: 'touch-dpad-arrow is-down' }, '▼'),
-      h('span', { class: 'touch-dpad-arrow is-left' }, '◀'),
-      h('span', { class: 'touch-dpad-arrow is-right' }, '▶'),
-      h('span', { class: 'touch-dpad-label' }, 'D-PAD'),
+      this.arrows.up,
+      this.arrows.down,
+      this.arrows.left,
+      this.arrows.right,
       this.knob,
     );
-    this.pad.addEventListener('pointerdown', this.onPadDown);
-    this.pad.addEventListener('pointermove', this.onPadMove);
-    this.pad.addEventListener('pointerup', this.onPadUp);
-    this.pad.addEventListener('pointercancel', this.onPadUp);
-    this.pad.addEventListener('lostpointercapture', this.onPadUp);
+    this.moveZone = h(
+      'div',
+      { class: 'touch-move-zone', attrs: { 'aria-label': 'Floating thumbstick zone' } },
+      this.pad,
+    );
+    this.moveZone.addEventListener('pointerdown', this.onPadDown);
+    this.moveZone.addEventListener('pointermove', this.onPadMove);
+    this.moveZone.addEventListener('pointerup', this.onPadUp);
+    this.moveZone.addEventListener('pointercancel', this.onPadUp);
+    this.moveZone.addEventListener('lostpointercapture', this.onPadUp);
+
+    this.breakPctEl = h('span', { class: 'touch-btn-sub' }, '0%');
+    this.breakBtn = h(
+      'button',
+      { class: 'touch-btn is-break', attrs: { type: 'button', 'aria-label': 'Break burst' } },
+      h('span', { class: 'touch-btn-lbl' }, 'BRK'),
+      this.breakPctEl,
+    );
+    this.bindAction(this.breakBtn, () => {
+      this.vibrate(24);
+      this.handlers.onBreak();
+    });
+
+    this.dashBtn = h(
+      'button',
+      { class: 'touch-btn is-dash', attrs: { type: 'button', 'aria-label': 'Dash' } },
+      h('span', { class: 'touch-btn-lbl' }, 'DASH'),
+    );
+    this.bindAction(this.dashBtn, () => {
+      this.vibrate(14);
+      this.handlers.onDash();
+    });
+
+    this.atkBtn = h(
+      'button',
+      { class: 'touch-btn is-atk', attrs: { type: 'button', 'aria-label': 'Slash on beat' } },
+      h('span', { class: 'touch-btn-lbl' }, 'SLASH'),
+    );
+    this.atkBtn.addEventListener('pointerdown', this.onAtkDown);
+    this.atkBtn.addEventListener('pointermove', this.onAtkMove);
+    this.atkBtn.addEventListener('pointerup', this.onAtkUp);
+    this.atkBtn.addEventListener('pointercancel', this.onAtkUp);
+    this.atkBtn.addEventListener('lostpointercapture', this.onAtkUp);
+
+    const utilButtons: HTMLElement[] = [];
+    if (handlers.onTapBpm) {
+      const tapBtn = h(
+        'button',
+        { class: 'touch-util-btn', attrs: { type: 'button', 'aria-label': 'Tap BPM' } },
+        'TAP',
+      );
+      this.bindAction(tapBtn, () => {
+        this.vibrate(6);
+        handlers.onTapBpm?.();
+      });
+      utilButtons.push(tapBtn);
+    }
+    if (handlers.onBuild) {
+      const buildBtn = h(
+        'button',
+        { class: 'touch-util-btn', attrs: { type: 'button', 'aria-label': 'Toggle build drawer' } },
+        'BUILD',
+      );
+      this.bindAction(buildBtn, () => {
+        this.vibrate(6);
+        handlers.onBuild?.();
+      });
+      utilButtons.push(buildBtn);
+    }
+
+    const rightChildren: HTMLElement[] = [];
+    if (utilButtons.length > 0) {
+      rightChildren.push(h('div', { class: 'touch-util-row' }, utilButtons));
+    }
+    rightChildren.push(h('div', { class: 'touch-actions' }, this.breakBtn, this.dashBtn, this.atkBtn));
 
     this.el = h(
       'div',
       { class: 'touch-controls', attrs: { 'aria-hidden': 'false' } },
-      this.pad,
-      h(
-        'div',
-        { class: 'touch-actions' },
-        this.action('BREAK', 'is-break', () => this.handlers.onBreak()),
-        this.action('DASH', 'is-dash', () => this.handlers.onDash()),
-        this.action('ATK', 'is-atk', () => this.handlers.onAttack()),
-      ),
+      this.moveZone,
+      h('div', { class: 'touch-right' }, rightChildren),
     );
     this.el.addEventListener('contextmenu', (e) => e.preventDefault());
     this.setVisible(false);
@@ -572,23 +675,70 @@ export class TouchControls {
     return { x: this.moveX, y: this.moveY };
   }
 
-  /** True while a finger is on the D-PAD. */
+  /** Optional twin-stick aim angle from dragging the SLASH button >16px. */
+  getAimAngle(): number | null {
+    return this.aimAngle;
+  }
+
+  /** True while a finger is on the movement pad. */
   isSteering(): boolean {
     return this.padPointer !== null;
   }
 
+  isVisible(): boolean {
+    return !this.el.hidden;
+  }
+
+  setHapticsEnabled(enabled: boolean): void {
+    this.hapticsEnabled = enabled;
+  }
+
+  /** Syncs beat pulse, dash cooldown, and Break/Groove readiness from snapshot. */
+  updateState(snap: GameStateSnapshot): void {
+    if (this.el.hidden) return;
+    const groovePct = Math.max(0, Math.min(100, Math.round(snap.player.groove)));
+    if (groovePct !== this.lastGroovePct) {
+      this.lastGroovePct = groovePct;
+      this.breakBtn.style.setProperty('--groove-pct', `${groovePct}%`);
+      this.breakPctEl.textContent = groovePct >= 100 ? 'READY!' : `${groovePct}%`;
+      this.breakBtn.classList.toggle('is-ready', groovePct >= 100);
+    }
+    const onCooldown = snap.player.dashCooldown > 0.05;
+    if (onCooldown !== this.lastDashCooldown) {
+      this.lastDashCooldown = onCooldown;
+      this.dashBtn.classList.toggle('is-cooldown', onCooldown);
+    }
+    const pulse = Math.max(0, Math.min(1, Math.round(Math.pow(1 - (snap.beatProgress ?? 0), 3) * 20) / 20));
+    if (pulse !== this.lastBeatPulse) {
+      this.lastBeatPulse = pulse;
+      this.atkBtn.style.setProperty('--beat-pulse', String(pulse));
+    }
+  }
+
   setVisible(visible: boolean): void {
     this.el.hidden = !visible;
-    if (!visible) this.release();
+    if (!visible) {
+      this.release();
+      this.releaseAtk();
+    }
   }
 
   destroy(): void {
     this.release();
+    this.releaseAtk();
     this.el.remove();
   }
 
-  private action(label: string, cls: string, fire: () => void): HTMLButtonElement {
-    const b = h('button', { class: `touch-btn ${cls}`, attrs: { type: 'button', 'aria-label': label } }, label);
+  private vibrate(ms: number): void {
+    if (!this.hapticsEnabled || typeof navigator === 'undefined') return;
+    try {
+      navigator.vibrate?.(ms);
+    } catch {
+      /* unsupported */
+    }
+  }
+
+  private bindAction(b: HTMLButtonElement, fire: () => void): void {
     b.addEventListener('pointerdown', (e) => {
       e.preventDefault(); // fire on touch-down for tight beat timing; no ghost click
       b.classList.add('is-down');
@@ -598,7 +748,48 @@ export class TouchControls {
     b.addEventListener('pointerup', up);
     b.addEventListener('pointercancel', up);
     b.addEventListener('pointerleave', up);
-    return b;
+  }
+
+  private readonly onAtkDown = (e: PointerEvent): void => {
+    e.preventDefault();
+    this.atkBtn.classList.add('is-down');
+    this.atkPointer = e.pointerId;
+    this.atkOriginX = e.clientX;
+    this.atkOriginY = e.clientY;
+    this.aimAngle = null;
+    try {
+      this.atkBtn.setPointerCapture(e.pointerId);
+    } catch {
+      /* synthetic events */
+    }
+    this.vibrate(8);
+    this.handlers.onAttack();
+  };
+
+  private readonly onAtkMove = (e: PointerEvent): void => {
+    if (e.pointerId !== this.atkPointer) return;
+    e.preventDefault();
+    const dx = e.clientX - this.atkOriginX;
+    const dy = e.clientY - this.atkOriginY;
+    this.aimAngle = Math.hypot(dx, dy) > 16 ? Math.atan2(dy, dx) : null;
+  };
+
+  private readonly onAtkUp = (e: PointerEvent): void => {
+    if (e.pointerId !== this.atkPointer) return;
+    this.releaseAtk();
+  };
+
+  private releaseAtk(): void {
+    if (this.atkPointer !== null) {
+      try {
+        this.atkBtn.releasePointerCapture(this.atkPointer);
+      } catch {
+        /* already released */
+      }
+    }
+    this.atkPointer = null;
+    this.aimAngle = null;
+    this.atkBtn.classList.remove('is-down');
   }
 
   private readonly onPadDown = (e: PointerEvent): void => {
@@ -606,10 +797,27 @@ export class TouchControls {
     e.preventDefault();
     this.padPointer = e.pointerId;
     try {
-      this.pad.setPointerCapture(e.pointerId);
+      this.moveZone.setPointerCapture(e.pointerId);
     } catch {
       /* synthetic events */
     }
+    // Snap the floating pad under the thumb inside the bottom-left zone
+    const zr = this.moveZone.getBoundingClientRect();
+    const pr = this.pad.getBoundingClientRect();
+    const padHalf = Math.max(24, (pr.width || 112) / 2);
+    if (zr.width > 0 && zr.height > 0) {
+      const lx = Math.max(padHalf, Math.min(zr.width - padHalf, e.clientX - zr.left));
+      const ly = Math.max(padHalf, Math.min(zr.height - padHalf, e.clientY - zr.top));
+      this.pad.style.left = `${lx.toFixed(1)}px`;
+      this.pad.style.top = `${ly.toFixed(1)}px`;
+      this.pad.style.bottom = 'auto';
+      this.padOriginX = zr.left + lx;
+      this.padOriginY = zr.top + ly;
+    } else {
+      this.padOriginX = e.clientX;
+      this.padOriginY = e.clientY;
+    }
+    this.pad.classList.add('is-floating');
     this.steer(e);
   };
 
@@ -626,20 +834,25 @@ export class TouchControls {
 
   private steer(e: PointerEvent): void {
     const r = this.pad.getBoundingClientRect();
-    const radius = Math.max(1, r.width / 2);
-    const nx = (e.clientX - (r.left + r.width / 2)) / radius;
-    const ny = (e.clientY - (r.top + r.height / 2)) / radius;
-    const v = applyDeadzone(Math.max(-1.5, Math.min(1.5, nx)), Math.max(-1.5, Math.min(1.5, ny)), 0.18);
+    const radius = Math.max(1, (r.width || 112) / 2);
+    const nx = (e.clientX - this.padOriginX) / radius;
+    const ny = (e.clientY - this.padOriginY) / radius;
+    const v = applyDeadzone(Math.max(-1.5, Math.min(1.5, nx)), Math.max(-1.5, Math.min(1.5, ny)), 0.16);
     this.moveX = v.x;
     this.moveY = v.y;
-    this.knob.style.transform = `translate(calc(-50% + ${(v.x * 32).toFixed(1)}px), calc(-50% + ${(v.y * 32).toFixed(1)}px))`;
+    const travel = Math.min(34, radius * 0.56);
+    this.knob.style.transform = `translate(calc(-50% + ${(v.x * travel).toFixed(1)}px), calc(-50% + ${(v.y * travel).toFixed(1)}px))`;
+    this.arrows.up.classList.toggle('is-lit', v.y < -0.35);
+    this.arrows.down.classList.toggle('is-lit', v.y > 0.35);
+    this.arrows.left.classList.toggle('is-lit', v.x < -0.35);
+    this.arrows.right.classList.toggle('is-lit', v.x > 0.35);
     this.pad.classList.add('is-active');
   }
 
   private release(): void {
     if (this.padPointer !== null) {
       try {
-        this.pad.releasePointerCapture(this.padPointer);
+        this.moveZone.releasePointerCapture(this.padPointer);
       } catch {
         /* already released */
       }
@@ -648,6 +861,13 @@ export class TouchControls {
     this.moveX = 0;
     this.moveY = 0;
     this.knob.style.transform = '';
-    this.pad.classList.remove('is-active');
+    this.pad.style.left = '';
+    this.pad.style.top = '';
+    this.pad.style.bottom = '';
+    this.arrows.up.classList.remove('is-lit');
+    this.arrows.down.classList.remove('is-lit');
+    this.arrows.left.classList.remove('is-lit');
+    this.arrows.right.classList.remove('is-lit');
+    this.pad.classList.remove('is-active', 'is-floating');
   }
 }
