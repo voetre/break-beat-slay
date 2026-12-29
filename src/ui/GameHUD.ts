@@ -49,15 +49,16 @@ export class GameHUD {
   readonly el: HTMLElement;
 
   private readonly hpCell: HTMLElement;
-  private readonly hpBlocks: HTMLElement;
+  private readonly hpFill: HTMLElement;
+  private readonly hpText: HTMLElement;
   private readonly levelVal: HTMLElement;
   private readonly xpFill: HTMLElement;
   private readonly grooveCell: HTMLElement;
   private readonly grooveFill: HTMLElement;
+  private readonly grooveTag: HTMLElement;
   private readonly scoreVal: HTMLElement;
   private readonly killsVal: HTMLElement;
   private readonly comboVal: HTMLElement;
-  private readonly phaseVal: HTMLElement;
   private readonly judgeEl: HTMLElement;
   private readonly beatbar: HTMLElement;
   private readonly diamond: HTMLElement;
@@ -71,12 +72,10 @@ export class GameHUD {
   private readonly styleCell: HTMLElement;
   private readonly styleBadge: HTMLElement;
   private readonly feverTag: HTMLElement;
-  private readonly synergyCell: HTMLElement;
   private readonly synergyPill: HTMLButtonElement;
   private readonly drawer: HTMLElement;
   private readonly drawerSummary: HTMLElement;
   private readonly drawerBody: HTMLElement;
-  private readonly timelineEl: HTMLElement;
   private readonly timelineTime: HTMLElement;
   private readonly timelinePhase: HTMLElement;
   private readonly timelineBar: HTMLElement;
@@ -109,22 +108,38 @@ export class GameHUD {
   };
 
   constructor(track: SongTrack, volume: number, handlers: HUDHandlers) {
-    /* --- top bar --- */
-    this.hpBlocks = h('div', { class: 'hp-blocks', attrs: { role: 'img', 'aria-label': 'Health' } });
-    this.hpCell = cell('HP', this.hpBlocks);
-    this.levelVal = h('span', { class: 'hud-value' }, 'LV 1');
+    /* --- top bar (Concept 4: Action-RPG Edge Timeline + GBA Floating Plaques) --- */
+    this.levelVal = h('span', { class: 'hud-lv-val' }, 'LV 1');
     this.xpFill = h('div', { class: 'fill' });
+    this.hpFill = h('div', { class: 'hud-hp-fill', style: 'width:100%' });
+    this.hpText = h('span', { class: 'hud-hp-num' }, '100/100');
     this.grooveFill = h('div', { class: 'fill' });
-    this.grooveCell = cell('GROOVE', h('div', { class: 'bar bar--groove' }, this.grooveFill), h('span', { class: 'break-hint' }, 'SPACE: BREAK!'));
-    this.grooveCell.classList.add('groove-cell');
-    this.scoreVal = h('span', { class: 'hud-value' }, '0');
-    this.killsVal = h('span', { class: 'hud-value' }, '0');
-    this.comboVal = h('span', { class: 'hud-value' }, '0');
-    this.phaseVal = h('span', { class: 'hud-value phase-tag' }, 'INTRO');
+    this.grooveTag = h('span', { class: 'hud-groove-tag' }, '0%');
+    this.grooveCell = h(
+      'div',
+      { class: 'hud-groove-row groove-cell' },
+      h('div', { class: 'bar bar--groove' }, this.grooveFill),
+      this.grooveTag,
+    );
+    this.hpCell = h(
+      'div',
+      { class: 'hud-plaque hud-vitals' },
+      h('div', { class: 'hud-lv-col' }, this.levelVal, h('div', { class: 'bar bar--xp' }, this.xpFill)),
+      h(
+        'div',
+        { class: 'hud-bars-col' },
+        h('div', { class: 'hud-hp-head' }, h('span', { class: 'hud-label' }, 'HP'), this.hpText),
+        h('div', { class: 'hud-hp-track', attrs: { role: 'img', 'aria-label': 'Health' } }, this.hpFill),
+        this.grooveCell,
+      ),
+    );
+
+    this.scoreVal = h('span', { class: 'hud-score-val' }, '0');
+    this.killsVal = h('span', { class: 'hud-sub-stat' }, '0 KO');
+    this.comboVal = h('span', { class: 'hud-combo-stat' }, '0');
     this.styleBadge = h('span', { class: 'style-rank rank-D', attrs: { 'aria-label': 'Style rank D' } }, 'D');
     this.feverTag = h('span', { class: 'fever-tag' }, 'FEVER!');
-    this.styleCell = cell('STYLE', h('span', { class: 'style-wrap' }, this.styleBadge, this.feverTag));
-    this.styleCell.classList.add('style-cell');
+    this.styleCell = h('div', { class: 'hud-style-col style-cell' }, this.styleBadge, this.feverTag);
     this.synergyPill = h(
       'button',
       {
@@ -139,16 +154,9 @@ export class GameHUD {
       },
       '🧬 0',
     );
-    this.synergyCell = cell('SYNERGY', this.synergyPill);
-    this.synergyCell.classList.add('synergy-cell', 'interactive');
-    this.synergyCell.addEventListener('click', (e) => {
-      if (e.target !== this.synergyPill && !this.synergyPill.contains(e.target as Node)) {
-        this.toggleDrawer();
-      }
-    });
 
-    /* --- song timeline tracker --- */
-    this.timelineTime = h('span', { class: 'timeline-time' }, `0:00 / ${fmtTime(track.durationSec)} · -${fmtTime(track.durationSec)} LEFT`);
+    /* --- edge-to-edge song timeline tracker --- */
+    this.timelineTime = h('span', { class: 'timeline-time' }, `0:00 / ${fmtTime(track.durationSec)} · -${fmtTime(track.durationSec)}`);
     this.timelinePhase = h('span', { class: 'timeline-phase' }, 'INTRO');
     this.timelineFill = h('div', { class: 'timeline-fill' });
     this.timelinePlayhead = h('div', { class: 'timeline-playhead' });
@@ -158,28 +166,32 @@ export class GameHUD {
       this.timelineFill,
       this.timelinePlayhead,
     );
-    this.timelineEl = h(
+
+    const centerPill = h(
       'div',
-      { class: 'song-timeline', attrs: { 'aria-label': 'Song progress' } },
-      h('div', { class: 'timeline-meta' }, this.timelineTime, this.timelinePhase),
-      this.timelineBar,
+      { class: 'hud-plaque hud-center-pill', attrs: { 'aria-label': 'Song progress' } },
+      this.timelinePhase,
+      this.timelineTime,
+    );
+
+    const combatPlaque = h(
+      'div',
+      { class: 'hud-plaque hud-combat' },
+      h(
+        'div',
+        { class: 'hud-combat-stats' },
+        this.scoreVal,
+        h('div', { class: 'hud-combat-sub' }, this.comboVal, this.killsVal, this.synergyPill),
+      ),
+      this.styleCell,
+      button('❚❚', () => handlers.onPause(), 'hud-pause ps1-btn--small', { 'aria-label': 'Pause (ESC)', title: 'Pause (ESC)' }),
     );
 
     const top = h(
       'div',
       { class: 'hud-top' },
-      this.hpCell,
-      cell(null, this.levelVal, h('div', { class: 'bar bar--xp' }, this.xpFill)),
-      this.grooveCell,
-      cell('SCORE', this.scoreVal),
-      cell('KILLS', this.killsVal),
-      cell('COMBO', this.comboVal),
-      cell('PHASE', this.phaseVal),
-      this.styleCell,
-      this.synergyCell,
-      h('div', { class: 'hud-spacer' }),
-      button(['❚❚ ', kbd('ESC')], () => handlers.onPause(), 'hud-pause ps1-btn--small', { 'aria-label': 'Pause' }),
-      this.timelineEl,
+      this.timelineBar,
+      h('div', { class: 'hud-top-row' }, this.hpCell, centerPill, combatPlaque),
     );
 
     /* --- build & synergy inspector drawer --- */
@@ -294,7 +306,7 @@ export class GameHUD {
     this.drawer.setAttribute('aria-hidden', next ? 'false' : 'true');
     this.synergyPill.classList.toggle('is-open', next);
     this.synergyPill.setAttribute('aria-expanded', next ? 'true' : 'false');
-    this.synergyCell.classList.toggle('is-open', next);
+    this.synergyPill.classList.toggle('is-open', next);
   }
 
   private toggleDeck(): void {
@@ -343,26 +355,23 @@ export class GameHUD {
       this.last.level = p.level;
     }
     this.xpFill.style.width = `${pct(p.xp, p.xpToNext)}%`;
-    this.grooveFill.style.width = `${pct(p.groove, 100)}%`;
+    const groovePct = pct(p.groove, 100);
+    this.grooveFill.style.width = `${groovePct}%`;
     this.grooveCell.classList.toggle('is-full', p.groove >= 100);
+    this.grooveTag.textContent = p.groove >= 100 ? 'BREAK!' : `${Math.round(groovePct)}%`;
 
     if (s.score !== this.last.score) {
       this.scoreVal.textContent = fmtNum(s.score);
       this.last.score = s.score;
     }
     if (s.kills !== this.last.kills) {
-      this.killsVal.textContent = fmtNum(s.kills);
+      this.killsVal.textContent = `${fmtNum(s.kills)} KO`;
       this.last.kills = s.kills;
     }
     if (s.combo !== this.last.combo) {
-      this.comboVal.textContent = s.combo > 0 ? `x${s.combo}` : '0';
+      this.comboVal.textContent = s.combo > 0 ? `×${s.combo}` : '0×';
       this.comboVal.style.color = s.combo >= 50 ? 'var(--c-yellow)' : s.combo >= 20 ? 'var(--c-magenta)' : '';
       this.last.combo = s.combo;
-    }
-    if (s.phase !== this.last.phase) {
-      this.phaseVal.textContent = PHASE_LABEL[s.phase] ?? s.phase;
-      this.phaseVal.classList.toggle('is-boss', s.phase === 'MINIBOSS' || s.phase === 'FINAL_BOSS');
-      this.last.phase = s.phase;
     }
 
     this.renderStyle(s);
@@ -384,7 +393,7 @@ export class GameHUD {
       this.timelineSignature = sig;
     }
 
-    const timeText = `${fmtTime(elapsed)} / ${fmtTime(dur)} · -${fmtTime(remaining)} LEFT`;
+    const timeText = `${fmtTime(elapsed)} / ${fmtTime(dur)} · -${fmtTime(remaining)}`;
     if (timeText !== this.lastTimelineText) {
       this.timelineTime.textContent = timeText;
       this.timelineBar.setAttribute('aria-valuenow', String(Math.round(Math.min(elapsed, dur))));
@@ -657,18 +666,13 @@ export class GameHUD {
   }
 
   private renderHp(hp: number, maxHp: number): void {
-    // Each block is ≥10 HP; capped at 30 blocks so the cell never overflows.
-    const per = Math.max(10, Math.ceil(maxHp / 30));
-    const blocks = Math.max(1, Math.ceil(maxHp / per));
-    while (this.hpBlocks.children.length < blocks) this.hpBlocks.appendChild(h('div', { class: 'hp-block' }));
-    while (this.hpBlocks.children.length > blocks) this.hpBlocks.lastElementChild?.remove();
-    for (let i = 0; i < blocks; i++) {
-      const fillAmt = (hp - i * per) / per;
-      const b = this.hpBlocks.children[i];
-      b.classList.toggle('is-empty', fillAmt <= 0);
-      b.classList.toggle('is-half', fillAmt > 0 && fillAmt < 0.75);
-    }
-    this.hpBlocks.setAttribute('aria-label', `Health ${Math.ceil(hp)} of ${maxHp}`);
+    const cur = Math.max(0, Math.ceil(hp));
+    const max = Math.max(1, Math.ceil(maxHp));
+    const ratio = pct(hp, maxHp);
+    this.hpFill.style.width = `${ratio.toFixed(1)}%`;
+    this.hpFill.classList.toggle('is-low', ratio <= 25);
+    this.hpFill.classList.toggle('is-mid', ratio > 25 && ratio <= 55);
+    this.hpText.textContent = `${cur}/${max}`;
   }
 
   /** Ticks slide in from both edges and converge on the center diamond. */
@@ -724,10 +728,6 @@ function deckBadges(track: SongTrack): HTMLElement {
         )
       : null,
   );
-}
-
-function cell(label: string | null, ...children: (HTMLElement | null)[]): HTMLElement {
-  return h('div', { class: 'hud-cell' }, label ? h('span', { class: 'hud-label' }, label) : null, ...children);
 }
 
 function pct(v: number, max: number): number {
