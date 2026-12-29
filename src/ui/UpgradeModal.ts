@@ -29,6 +29,7 @@ export class UpgradeModal {
   private readonly openedAt = performance.now();
   private done = false;
   private banishMode = false;
+  private selectedIndex = 0;
   private armTimer = 0;
   private timeoutTimer = 0;
   private rafId = 0;
@@ -61,7 +62,11 @@ export class UpgradeModal {
             type: 'button',
             'aria-label': `${i + 1}: ${up.name}, ${up.rarity}. ${up.description}${syn.length ? ` Completes synergy: ${synText}.` : ''}`,
           },
-          on: { click: () => this.pick(i) },
+          on: {
+            click: () => this.pick(i),
+            focus: () => this.selectIndex(i),
+            mouseenter: () => this.selectIndex(i),
+          },
         },
         syn.length ? h('span', { class: 'rc-synergy' }, `⚡ SYNERGY! ${synText}`) : null,
         h('span', { class: 'rc-key' }, kbd(String(i + 1))),
@@ -75,6 +80,7 @@ export class UpgradeModal {
     });
 
     this.cards = cards;
+    this.syncSelected();
     this.gridEl = cards.length > 0 ? h('div', { class: 'upgrade-grid is-arming' }, cards) : null;
     this.subEl = h(
       'p',
@@ -168,6 +174,50 @@ export class UpgradeModal {
     }
   };
 
+  private selectIndex(i: number): void {
+    if (i < 0 || i >= this.cards.length) return;
+    this.selectedIndex = i;
+    this.syncSelected();
+  }
+
+  private syncSelected(): void {
+    for (let i = 0; i < this.cards.length; i++) {
+      const active = i === this.selectedIndex;
+      this.cards[i].classList.toggle('is-pad-selected', active);
+      if (active) this.cards[i].setAttribute('aria-current', 'true');
+      else this.cards[i].removeAttribute('aria-current');
+    }
+  }
+
+  /** Controller helper: cycles highlighted relic card. */
+  moveSelection(delta: number): void {
+    if (this.done || this.cards.length === 0) return;
+    const len = this.cards.length;
+    this.selectedIndex = (this.selectedIndex + delta + len * 4) % len;
+    this.syncSelected();
+    this.cards[this.selectedIndex]?.focus({ preventScroll: true });
+  }
+
+  /** Controller helper: confirms the currently highlighted relic (respects 750ms grace). */
+  confirmSelection(): void {
+    if (this.done) return;
+    if (this.choices.length === 0) {
+      this.skip();
+      return;
+    }
+    this.pick(this.selectedIndex);
+  }
+
+  /** Controller helper: triggers reroll (respects 750ms grace). */
+  triggerReroll(): void {
+    this.reroll();
+  }
+
+  /** Controller helper: toggles banish mode. */
+  triggerBanishToggle(): void {
+    this.toggleBanishMode();
+  }
+
   private autoPickOnTimeout(): void {
     if (this.done) return;
     if (this.choices.length === 0) {
@@ -179,7 +229,8 @@ export class UpgradeModal {
       typeof HTMLButtonElement !== 'undefined' && active instanceof HTMLButtonElement
         ? this.cards.indexOf(active)
         : -1;
-    const idx = focusedIdx >= 0 && focusedIdx < this.choices.length ? focusedIdx : 0;
+    const fallback = this.selectedIndex >= 0 && this.selectedIndex < this.choices.length ? this.selectedIndex : 0;
+    const idx = focusedIdx >= 0 && focusedIdx < this.choices.length ? focusedIdx : fallback;
     const up = this.choices[idx];
     this.done = true;
     this.cleanupTimers();

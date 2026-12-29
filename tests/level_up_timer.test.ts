@@ -36,6 +36,7 @@ function installMinimalDom() {
         toggle: () => {},
       },
       setAttribute: () => {},
+      removeAttribute: () => {},
       addEventListener: () => {},
       appendChild: (c: unknown) => {
         (el.children as unknown[]).push(c);
@@ -114,6 +115,39 @@ describe('Level-up continuous music & 10s timer', () => {
     vi.advanceTimersByTime(10);
     expect(onTimeoutPick).toHaveBeenCalledTimes(1);
     expect(onTimeoutPick).toHaveBeenCalledWith(choices[0], 0);
+    modal2.destroy();
+  });
+
+  it('supports direct controller moveSelection and confirmSelection on UpgradeModal', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] });
+    installMinimalDom();
+    const onPick = vi.fn();
+    const choices = UPGRADES.slice(0, 3);
+    const modal = new UpgradeModal(choices, {}, 4, onPick);
+
+    // Move selection 0 -> 1 -> 2 -> wraps to 0 -> 1
+    modal.moveSelection(1);
+    modal.moveSelection(1);
+    modal.moveSelection(1);
+    modal.moveSelection(1);
+
+    // Blocked during 750ms spam guard
+    modal.confirmSelection();
+    expect(onPick).not.toHaveBeenCalled();
+
+    // Confirmed after 750ms picks index 1
+    vi.advanceTimersByTime(UNLOCK_DELAY_MS + 50);
+    modal.confirmSelection();
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(onPick).toHaveBeenCalledWith(choices[1], 1);
+
+    // Timeout auto-picks whichever card was selected by controller
+    const onTimeoutPick = vi.fn();
+    const modal2 = new UpgradeModal(choices, {}, 5, onTimeoutPick);
+    modal2.moveSelection(2);
+    vi.advanceTimersByTime(UPGRADE_TIMEOUT_MS + 10);
+    expect(onTimeoutPick).toHaveBeenCalledTimes(1);
+    expect(onTimeoutPick).toHaveBeenCalledWith(choices[2], 2);
     modal2.destroy();
   });
 });

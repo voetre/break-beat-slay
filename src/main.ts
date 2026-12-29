@@ -966,24 +966,6 @@ function padMenu(pad: GamepadFrame, dt: number): void {
     }
   }
 
-  const scope = root.querySelector<HTMLElement>('.tour-picker') ?? root;
-  const focusables = Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null);
-
-  // L1 / R1 tab switching across SongSelector / Shop / Codex
-  if (pad.tabPrevPressed || pad.tabNextPressed) {
-    const tabs = Array.from(scope.querySelectorAll<HTMLElement>(TAB_SELECTOR)).filter((el) => el.offsetParent !== null);
-    if (tabs.length > 1) {
-      const curIdx = tabs.findIndex(
-        (t) => t.classList.contains('is-active') || t.getAttribute('aria-selected') === 'true',
-      );
-      const step = pad.tabNextPressed ? 1 : -1;
-      const nextTab = tabs[(Math.max(0, curIdx) + step + tabs.length) % tabs.length];
-      nextTab.click();
-      nextTab.focus({ preventScroll: true });
-      return;
-    }
-  }
-
   const ax = Math.abs(pad.moveX) > 0.5 ? Math.sign(pad.moveX) : 0;
   const ay = Math.abs(pad.moveY) > 0.5 ? Math.sign(pad.moveY) : 0;
   const dirX = Math.abs(pad.moveX) > Math.abs(pad.moveY) ? ax : 0;
@@ -1004,6 +986,49 @@ function padMenu(pad: GamepadFrame, dt: number): void {
     if (input.navRepeatTimer <= 0) {
       input.navRepeatTimer = 0.11; // smooth repeat scroll
       shouldMove = true;
+    }
+  }
+
+  // Level-up UpgradeModal: direct card selection & confirmation (independent of DOM focus)
+  if (modal instanceof UpgradeModal) {
+    if (pad.tabPrevPressed) {
+      modal.moveSelection(-1);
+      return;
+    }
+    if (pad.tabNextPressed) {
+      modal.moveSelection(1);
+      return;
+    }
+    if (shouldMove && dirX !== 0) {
+      modal.moveSelection(dirX);
+      return;
+    }
+    if (pad.confirmPressed || pad.pausePressed) {
+      modal.confirmSelection();
+      return;
+    }
+    if (pad.breakPressed) {
+      modal.triggerReroll();
+      return;
+    }
+    return;
+  }
+
+  const scope = root.querySelector<HTMLElement>('.tour-picker') ?? root;
+  const focusables = Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null);
+
+  // L1 / R1 tab switching across SongSelector / Shop / Codex
+  if (pad.tabPrevPressed || pad.tabNextPressed) {
+    const tabs = Array.from(scope.querySelectorAll<HTMLElement>(TAB_SELECTOR)).filter((el) => el.offsetParent !== null);
+    if (tabs.length > 1) {
+      const curIdx = tabs.findIndex(
+        (t) => t.classList.contains('is-active') || t.getAttribute('aria-selected') === 'true',
+      );
+      const step = pad.tabNextPressed ? 1 : -1;
+      const nextTab = tabs[(Math.max(0, curIdx) + step + tabs.length) % tabs.length];
+      nextTab.click();
+      nextTab.focus({ preventScroll: true });
+      return;
     }
   }
 
