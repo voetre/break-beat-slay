@@ -23,6 +23,9 @@ export interface PadGlyphs {
   tap: string;
   lb: string;
   rb: string;
+  card1: string;
+  card2: string;
+  card3: string;
 }
 
 export interface GamepadFrame {
@@ -39,6 +42,8 @@ export interface GamepadFrame {
   tapBpmPressed: boolean;
   confirmPressed: boolean;
   backPressed: boolean;
+  xPressed: boolean;
+  yPressed: boolean;
   tabPrevPressed: boolean;
   tabNextPressed: boolean;
   /** True when any button is pressed or either stick exceeds deadzone. */
@@ -78,6 +83,8 @@ const EMPTY_FRAME: Readonly<GamepadFrame> = Object.freeze({
   tapBpmPressed: false,
   confirmPressed: false,
   backPressed: false,
+  xPressed: false,
+  yPressed: false,
   tabPrevPressed: false,
   tabNextPressed: false,
   anyInput: false,
@@ -97,25 +104,31 @@ export function getPadGlyphs(brand: ControllerBrand): PadGlyphs {
       return {
         confirm: '✕',
         back: '○',
-        attack: '✕/R2',
-        dash: '○/L2',
+        attack: '✕/□/R1',
+        dash: '○/L2/R2',
         breakBtn: '△',
         pause: 'OPT',
         tap: 'SHARE',
         lb: 'L1',
         rb: 'R1',
+        card1: '□',
+        card2: '△',
+        card3: '○',
       };
     case 'nintendo':
       return {
         confirm: 'B',
         back: 'A',
-        attack: 'B/ZR',
-        dash: 'A/ZL',
+        attack: 'B/Y/R',
+        dash: 'A/ZL/ZR',
         breakBtn: 'X',
         pause: '+',
         tap: '-',
         lb: 'L',
         rb: 'R',
+        card1: 'Y',
+        card2: 'X',
+        card3: 'A',
       };
     case 'xbox':
     case 'generic':
@@ -123,13 +136,16 @@ export function getPadGlyphs(brand: ControllerBrand): PadGlyphs {
       return {
         confirm: 'A',
         back: 'B',
-        attack: 'A/RT',
-        dash: 'B/LT',
+        attack: 'A/X/RB',
+        dash: 'B/LT/RT',
         breakBtn: 'Y',
         pause: 'START',
         tap: 'VIEW',
         lb: 'LB',
         rb: 'RB',
+        card1: 'X',
+        card2: 'Y',
+        card3: 'B',
       };
   }
 }
@@ -370,13 +386,15 @@ export class GamepadInput {
         out.aimAngle = Math.atan2(aim.y, aim.x);
       }
 
-      out.attackPressed ||= edge([0, 2, 5, 7]); // A, X, R1, R2
-      out.dashPressed ||= edge([1, 4, 6]); // B, L1, L2
+      out.attackPressed ||= edge([0, 2, 5]); // A, X, R1
+      out.dashPressed ||= edge([1, 4, 6, 7]); // B, L1, L2, R2
       out.breakPressed ||= edge([3, 10]); // Y, R3
       out.pausePressed ||= edge([9]); // START
       out.tapBpmPressed ||= edge([8]); // SELECT
       out.confirmPressed ||= edge([0]); // A
       out.backPressed ||= edge([1]); // B
+      out.xPressed ||= edge([2]); // X
+      out.yPressed ||= edge([3]); // Y
       out.tabPrevPressed ||= edge([4]); // L1
       out.tabNextPressed ||= edge([5]); // R1
       out.anyInput ||= stick.mag > 0 || aim.mag > 0 || dx !== 0 || dy !== 0 || norm.some(Boolean);

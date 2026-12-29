@@ -150,4 +150,30 @@ describe('Level-up continuous music & 10s timer', () => {
     expect(onTimeoutPick).toHaveBeenCalledWith(choices[2], 2);
     modal2.destroy();
   });
+
+  it('supports direct face-button pickByIndex and banish toggle on UpgradeModal', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] });
+    installMinimalDom();
+    const onPick = vi.fn();
+    const onBanish = vi.fn();
+    const choices = UPGRADES.slice(0, 3);
+    const modal = new UpgradeModal(choices, {}, 6, onPick, { banishesLeft: 1, onBanish });
+
+    // Face-button pick blocked during 750ms guard
+    modal.pickByIndex(2);
+    expect(onPick).not.toHaveBeenCalled();
+
+    // After 750ms, pickByIndex(2) picks card 3 directly
+    vi.advanceTimersByTime(UNLOCK_DELAY_MS + 50);
+    modal.pickByIndex(2);
+    expect(onPick).toHaveBeenCalledWith(choices[2], 2);
+
+    // Toggle banish mode via shoulder button helper, then pickByIndex(0) banishes card 1
+    const modal2 = new UpgradeModal(choices, {}, 7, onPick, { banishesLeft: 1, onBanish });
+    vi.advanceTimersByTime(UNLOCK_DELAY_MS + 50);
+    modal2.triggerBanishToggle();
+    modal2.pickByIndex(0);
+    expect(onBanish).toHaveBeenCalledWith(0);
+    modal2.destroy();
+  });
 });

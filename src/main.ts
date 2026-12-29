@@ -21,7 +21,7 @@ import type { SynergyDefinition } from './data/synergies';
 import { ShopModal, type ShopTab } from './ui/ShopModal';
 import { GENRE_IDS, GameView, MusicDeck, curatedTracks, getGenre, recordRun, subgenreList } from './ui/adapters';
 import { clamp, fmtNum, isTypingTarget, toast } from './ui/dom';
-import { findNextSpatialFocus, GamepadInput, TouchControls, type GamepadFrame } from './ui/GamepadInput';
+import { findNextSpatialFocus, GamepadInput, getPadGlyphs, TouchControls, type GamepadFrame } from './ui/GamepadInput';
 import { CodexModal } from './ui/CodexModal';
 import { CalibrationModal } from './ui/CalibrationModal';
 import { GameHUD } from './ui/GameHUD';
@@ -766,6 +766,7 @@ function showUpgrade(r: Run, choices: UpgradeDefinition[], level: number): void 
         rerollsLeft: engine.getRerollsLeft(),
         banishesLeft: engine.getBanishesLeft(),
         synergyHints,
+        padGlyphs: gamepad.connected ? getPadGlyphs(gamepad.brand) : undefined,
         // Success emits a `reroll` event that reopens the modal with fresh relics.
         onReroll: () => {
           if (!engine.rerollUpgrades()) showUpgrade(r, choices, level);
@@ -989,14 +990,26 @@ function padMenu(pad: GamepadFrame, dt: number): void {
     }
   }
 
-  // Level-up UpgradeModal: direct card selection & confirmation (independent of DOM focus)
+  // Level-up UpgradeModal: face buttons pick cards 1/2/3, shoulders reroll (L1) & banish (R1)
   if (modal instanceof UpgradeModal) {
+    if (pad.xPressed) {
+      modal.pickByIndex(0);
+      return;
+    }
+    if (pad.yPressed) {
+      modal.pickByIndex(1);
+      return;
+    }
+    if (pad.backPressed) {
+      modal.pickByIndex(2);
+      return;
+    }
     if (pad.tabPrevPressed) {
-      modal.moveSelection(-1);
+      modal.triggerReroll();
       return;
     }
     if (pad.tabNextPressed) {
-      modal.moveSelection(1);
+      modal.triggerBanishToggle();
       return;
     }
     if (shouldMove && dirX !== 0) {
@@ -1005,10 +1018,6 @@ function padMenu(pad: GamepadFrame, dt: number): void {
     }
     if (pad.confirmPressed || pad.pausePressed) {
       modal.confirmSelection();
-      return;
-    }
-    if (pad.breakPressed) {
-      modal.triggerReroll();
       return;
     }
     return;

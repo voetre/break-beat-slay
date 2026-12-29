@@ -52,9 +52,17 @@ describe('Controller support (GamepadInput)', () => {
     expect(detectControllerBrand('Generic USB Pad')).toBe('generic');
 
     expect(getPadGlyphs('playstation').confirm).toBe('✕');
-    expect(getPadGlyphs('playstation').attack).toBe('✕/R2');
+    expect(getPadGlyphs('playstation').attack).toBe('✕/□/R1');
+    expect(getPadGlyphs('playstation').dash).toBe('○/L2/R2');
+    expect(getPadGlyphs('playstation').card1).toBe('□');
+    expect(getPadGlyphs('playstation').card2).toBe('△');
+    expect(getPadGlyphs('playstation').card3).toBe('○');
     expect(getPadGlyphs('nintendo').confirm).toBe('B');
-    expect(getPadGlyphs('xbox').attack).toBe('A/RT');
+    expect(getPadGlyphs('xbox').attack).toBe('A/X/RB');
+    expect(getPadGlyphs('xbox').dash).toBe('B/LT/RT');
+    expect(getPadGlyphs('xbox').card1).toBe('X');
+    expect(getPadGlyphs('xbox').card2).toBe('Y');
+    expect(getPadGlyphs('xbox').card3).toBe('B');
   });
 
   it('applies radial deadzone and rescales smoothly', () => {
@@ -74,18 +82,27 @@ describe('Controller support (GamepadInput)', () => {
     });
 
     const gp = new GamepadInput();
-    pads = [makePad({ values: { [BTN.R2]: 0.85, [BTN.L2]: 0.75 }, pressed: [BTN.SELECT, BTN.L1, BTN.R1, BTN.A, BTN.B] })];
+    pads = [makePad({ values: { [BTN.R2]: 0.85, [BTN.L2]: 0.75 }, pressed: [BTN.SELECT, BTN.L1, BTN.R1, BTN.A, BTN.B, BTN.X, BTN.Y] })];
     const f1 = gp.poll();
     expect(gp.connected).toBe(true);
     expect(gp.brand).toBe('xbox');
-    expect(f1.attackPressed).toBe(true);
-    expect(f1.dashPressed).toBe(true);
+    expect(f1.attackPressed).toBe(true); // A & X
+    expect(f1.dashPressed).toBe(true); // L2 & R2 & B
     expect(f1.tapBpmPressed).toBe(true);
     expect(f1.tabPrevPressed).toBe(true);
     expect(f1.tabNextPressed).toBe(true);
     expect(f1.confirmPressed).toBe(true);
     expect(f1.backPressed).toBe(true);
+    expect(f1.xPressed).toBe(true);
+    expect(f1.yPressed).toBe(true);
     expect(f1.anyInput).toBe(true);
+
+    // R2 alone on a fresh poll fires dashPressed and NOT attackPressed
+    const gp2 = new GamepadInput();
+    pads = [makePad({ values: { [BTN.R2]: 0.9 } })];
+    const fR2 = gp2.poll();
+    expect(fR2.dashPressed).toBe(true);
+    expect(fR2.attackPressed).toBe(false);
 
     // Holding same buttons on next frame does not re-fire edge triggers
     const f2 = gp.poll();
@@ -182,8 +199,8 @@ describe('Controller support (GamepadInput)', () => {
     expect(active.moveX).toBe(-1);
     expect(active.moveY).toBe(1);
     expect(active.aimAngle).toBeCloseTo(0, 5);
-    expect(active.attackPressed).toBe(true);
-    expect(active.dashPressed).toBe(false);
+    expect(active.attackPressed).toBe(false);
+    expect(active.dashPressed).toBe(true); // R2 trigger on axes[5] now dashes
     expect(active.tapBpmPressed).toBe(true);
     expect(active.pausePressed).toBe(true);
     expect(active.anyInput).toBe(true);

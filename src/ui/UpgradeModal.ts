@@ -1,6 +1,7 @@
 import type { SynergyDefinition } from '../data/synergies';
 import type { UpgradeDefinition } from '../types/game';
 import { button, h, kbd } from './dom';
+import type { PadGlyphs } from './GamepadInput';
 
 export interface UpgradeModalExtras {
   /** Remaining Relic Reroll charges. */
@@ -13,6 +14,8 @@ export interface UpgradeModalExtras {
   onBanish?: (index: number) => void;
   /** Synergies each choice would newly complete, keyed by upgrade id. */
   synergyHints?: Record<string, SynergyDefinition[]>;
+  /** Optional controller glyphs to display on cards & reroll/banish buttons. */
+  padGlyphs?: PadGlyphs;
 }
 
 /**
@@ -48,11 +51,13 @@ export class UpgradeModal {
     private readonly onPick: (up: UpgradeDefinition | null, index: number) => void,
     private readonly extras: UpgradeModalExtras = {},
   ) {
+    const padCardGlyphs = extras.padGlyphs ? [extras.padGlyphs.card1, extras.padGlyphs.card2, extras.padGlyphs.card3] : null;
     const cards = choices.slice(0, 3).map((up, i) => {
       const owned = stacks[up.id] ?? 0;
       const rarity = up.rarity.toLowerCase();
       const syn = extras.synergyHints?.[up.id] ?? [];
       const synText = syn.map((s) => `${s.icon} ${s.name}`).join(' + ');
+      const padG = padCardGlyphs?.[i];
       const card = h(
         'button',
         {
@@ -69,7 +74,7 @@ export class UpgradeModal {
           },
         },
         syn.length ? h('span', { class: 'rc-synergy' }, `⚡ SYNERGY! ${synText}`) : null,
-        h('span', { class: 'rc-key' }, kbd(String(i + 1))),
+        h('span', { class: 'rc-key' }, kbd(padG ? `${i + 1} / ${padG}` : String(i + 1))),
         h('span', { class: 'rc-rarity' }, up.rarity),
         h('span', { class: 'rc-label' }, h('span', { class: 'rc-icon', attrs: { 'aria-hidden': 'true' } }, up.icon || '◆'), h('span', { class: 'rc-name' }, up.name)),
         h('span', { class: 'rc-desc' }, up.description),
@@ -96,10 +101,11 @@ export class UpgradeModal {
       this.timerLabelEl,
     );
     const banishesLeft = Math.max(0, extras.banishesLeft ?? 0);
+    const g = extras.padGlyphs;
     this.banishBtn =
       extras.onBanish && cards.length > 0
         ? button(
-            ['🚫 Banish ', kbd('X'), ` ×${banishesLeft}`],
+            ['🚫 Banish ', kbd(g ? `X / ${g.rb}` : 'X'), ` ×${banishesLeft}`],
             () => this.toggleBanishMode(),
             'ps1-btn--banish',
             {
@@ -130,7 +136,7 @@ export class UpgradeModal {
               { class: 'modal-actions reroll-row' },
               extras.onReroll
                 ? button(
-                    ['🎲 Reroll ', kbd('R'), ` ×${Math.max(0, extras.rerollsLeft ?? 0)}`],
+                    ['🎲 Reroll ', kbd(g ? `R / ${g.lb}` : 'R'), ` ×${Math.max(0, extras.rerollsLeft ?? 0)}`],
                     () => this.reroll(),
                     (extras.rerollsLeft ?? 0) > 0 ? 'ps1-btn--shop' : '',
                     { disabled: (extras.rerollsLeft ?? 0) <= 0, 'aria-label': `Reroll relics, ${extras.rerollsLeft ?? 0} left` },
@@ -145,7 +151,11 @@ export class UpgradeModal {
       this.armTimer = window.setTimeout(() => {
         if (this.done) return;
         this.gridEl?.classList.remove('is-arming');
-        this.subEl.replaceChildren('Slot a relic into your memory card. Press ', kbd('1'), ' ', kbd('2'), ' or ', kbd('3'), '.');
+        if (g) {
+          this.subEl.replaceChildren('Pick a relic: ', kbd(g.card1), ' ', kbd(g.card2), ' ', kbd(g.card3), ' (or ', kbd('1'), ' ', kbd('2'), ' ', kbd('3'), ').');
+        } else {
+          this.subEl.replaceChildren('Slot a relic into your memory card. Press ', kbd('1'), ' ', kbd('2'), ' or ', kbd('3'), '.');
+        }
         cards[0]?.focus({ preventScroll: true });
       }, UNLOCK_DELAY_MS);
     }
@@ -187,6 +197,11 @@ export class UpgradeModal {
       if (active) this.cards[i].setAttribute('aria-current', 'true');
       else this.cards[i].removeAttribute('aria-current');
     }
+  }
+
+  /** Controller helper: picks a specific card slot directly (respects 750ms grace & banish mode). */
+  pickByIndex(index: number): void {
+    this.pick(index);
   }
 
   /** Controller helper: cycles highlighted relic card. */
