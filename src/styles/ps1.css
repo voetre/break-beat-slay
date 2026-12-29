@@ -51,6 +51,7 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   background: var(--bg-0);
   color: var(--ink);
   font-family: var(--font-term);
@@ -78,6 +79,8 @@ textarea {
 #app {
   position: fixed;
   inset: 0;
+  height: 100%;
+  height: 100dvh;
   overflow: hidden;
   background:
     radial-gradient(ellipse at 50% 40%, #1a1550 0%, var(--bg-1) 55%, var(--bg-0) 100%);
@@ -6686,6 +6689,462 @@ body.pad-active select:focus {
   font-family: var(--font-pixel);
   font-size: 11px;
   color: #fde047;
+}
+
+/* ==========================================================================
+   MOBILE ROTATE-TO-LANDSCAPE PROMPT & PHONE LANDSCAPE UI SCALING
+   ========================================================================== */
+.rotate-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(11, 12, 16, 0.94);
+  pointer-events: auto;
+}
+
+.rotate-overlay[hidden] {
+  display: none;
+}
+
+.rotate-card {
+  width: min(92vw, 340px);
+  padding: 24px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+}
+
+.rotate-phone {
+  width: 40px;
+  height: 66px;
+  padding: 6px 4px;
+  background: #30333d;
+  border: 3px solid #f4f6fb;
+  box-shadow: 0 4px 0 #0b0c10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: phone-rotate-hint 2.2s ease-in-out infinite;
+}
+
+.rotate-phone-screen {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(135deg, #3ecf70 0%, #5b8ef5 55%, #f2ba38 100%);
+  border: 2px solid #0b0c10;
+}
+
+@keyframes phone-rotate-hint {
+  0%, 15% { transform: rotate(0deg); }
+  45%, 75% { transform: rotate(-90deg); }
+  100% { transform: rotate(0deg); }
+}
+
+.rotate-title {
+  margin: 0;
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  line-height: 1.4;
+  color: #f2ba38;
+}
+
+.rotate-sub {
+  margin: 0;
+  font-family: var(--font-term);
+  font-size: 20px;
+  line-height: 1.15;
+  color: #c7cddc;
+}
+
+.rotate-dismiss-btn {
+  margin-top: 4px;
+  padding: 6px 10px;
+  font-family: var(--font-pixel);
+  font-size: 7.5px;
+  color: #8e96ab;
+  background: transparent;
+  border: 1px solid rgba(142, 150, 171, 0.45);
+  cursor: pointer;
+}
+
+.touch-util-fs {
+  font-size: 11px;
+  padding: 0 8px;
+}
+
+/* Comprehensive phone landscape scaling (e.g. 640-932px x 360-430px) */
+@media (max-height: 540px) {
+  .screen {
+    padding: calc(6px + var(--safe-top)) calc(10px + env(safe-area-inset-right, 0px)) calc(6px + var(--safe-bot)) calc(10px + env(safe-area-inset-left, 0px));
+  }
+
+  /* Title screen */
+  .title-screen .screen-inner {
+    gap: 6px;
+  }
+
+  .title-screen .logo {
+    font-size: clamp(14px, 4.4vh, 21px);
+    gap: 0.25em;
+  }
+
+  .gba-menu-frame {
+    width: min(96vw, 620px);
+    padding: 8px 12px;
+    gap: 6px;
+  }
+
+  .gba-menu-frame .title-stats-bar {
+    padding: 4px 8px;
+    gap: 6px;
+  }
+
+  .gba-menu-frame .credit-pill,
+  .gba-menu-frame .memcard-value {
+    font-size: 9px;
+  }
+
+  .gba-menu-frame .title-stat-label {
+    font-size: 8px;
+  }
+
+  .gba-menu-frame .badge {
+    font-size: 7px;
+    padding: 2px 5px;
+  }
+
+  .gba-hero-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .gba-cart {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    min-height: 64px;
+    padding: 6px 8px;
+    gap: 4px;
+  }
+
+  .gba-cart-copy {
+    align-items: center;
+    gap: 2px;
+  }
+
+  .gba-icon-canvas {
+    width: 24px !important;
+    height: 24px !important;
+  }
+
+  .gba-cart-title {
+    font-size: 8.5px;
+  }
+
+  .gba-cart-sub {
+    font-size: 13px;
+  }
+
+  .gba-util-dock {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .gba-util-btn {
+    padding: 5px 6px;
+    font-size: 7.5px;
+    gap: 4px;
+  }
+
+  .gba-menu-frame .title-foot {
+    display: none;
+  }
+
+  /* Song selector */
+  .song-screen .screen-inner {
+    max-width: 98vw;
+    gap: 6px;
+  }
+
+  .song-screen .tab {
+    flex: 1 1 90px;
+    padding: 6px 6px;
+    font-size: 7.5px;
+    line-height: 1.25;
+  }
+
+  /* General modals (Settings, Pause, Shop, Codex, Summary, Calibration) */
+  .modal-backdrop {
+    padding: calc(6px + var(--safe-top)) calc(8px + env(safe-area-inset-right, 0px)) calc(6px + var(--safe-bot)) calc(8px + env(safe-area-inset-left, 0px));
+    align-items: flex-start;
+  }
+
+  .modal-backdrop > .ps1-win {
+    width: min(96vw, 760px);
+    max-height: calc(100dvh - 12px);
+    overflow-y: auto;
+    padding: 10px 12px;
+  }
+
+  .modal-head h2 {
+    font-size: 11px;
+  }
+
+  .ps1-field {
+    gap: 4px;
+  }
+
+  .ps1-label {
+    font-size: 9px;
+  }
+
+  /* Level-up Triangle Upgrade Modal */
+  .modal-backdrop > .ps1-win.upgrade-win {
+    width: min(96vw, 540px);
+    max-height: calc(100dvh - 8px);
+    padding: 4px 6px 6px;
+    overflow: visible;
+  }
+
+  .upgrade-header-bar {
+    gap: 8px;
+    padding: 4px 10px;
+  }
+
+  .upgrade-title {
+    font-size: 10px;
+  }
+
+  .upgrade-timer-wrap {
+    min-width: 120px;
+    gap: 6px;
+  }
+
+  .upgrade-timer-track {
+    width: 84px;
+    height: 8px;
+  }
+
+  .upgrade-timer-label {
+    font-size: 8px;
+    min-width: 32px;
+  }
+
+  .upgrade-sub {
+    display: none;
+  }
+
+  .upgrade-triangle {
+    gap: 10px;
+    margin-top: 8px;
+  }
+
+  .upgrade-row-top {
+    grid-template-columns: 1fr 164px 1fr;
+    gap: 8px;
+  }
+
+  .upgrade-row-bottom {
+    grid-template-columns: 164px 40px 164px;
+    gap: 8px;
+  }
+
+  .upgrade-shoulder-btn {
+    padding: 4px 7px;
+    font-size: 7.5px;
+    gap: 4px;
+  }
+
+  .upgrade-win .relic-card {
+    width: 164px;
+    min-height: 0;
+    padding: 14px 7px 6px;
+    gap: 3px;
+  }
+
+  .upgrade-win .relic-card .rc-pad-badge {
+    top: -13px;
+    transform: translateX(-50%) scale(0.78);
+  }
+
+  .upgrade-win .relic-card .rc-label {
+    gap: 5px;
+    padding: 3px 4px;
+  }
+
+  .upgrade-win .relic-card .rc-icon {
+    width: 28px;
+    height: 28px;
+    font-size: 17px;
+  }
+
+  .upgrade-win .relic-card .rc-name {
+    font-size: 7px;
+    line-height: 1.2;
+  }
+
+  .upgrade-win .relic-card .rc-desc {
+    font-size: 12.5px;
+    line-height: 1.05;
+  }
+
+  .upgrade-compass {
+    transform: scale(0.72);
+  }
+
+  /* In-game top HUD & collapsed music deck */
+  .hud-top-row {
+    gap: 6px;
+    padding: 2px 6px 0;
+  }
+
+  .hud-vitals {
+    padding: 3px 6px;
+    gap: 6px;
+  }
+
+  .hud-lv-col {
+    padding-right: 6px;
+    gap: 2px;
+  }
+
+  .hud-lv-val {
+    font-size: 7.5px;
+  }
+
+  .hud-lv-col .bar--xp {
+    width: 34px;
+    height: 4px;
+  }
+
+  .hud-bars-col {
+    min-width: 92px;
+    gap: 2px;
+  }
+
+  .hud-hp-head .hud-label,
+  .hud-hp-num {
+    font-size: 7px;
+  }
+
+  .hud-hp-track {
+    height: 7px;
+  }
+
+  .hud-groove-tag {
+    font-size: 6.5px;
+    min-width: 26px;
+  }
+
+  .hud-center-pill {
+    padding: 3px 8px;
+    gap: 5px;
+  }
+
+  .hud-center-pill .timeline-phase,
+  .hud-center-pill .timeline-time {
+    font-size: 7px;
+  }
+
+  .hud-combat {
+    padding: 3px 6px;
+    gap: 6px;
+  }
+
+  .hud-score-val {
+    font-size: 8.5px;
+  }
+
+  .hud-combat-sub {
+    gap: 4px;
+    font-size: 6.5px;
+  }
+
+  .hud-style-col .style-rank {
+    width: 22px;
+    height: 22px;
+    font-size: 10px;
+  }
+
+  .minideck {
+    top: calc(44px + var(--safe-top));
+    bottom: auto;
+    right: calc(6px + env(safe-area-inset-right, 0px));
+    max-width: 210px;
+  }
+
+  /* Touch controls & center beat bar clearance on landscape phones */
+  .touch-move-zone {
+    width: 138px;
+    height: 128px;
+  }
+
+  .touch-dpad {
+    width: 96px;
+    height: 96px;
+    left: 50px;
+    bottom: 6px;
+  }
+
+  .touch-knob {
+    width: 36px;
+    height: 36px;
+  }
+
+  .touch-util-btn {
+    height: 24px;
+    padding: 0 7px;
+    font-size: 6.5px;
+  }
+
+  .touch-actions {
+    grid-template-columns: 50px 62px;
+    grid-template-rows: 42px 60px;
+    gap: 5px;
+  }
+
+  .touch-btn {
+    font-size: 7px;
+  }
+
+  .touch-btn.is-atk {
+    width: 62px;
+    height: 60px;
+  }
+
+  .touch-btn.is-dash {
+    width: 56px;
+    height: 42px;
+  }
+
+  .touch-btn.is-break {
+    width: 50px;
+    height: 60px;
+  }
+
+  body.has-touch-controls .beatbar-wrap {
+    bottom: calc(8px + var(--safe-bot));
+    width: min(260px, calc(100vw - 290px));
+    min-width: 150px;
+  }
+}
+
+/* Portrait small phone safeguards */
+@media (max-width: 600px) and (orientation: portrait) {
+  .gba-menu-frame {
+    padding: 10px 10px;
+    gap: 8px;
+  }
+
+  .title-screen .logo {
+    font-size: clamp(16px, 6vw, 24px);
+  }
 }
 
 .bpm-loading-track {

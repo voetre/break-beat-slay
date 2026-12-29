@@ -149,10 +149,156 @@ function ensureTouchControls(): TouchControls {
       onBreak: () => triggerBreak(),
       onTapBpm: () => tapBpm(),
       onBuild: () => run?.hud.toggleDrawer(),
+      onFullscreen: canUseFullscreen() ? () => toggleMobileFullscreen() : undefined,
     });
     uiRoot.appendChild(touch.el);
   }
   return touch;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Mobile rotate-to-landscape prompt & auto-fullscreen                        */
+/* -------------------------------------------------------------------------- */
+
+type FullscreenDoc = Document & {
+  webkitFullscreenElement?: Element | null;
+  webkitExitFullscreen?: () => Promise<void> | void;
+};
+type FullscreenEl = HTMLElement & {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+};
+type LockableOrientation = ScreenOrientation & {
+  lock?: (orientation: string) => Promise<void>;
+};
+
+let portraitDismissed = false;
+let userExitedFullscreen = false;
+let inProgrammaticFullscreen = false;
+let wasPortrait = false;
+let rotateOverlayEl: HTMLElement | null = null;
+
+function canUseFullscreen(): boolean {
+  if (typeof document === 'undefined') return false;
+  const el = document.documentElement as FullscreenEl;
+  return typeof el.requestFullscreen === 'function' || typeof el.webkitRequestFullscreen === 'function';
+}
+
+function isFullscreenActive(): boolean {
+  if (typeof document === 'undefined') return false;
+  const d = document as FullscreenDoc;
+  return !!(d.fullscreenElement || d.webkitFullscreenElement);
+}
+
+function isMobileContext(): boolean {
+  return TouchControls.isTouchDevice() || input.seenTouch;
+}
+
+function isMobilePortrait(): boolean {
+  if (typeof window === 'undefined') return false;
+  return isMobileContext() && window.innerWidth <= 760 && window.innerHeight > window.innerWidth;
+}
+
+function isMobileLandscape(): boolean {
+  if (typeof window === 'undefined') return false;
+  return isMobileContext() && window.innerWidth > window.innerHeight && window.innerHeight <= 560;
+}
+
+function tryEnterMobileFullscreen(): void {
+  if (!canUseFullscreen() || isFullscreenActive()) return;
+  const el = document.documentElement as FullscreenEl;
+  inProgrammaticFullscreen = true;
+  try {
+    const p = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen?.();
+    if (p && typeof (p as Promise<void>).catch === 'function') {
+      (p as Promise<void>).catch(() => {
+        inProgrammaticFullscreen = false;
+      });
+    }
+  } catch {
+    inProgrammaticFullscreen = false;
+  }
+  try {
+    const orient = window.screen?.orientation as LockableOrientation | undefined;
+    orient?.lock?.('landscape')?.catch?.(() => {});
+  } catch {
+    /* orientation lock unsupported */
+  }
+}
+
+function toggleMobileFullscreen(): void {
+  if (!canUseFullscreen()) return;
+  const d = document as FullscreenDoc;
+  if (isFullscreenActive()) {
+    userExitedFullscreen = true;
+    try {
+      const p = d.exitFullscreen ? d.exitFullscreen() : d.webkitExitFullscreen?.();
+      if (p && typeof (p as Promise<void>).catch === 'function') (p as Promise<void>).catch(() => {});
+    } catch {
+      /* ignore */
+    }
+  } else {
+    userExitedFullscreen = false;
+    tryEnterMobileFullscreen();
+  }
+}
+
+function ensureRotateOverlay(): HTMLElement {
+  if (!rotateOverlayEl) {
+    const dismissBtn = button(
+      'Continue in Portrait',
+      (e) => {
+        e.stopPropagation();
+        portraitDismissed = true;
+        syncMobileOrientation();
+      },
+      'rotate-dismiss-btn',
+    );
+    rotateOverlayEl = h(
+      'div',
+      { class: 'rotate-overlay', attrs: { hidden: '', role: 'dialog', 'aria-live': 'polite', 'aria-label': 'Rotate device to landscape' } },
+      h(
+        'div',
+        { class: 'rotate-card ps1-win' },
+        h('div', { class: 'rotate-phone', attrs: { 'aria-hidden': 'true' } }, h('div', { class: 'rotate-phone-screen' })),
+        h('h2', { class: 'rotate-title' }, 'ROTATE TO LANDSCAPE'),
+        h('p', { class: 'rotate-sub' }, 'Turn your phone sideways for full-screen rhythm combat.'),
+        dismissBtn,
+      ),
+    );
+    rotateOverlayEl.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement | null)?.closest('.rotate-dismiss-btn')) return;
+      userExitedFullscreen = false;
+      tryEnterMobileFullscreen();
+    });
+    document.body.appendChild(rotateOverlayEl);
+  }
+  return rotateOverlayEl;
+}
+
+function syncMobileOrientation(): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const portrait = isMobilePortrait();
+  const landscape = isMobileLandscape();
+  document.body.classList.toggle('is-mobile-landscape', landscape);
+  document.body.classList.toggle('is-mobile-portrait', portrait);
+
+  if (portrait && !wasPortrait) {
+    // Rotating back to portrait resets fullscreen dismissal so next landscape turn can fullscreen again.
+    userExitedFullscreen = false;
+    if (run && !run.ended && screen === 'game' && !modal && run.view.engine.getStatus() === 'PLAYING') {
+      pauseRun();
+    }
+  }
+  wasPortrait = portrait;
+
+  const shouldPrompt = portrait && !portraitDismissed;
+  if (shouldPrompt || rotateOverlayEl) {
+    const ov = ensureRotateOverlay();
+    ov.hidden = !shouldPrompt;
+  }
+
+  resizeCanvas();
+  syncTouchControls();
 }
 
 function syncTouchControls(): void {
@@ -1360,13 +1506,34 @@ function rescanGamepad(): void {
 
 window.addEventListener('focus', rescanGamepad);
 window.addEventListener('pageshow', rescanGamepad);
+window.addEventListener('orientationchange', () => setTimeout(syncMobileOrientation, 80));
+window.addEventListener('resize', syncMobileOrientation);
+document.addEventListener('fullscreenchange', () => {
+  if (!isFullscreenActive() && inProgrammaticFullscreen) {
+    userExitedFullscreen = true;
+    inProgrammaticFullscreen = false;
+  }
+  syncMobileOrientation();
+});
+document.addEventListener('webkitfullscreenchange', () => {
+  if (!isFullscreenActive() && inProgrammaticFullscreen) {
+    userExitedFullscreen = true;
+    inProgrammaticFullscreen = false;
+  }
+  syncMobileOrientation();
+});
 window.addEventListener(
   'pointerdown',
   (e) => {
-    if (e.pointerType === 'touch' && !input.seenTouch) {
-      input.seenTouch = true;
-      setPadMode(false);
-      syncTouchControls();
+    if (e.pointerType === 'touch') {
+      if (!input.seenTouch) {
+        input.seenTouch = true;
+        setPadMode(false);
+      }
+      syncMobileOrientation();
+      if (isMobileLandscape() && !isFullscreenActive() && !userExitedFullscreen) {
+        tryEnterMobileFullscreen();
+      }
     }
     if (!gamepad.connected) rescanGamepad();
   },
@@ -1422,6 +1589,7 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 /* -------------------------------------------------------------------------- */
 
 resizeCanvas();
+syncMobileOrientation();
 gamepad.rescan();
 input.wasPadConnected = gamepad.connected;
 showTitle();

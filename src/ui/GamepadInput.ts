@@ -514,6 +514,7 @@ export interface TouchControlHandlers {
   onBreak(): void;
   onTapBpm?: () => void;
   onBuild?: () => void;
+  onFullscreen?: () => void;
 }
 
 /**
@@ -652,6 +653,18 @@ export class TouchControls {
         handlers.onBuild?.();
       });
       utilButtons.push(buildBtn);
+    }
+    if (handlers.onFullscreen) {
+      const fsBtn = h(
+        'button',
+        { class: 'touch-util-btn touch-util-fs', attrs: { type: 'button', 'aria-label': 'Toggle fullscreen' } },
+        '⛶',
+      );
+      this.bindAction(fsBtn, () => {
+        this.vibrate(6);
+        handlers.onFullscreen?.();
+      });
+      utilButtons.push(fsBtn);
     }
 
     const rightChildren: HTMLElement[] = [];

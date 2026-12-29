@@ -249,5 +249,6 @@ describe('Controller support (GamepadInput)', () => {
     expect(TouchControls.shouldShow('on', false)).toBe(true);
     expect(TouchControls.shouldShow('off', true)).toBe(false);
     expect(TouchControls.shouldShow('auto', true)).toBe(true);
+    expect(TouchControls.isTouchDevice()).toBe(false);
   });
 });
