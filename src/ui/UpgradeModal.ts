@@ -127,6 +127,32 @@ function makeMiniCompass(brand: PadVisualBrand): HTMLElement {
 
 const SLOT_ORDER: TriangleSlot[] = ['top', 'left', 'right'];
 
+function makeRarityParticles(rarity: string, isSynergy: boolean): HTMLElement | null {
+  const highTier = rarity === 'legendary' || isSynergy;
+  const count = highTier ? 11 : rarity === 'rare' ? 6 : 0;
+  if (count === 0) return null;
+  const sparks: HTMLElement[] = [];
+  for (let idx = 0; idx < count; idx++) {
+    const x = 6 + ((idx * 37 + 13) % 88);
+    const delay = -(((idx * 7 + 3) % 22) * 0.11);
+    const dur = 1.6 + ((idx * 5) % 12) * 0.1;
+    const size = 3 + (idx % 3);
+    const isStar = highTier && idx % 3 === 0;
+    sparks.push(
+      h('span', {
+        class: `rc-spark${isStar ? ' is-star' : ''}`,
+        style: {
+          '--x': `${x}%`,
+          '--d': `${delay.toFixed(2)}s`,
+          '--t': `${dur.toFixed(2)}s`,
+          '--s': `${size}px`,
+        },
+      }),
+    );
+  }
+  return h('span', { class: 'rc-particles', attrs: { 'aria-hidden': 'true' } }, ...sparks);
+}
+
 export class UpgradeModal {
   readonly el: HTMLElement;
   private readonly openedAt = performance.now();
@@ -173,6 +199,7 @@ export class UpgradeModal {
           },
           on: { click: () => this.pick(i) },
         },
+        makeRarityParticles(rarity, syn.length > 0),
         svgBox('rc-pad-badge', makeFaceButtonSvg(slot, this.brand, 34)),
         syn.length ? h('span', { class: 'rc-synergy' }, `⚡ ${synText}`) : null,
         h(
