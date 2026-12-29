@@ -18,18 +18,26 @@ export interface UpgradeModalExtras {
 /**
  * Level-up picker: up to 3 "Memory Card / Vinyl Relic" cards.
  * Keys 1/2/3 choose; the modal ignores input for a short grace period so a
- * held attack click doesn't instantly pick a card.
+ * held attack click doesn't instantly pick a card, and auto-picks after 10s
+ * so the music & flow never stay interrupted for long.
  */
-const UNLOCK_DELAY_MS = 750;
+export const UNLOCK_DELAY_MS = 750;
+export const UPGRADE_TIMEOUT_MS = 10_000;
 
 export class UpgradeModal {
   readonly el: HTMLElement;
   private readonly openedAt = performance.now();
   private done = false;
   private banishMode = false;
+  private armTimer = 0;
+  private timeoutTimer = 0;
+  private rafId = 0;
+  private readonly cards: HTMLButtonElement[];
   private readonly gridEl: HTMLElement | null;
   private readonly banishBtn: HTMLButtonElement | null;
   private readonly subEl: HTMLElement;
+  private readonly timerFillEl: HTMLElement;
+  private readonly timerLabelEl: HTMLElement;
 
   constructor(
     private readonly choices: UpgradeDefinition[],
@@ -66,11 +74,20 @@ export class UpgradeModal {
       return card;
     });
 
+    this.cards = cards;
     this.gridEl = cards.length > 0 ? h('div', { class: 'upgrade-grid is-arming' }, cards) : null;
     this.subEl = h(
       'p',
       { class: 'ps1-sub', style: 'text-align:center' },
       cards.length > 0 ? 'HOLD ON — READING RELICS…' : 'ALL RELICS MAXED.',
+    );
+    this.timerFillEl = h('div', { class: 'upgrade-timer-fill', style: 'width:100%' });
+    this.timerLabelEl = h('span', { class: 'upgrade-timer-label', attrs: { 'aria-live': 'off' } }, `${(UPGRADE_TIMEOUT_MS / 1000).toFixed(1)}s`);
+    const timerWrap = h(
+      'div',
+      { class: 'upgrade-timer-wrap', attrs: { title: 'Auto-picks a relic when time expires' } },
+      h('div', { class: 'upgrade-timer-track' }, this.timerFillEl),
+      this.timerLabelEl,
     );
     const banishesLeft = Math.max(0, extras.banishesLeft ?? 0);
     this.banishBtn =
@@ -96,6 +113,7 @@ export class UpgradeModal {
         'div',
         { class: 'ps1-win' },
         h('h2', { class: 'ps1-title', style: 'text-align:center;font-size:16px' }, `★ LEVEL ${level} ★`),
+        timerWrap,
         this.subEl,
         this.gridEl
           ? this.gridEl
@@ -118,13 +136,74 @@ export class UpgradeModal {
       ),
     );
     if (cards.length > 0) {
-      window.setTimeout(() => {
+      this.armTimer = window.setTimeout(() => {
         if (this.done) return;
         this.gridEl?.classList.remove('is-arming');
         this.subEl.replaceChildren('Slot a relic into your memory card. Press ', kbd('1'), ' ', kbd('2'), ' or ', kbd('3'), '.');
         cards[0]?.focus({ preventScroll: true });
       }, UNLOCK_DELAY_MS);
     }
+
+    this.timeoutTimer = window.setTimeout(() => {
+      this.autoPickOnTimeout();
+    }, UPGRADE_TIMEOUT_MS);
+
+    if (typeof requestAnimationFrame === 'function') {
+      this.rafId = requestAnimationFrame(this.tickTimer);
+    }
+  }
+
+  private readonly tickTimer = (): void => {
+    this.rafId = 0;
+    if (this.done) return;
+    const elapsed = Math.max(0, performance.now() - this.openedAt);
+    const remainingMs = Math.max(0, UPGRADE_TIMEOUT_MS - elapsed);
+    const pct = Math.max(0, Math.min(100, (remainingMs / UPGRADE_TIMEOUT_MS) * 100));
+    this.timerFillEl.style.width = `${pct.toFixed(1)}%`;
+    this.timerFillEl.classList.toggle('is-urgent', remainingMs <= 3000);
+    this.timerLabelEl.classList.toggle('is-urgent', remainingMs <= 3000);
+    this.timerLabelEl.textContent = `${(remainingMs / 1000).toFixed(1)}s`;
+    if (remainingMs > 0 && typeof requestAnimationFrame === 'function') {
+      this.rafId = requestAnimationFrame(this.tickTimer);
+    }
+  };
+
+  private autoPickOnTimeout(): void {
+    if (this.done) return;
+    if (this.choices.length === 0) {
+      this.skip();
+      return;
+    }
+    const active = typeof document !== 'undefined' ? document.activeElement : null;
+    const focusedIdx =
+      typeof HTMLButtonElement !== 'undefined' && active instanceof HTMLButtonElement
+        ? this.cards.indexOf(active)
+        : -1;
+    const idx = focusedIdx >= 0 && focusedIdx < this.choices.length ? focusedIdx : 0;
+    const up = this.choices[idx];
+    this.done = true;
+    this.cleanupTimers();
+    this.onPick(up ?? null, up ? idx : -1);
+  }
+
+  private cleanupTimers(): void {
+    if (this.armTimer) {
+      window.clearTimeout(this.armTimer);
+      this.armTimer = 0;
+    }
+    if (this.timeoutTimer) {
+      window.clearTimeout(this.timeoutTimer);
+      this.timeoutTimer = 0;
+    }
+    if (this.rafId && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+  }
+
+  destroy(): void {
+    this.done = true;
+    this.cleanupTimers();
   }
 
   private toggleBanishMode(): void {
@@ -141,6 +220,7 @@ export class UpgradeModal {
     if (this.done || (this.extras.rerollsLeft ?? 0) <= 0 || !this.extras.onReroll) return;
     if (performance.now() - this.openedAt < UNLOCK_DELAY_MS) return;
     this.done = true;
+    this.cleanupTimers();
     this.extras.onReroll();
   }
 
@@ -149,6 +229,7 @@ export class UpgradeModal {
     const up = this.choices[i];
     if (!up) return;
     this.done = true;
+    this.cleanupTimers();
     if (this.banishMode && this.extras.onBanish) {
       this.extras.onBanish(i);
     } else {
@@ -159,6 +240,7 @@ export class UpgradeModal {
   private skip(): void {
     if (this.done) return;
     this.done = true;
+    this.cleanupTimers();
     this.onPick(null, -1);
   }
 

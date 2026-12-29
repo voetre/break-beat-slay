@@ -5823,3 +5823,43 @@ body.pad-active select:focus {
   outline-offset: 2px;
   box-shadow: 0 0 0 2px #0b0c10, 0 0 12px rgba(242, 186, 56, 0.55);
 }
+
+/* Level-up 10s countdown bar */
+.upgrade-timer-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 340px;
+  margin: 0 auto 8px;
+}
+
+.upgrade-timer-track {
+  flex: 1 1 auto;
+  height: 10px;
+  background: #1a1c22;
+  border: 2px solid #0b0c10;
+  box-shadow: inset 1px 1px 0 #101116;
+  overflow: hidden;
+}
+
+.upgrade-timer-fill {
+  height: 100%;
+  background: #3ecf70;
+  transition: background-color 150ms linear;
+}
+
+.upgrade-timer-fill.is-urgent {
+  background: #e03e4d;
+}
+
+.upgrade-timer-label {
+  font-family: var(--font-pixel);
+  font-size: 10px;
+  color: #f2ba38;
+  min-width: 44px;
+  text-align: right;
+}
+
+.upgrade-timer-label.is-urgent {
+  color: #ff6f87;
+}
