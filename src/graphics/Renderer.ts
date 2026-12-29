@@ -1858,7 +1858,7 @@ export class Renderer {
     camCY: number
   ): void {
     const pal = genre.palette;
-    const wallH = 26;
+    const wallH = 34;
     const nw0 = projectHd2d(0, 0, 0, camCX, camCY);
     const nw1 = projectHd2d(0, 0, wallH, camCX, camCY);
     const ne0 = projectHd2d(world.width, 0, 0, camCX, camCY);

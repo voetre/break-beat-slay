@@ -3,9 +3,9 @@
  * Keeps gameplay coordinates 100% orthogonal in GameEngine while rendering a tilted 2.5D stage.
  */
 
-export const HD2D_TILT = 0.19;
-export const HD2D_Y_SQUASH = 0.78;
-export const HD2D_CENTER_Y_RATIO = 0.52;
+export const HD2D_TILT = 0.28;
+export const HD2D_Y_SQUASH = 0.62;
+export const HD2D_CENTER_Y_RATIO = 0.56;
 
 export interface Hd2dPoint {
   sx: number;
@@ -15,7 +15,7 @@ export interface Hd2dPoint {
 }
 
 function clampDepth(d: number): number {
-  return d < -1.35 ? -1.35 : d > 1.35 ? 1.35 : d;
+  return d < -1.25 ? -1.25 : d > 1.25 ? 1.25 : d;
 }
 
 /** Projects a world-space point (wx, wy, wz) onto the 480×270 HD-2D viewport. */
