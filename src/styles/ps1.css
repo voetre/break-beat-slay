@@ -5824,20 +5824,32 @@ body.pad-active select:focus {
   box-shadow: 0 0 0 2px #0b0c10, 0 0 12px rgba(242, 186, 56, 0.55);
 }
 
-/* Level-up 10s countdown bar & A1 Compact Pad-Mirror Triangle */
-.upgrade-win {
-  width: min(94vw, 600px);
-  padding: 14px 16px 16px;
+/* Level-up 10s countdown bar & Frameless A1 Compact Pad-Mirror Triangle */
+.modal-backdrop:has(.upgrade-win) {
+  background: radial-gradient(ellipse at 50% 50%, rgba(8, 10, 18, 0.36) 0%, rgba(8, 10, 18, 0.68) 100%);
+}
+
+.modal-backdrop > .ps1-win.upgrade-win {
+  width: min(94vw, 560px);
+  padding: 8px 10px 12px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 
 .upgrade-header-bar {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 12px;
-  padding-bottom: 8px;
-  border-bottom: 2px solid #2b3245;
+  padding: 7px 14px;
+  background: rgba(20, 23, 33, 0.92);
+  border: 2px solid #4c5670;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 6px 16px rgba(0, 0, 0, 0.78);
 }
 
 .upgrade-title {
@@ -5854,6 +5866,7 @@ body.pad-active select:focus {
   margin: 6px 0 0;
   text-align: center;
   font-size: 10px;
+  text-shadow: 0 2px 4px #000, 0 0 8px rgba(0, 0, 0, 0.9);
 }
 
 .upgrade-timer-wrap {
@@ -5896,6 +5909,7 @@ body.pad-active select:focus {
 }
 
 .upgrade-triangle {
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 22px;
@@ -5972,7 +5986,7 @@ body.pad-active select:focus {
   flex-direction: column;
   align-items: center;
   gap: 5px;
-  box-shadow: 0 3px 0 #090b10;
+  box-shadow: 4px 4px 0 #090b10, 0 10px 24px rgba(0, 0, 0, 0.72);
 }
 
 .upgrade-shoulder-btn .shoulder-svg {
@@ -6026,7 +6040,7 @@ body.pad-active select:focus {
   gap: 6px;
   clip-path: none;
   overflow: visible;
-  box-shadow: 4px 4px 0 #090b10;
+  box-shadow: 4px 4px 0 #090b10, 0 10px 24px rgba(0, 0, 0, 0.72);
 }
 
 .upgrade-win .relic-card:hover,
