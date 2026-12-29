@@ -19,8 +19,15 @@ import { MUTATOR_MAP, type MutatorId } from './data/mutators';
 import { ALBUM_TOURS, getDailyChallenge, type AlbumTour, type DailyChallenge } from './data/tours';
 import type { SynergyDefinition } from './data/synergies';
 import { ShopModal, type ShopTab } from './ui/ShopModal';
+import {
+  getCachedTrackBpm,
+  preAnalyzeTrackBpm,
+  setCachedTrackBpm,
+  trackBpmCacheKey,
+  type BpmAnalysisResult,
+} from './audio/BpmAnalyzer';
 import { GENRE_IDS, GameView, MusicDeck, curatedTracks, getGenre, recordRun, subgenreList } from './ui/adapters';
-import { clamp, fmtNum, isTypingTarget, toast } from './ui/dom';
+import { button, clamp, fmtNum, h, isTypingTarget, toast } from './ui/dom';
 import { findNextSpatialFocus, GamepadInput, getPadGlyphs, TouchControls, type GamepadFrame } from './ui/GamepadInput';
 import { CodexModal } from './ui/CodexModal';
 import { CalibrationModal } from './ui/CalibrationModal';
@@ -588,7 +595,48 @@ async function startRun(requested: SongTrack, localUrl?: string, mode: RunMode =
 
   applySettings(settings());
   const globalOffset = save.getData().settings.globalBeatOffsetMs ?? 0;
-  const effectiveRequested = requested.beatOffsetMs === 0 ? { ...requested, beatOffsetMs: globalOffset } : requested;
+  let effectiveRequested = requested.beatOffsetMs === 0 ? { ...requested, beatOffsetMs: globalOffset } : requested;
+
+  let bpmAnalysis: BpmAnalysisResult | null = null;
+  if (effectiveRequested.source === 'youtube' || effectiveRequested.source === 'local') {
+    const cacheHit = getCachedTrackBpm(trackBpmCacheKey(effectiveRequested));
+    if (cacheHit !== null) {
+      bpmAnalysis = { bpm: cacheHit, source: 'cache', found: true };
+    } else {
+      const abortCtrl = new AbortController();
+      const statusEl = h('p', { class: 'bpm-loading-status' }, 'ANALYZING TEMPO ON-DEVICE…');
+      const skipBtn = button('SKIP', () => abortCtrl.abort(), 'ps1-btn--small');
+      const overlay = h(
+        'div',
+        { class: 'modal-backdrop bpm-loading-overlay', attrs: { role: 'status', 'aria-live': 'polite' } },
+        h(
+          'div',
+          { class: 'ps1-win bpm-loading-card' },
+          h('div', { class: 'bpm-loading-title' }, '🎵 PRE-ANALYZING TEMPO'),
+          h('div', { class: 'bpm-loading-track' }, effectiveRequested.title),
+          h('div', { class: 'bpm-loading-bar' }, h('div', { class: 'bpm-loading-fill' })),
+          statusEl,
+          skipBtn,
+        ),
+      );
+      uiRoot.appendChild(overlay);
+      try {
+        bpmAnalysis = await preAnalyzeTrackBpm(effectiveRequested, localUrl, {
+          onStatus: (msg) => {
+            statusEl.textContent = msg;
+          },
+          signal: abortCtrl.signal,
+        });
+      } finally {
+        overlay.remove();
+      }
+      if (token !== runToken) return;
+    }
+    if (bpmAnalysis.found && bpmAnalysis.bpm > 0) {
+      effectiveRequested = { ...effectiveRequested, bpm: bpmAnalysis.bpm };
+    }
+  }
+
   const track = await deck.start(effectiveRequested, localUrl); // falls back to synth internally on failure
   if (token !== runToken) return; // another run or screen was requested meanwhile
 
@@ -632,6 +680,14 @@ async function startRun(requested: SongTrack, localUrl?: string, mode: RunMode =
   else if (mode.kind === 'tour') toast(uiRoot, `${mode.tour.icon} ${mode.tour.name} · TRACK ${mode.index + 1}/${mode.tour.tracks.length}`, 2200);
   else if (mode.kind === 'playlist') toast(uiRoot, `🎶 ${mode.name} · SONG ${mode.index + 1}/${mode.tracks.length}`, 2200);
   else if (mode.kind === 'seeded' && mode.label) toast(uiRoot, mode.label, 2200);
+
+  if (bpmAnalysis) {
+    if (bpmAnalysis.found && bpmAnalysis.source !== 'cache') {
+      toast(uiRoot, `🎵 TEMPO DETECTED: ${bpmAnalysis.bpm} BPM (ON-DEVICE)`, 2400);
+    } else if (!bpmAnalysis.found) {
+      toast(uiRoot, `⚠ SONG NOT FOUND — GUESSING ${track.bpm} BPM. TAP [T] ON THE BEAT TO SET BPM!`, 5500);
+    }
+  }
 }
 
 function endRun(): void {
@@ -732,6 +788,7 @@ function tapBpm(): void {
   if (!run) return;
   const bpm = deck.tap();
   if (bpm !== null) {
+    setCachedTrackBpm(trackBpmCacheKey(run.requested), bpm);
     run.hud.setBpm(bpm);
     toast(uiRoot, `BPM → ${bpm}`, 900);
   } else {
