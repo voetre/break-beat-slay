@@ -92,4 +92,19 @@ describe('Phase W — Tamed Screenshake, Beat Tracker Styles & Song Timeline', (
     expect(longTl!.markers.filter((m) => m.kind === 'miniboss').length).toBeGreaterThanOrEqual(2);
     expect(longTl!.markers.some((m) => m.label === 'BRIDGE BOSS')).toBe(true);
   });
+
+  it('locks camera directly to player with zero follow inertia', () => {
+    const e = new GameEngine({ track: makeTrack(), seed: 3 });
+    e.start();
+    const w0 = e.getRenderWorld();
+    const startX = w0.player.x;
+    const startY = w0.player.y;
+    e.move(1, 0.5);
+    e.update(1 / 60);
+    const w1 = e.getRenderWorld();
+    expect(w1.player.x).toBeGreaterThan(startX);
+    expect(w1.player.y).toBeGreaterThan(startY);
+    expect(w1.camera.x).toBeCloseTo(w1.player.x - w1.arenaWidth / 2, 5);
+    expect(w1.camera.y).toBeCloseTo(w1.player.y - w1.arenaHeight / 2, 5);
+  });
 });

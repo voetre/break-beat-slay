@@ -4143,13 +4143,10 @@ export class GameEngine {
     this.flash.alpha = Math.max(0, this.flash.alpha - dt * 2.5);
   }
 
-  private updateCamera(dt: number, snap: boolean): void {
+  private updateCamera(_dt: number, _snap: boolean): void {
     const p = this.player;
-    const tx = clamp(p.x - ARENA_WIDTH / 2, 0, WORLD_WIDTH - ARENA_WIDTH);
-    const ty = clamp(p.y - ARENA_HEIGHT / 2, 0, WORLD_HEIGHT - ARENA_HEIGHT);
-    const k = snap ? 1 : 1 - Math.exp(-dt * 6);
-    this.camera.x += (tx - this.camera.x) * k;
-    this.camera.y += (ty - this.camera.y) * k;
+    this.camera.x = clamp(p.x - ARENA_WIDTH / 2, 0, WORLD_WIDTH - ARENA_WIDTH);
+    this.camera.y = clamp(p.y - ARENA_HEIGHT / 2, 0, WORLD_HEIGHT - ARENA_HEIGHT);
     if (this.settings.screenShake && this.trauma > 0) {
       const s = this.trauma * this.trauma * 4.5;
       this.camera.shakeX = Math.sin(this.time * 71.3) * Math.cos(this.time * 23.1) * s;
