@@ -67,12 +67,6 @@ export const BTN = {
   RIGHT: 15,
 } as const;
 
-const ATTACK_BUTTONS = [BTN.A, BTN.X, BTN.R1, BTN.R2];
-const DASH_BUTTONS = [BTN.B, BTN.L1, BTN.L2];
-const BREAK_BUTTONS = [BTN.Y, BTN.R3];
-const PAUSE_BUTTONS = [BTN.START];
-const TAP_BPM_BUTTONS = [BTN.SELECT];
-
 const EMPTY_FRAME: Readonly<GamepadFrame> = Object.freeze({
   moveX: 0,
   moveY: 0,
@@ -228,9 +222,11 @@ function pressed(pad: Gamepad, i: number): boolean {
 
 export class GamepadInput {
   private prev = new Map<number, boolean[]>();
+  private triggerTouched = new Map<number, { l2: boolean; r2: boolean }>();
   private wasConnected = false;
   private activeBrand: ControllerBrand = 'generic';
   private activeName = '';
+  private activeMapping = '';
 
   constructor(private readonly deadzone = GAMEPAD_DEADZONE) {}
 
@@ -251,6 +247,17 @@ export class GamepadInput {
     return this.activeName;
   }
 
+  get mapping(): string {
+    return this.activeMapping;
+  }
+
+  getStatusSummary(): string {
+    if (!this.wasConnected) return 'None detected — press any button on your controller';
+    const mode = this.activeMapping === 'standard' ? 'standard' : 'linux-raw';
+    const label = this.activeName ? this.activeName.slice(0, 34) : this.activeBrand.toUpperCase();
+    return `Connected: ${label} (${mode})`;
+  }
+
   /** Reads every connected pad and merges them into a single frame. Call once per rAF. */
   poll(): GamepadFrame {
     if (!GamepadInput.isSupported()) return { ...EMPTY_FRAME };
@@ -268,21 +275,85 @@ export class GamepadInput {
     for (const pad of pads) {
       if (!pad || !pad.connected) continue;
       seen.add(pad.index);
+      const isStandard = pad.mapping === 'standard';
       if (seen.size === 1) {
         this.activeBrand = detectControllerBrand(pad.id ?? '');
         this.activeName = pad.id ?? '';
+        this.activeMapping = isStandard ? 'standard' : 'linux-raw';
       }
 
       const prev = this.prev.get(pad.index) ?? [];
-      const now = pad.buttons.map((_, i) => pressed(pad, i));
-      const edge = (ids: readonly number[]): boolean => ids.some((i) => now[i] && !prev[i]);
+      const rawBtns = pad.buttons.map((_, i) => pressed(pad, i));
+      const axes = pad.axes ?? [];
+
+      // Normalize buttons & Linux/Firefox raw evdev quirks into 11 canonical slots:
+      // 0:A, 1:B, 2:X, 3:Y, 4:L1, 5:R1, 6:L2, 7:R2, 8:SELECT, 9:START, 10:R3
+      let l2Pressed = !!rawBtns[BTN.L2];
+      let r2Pressed = !!rawBtns[BTN.R2];
+      let selectPressed = !!rawBtns[BTN.SELECT];
+      let startPressed = !!rawBtns[BTN.START];
+      let r3Pressed = !!rawBtns[BTN.R3];
+
+      let aimRawX = axes[2] ?? 0;
+      let aimRawY = axes[3] ?? 0;
+
+      let dx = (rawBtns[BTN.RIGHT] ? 1 : 0) - (rawBtns[BTN.LEFT] ? 1 : 0);
+      let dy = (rawBtns[BTN.DOWN] ? 1 : 0) - (rawBtns[BTN.UP] ? 1 : 0);
+
+      if (!isStandard) {
+        // Firefox/Zen on Linux: right stick is axes[3], axes[4]; L2=axes[2], R2=axes[5]
+        if (axes.length >= 5) {
+          aimRawX = axes[3] ?? 0;
+          aimRawY = axes[4] ?? 0;
+        }
+        // On raw 11-button xpad, buttons[6]/[7] are SELECT/START, not L2/R2
+        if (pad.buttons.length <= 12) {
+          l2Pressed = false;
+          r2Pressed = false;
+          selectPressed = !!rawBtns[6];
+          startPressed = !!rawBtns[7];
+          r3Pressed = !!rawBtns[10];
+        }
+        if (axes.length >= 6) {
+          const touched = this.triggerTouched.get(pad.index) ?? { l2: false, r2: false };
+          const l2Ax = axes[2] ?? 0;
+          const r2Ax = axes[5] ?? 0;
+          if (Math.abs(l2Ax) > 0.05) touched.l2 = true;
+          if (Math.abs(r2Ax) > 0.05) touched.r2 = true;
+          this.triggerTouched.set(pad.index, touched);
+          l2Pressed ||= touched.l2 && l2Ax > 0.15;
+          r2Pressed ||= touched.r2 && r2Ax > 0.15;
+        }
+        // Linux evdev D-pad hat on axes[6], axes[7]
+        if (axes.length > 6 && dx === 0) {
+          const ax6 = axes[6] ?? 0;
+          dx = (ax6 > 0.5 ? 1 : 0) - (ax6 < -0.5 ? 1 : 0);
+        }
+        if (axes.length > 7 && dy === 0) {
+          const ax7 = axes[7] ?? 0;
+          dy = (ax7 > 0.5 ? 1 : 0) - (ax7 < -0.5 ? 1 : 0);
+        }
+      }
+
+      const norm = [
+        !!rawBtns[BTN.A],
+        !!rawBtns[BTN.B],
+        !!rawBtns[BTN.X],
+        !!rawBtns[BTN.Y],
+        !!rawBtns[BTN.L1],
+        !!rawBtns[BTN.R1],
+        l2Pressed,
+        r2Pressed,
+        selectPressed,
+        startPressed,
+        r3Pressed,
+      ];
+      const edge = (indices: readonly number[]): boolean => indices.some((i) => norm[i] && !prev[i]);
 
       // Movement: left stick, D-pad wins when held (digital precision).
-      const stick = applyDeadzone(pad.axes[0] ?? 0, pad.axes[1] ?? 0, this.deadzone);
+      const stick = applyDeadzone(axes[0] ?? 0, axes[1] ?? 0, this.deadzone);
       let mx = stick.x;
       let my = stick.y;
-      const dx = (now[BTN.RIGHT] ? 1 : 0) - (now[BTN.LEFT] ? 1 : 0);
-      const dy = (now[BTN.DOWN] ? 1 : 0) - (now[BTN.UP] ? 1 : 0);
       if (dx !== 0 || dy !== 0) {
         mx = dx;
         my = dy;
@@ -293,30 +364,36 @@ export class GamepadInput {
       }
 
       // Aim: right stick (strongest pad wins).
-      const aim = applyDeadzone(pad.axes[2] ?? 0, pad.axes[3] ?? 0, this.deadzone);
+      const aim = applyDeadzone(aimRawX, aimRawY, this.deadzone);
       if (aim.mag > bestAim) {
         bestAim = aim.mag;
         out.aimAngle = Math.atan2(aim.y, aim.x);
       }
 
-      out.attackPressed ||= edge(ATTACK_BUTTONS);
-      out.dashPressed ||= edge(DASH_BUTTONS);
-      out.breakPressed ||= edge(BREAK_BUTTONS);
-      out.pausePressed ||= edge(PAUSE_BUTTONS);
-      out.tapBpmPressed ||= edge(TAP_BPM_BUTTONS);
-      out.confirmPressed ||= edge([BTN.A]);
-      out.backPressed ||= edge([BTN.B]);
-      out.tabPrevPressed ||= edge([BTN.L1]);
-      out.tabNextPressed ||= edge([BTN.R1]);
-      out.anyInput ||= stick.mag > 0 || aim.mag > 0 || now.some(Boolean);
-      this.prev.set(pad.index, now);
+      out.attackPressed ||= edge([0, 2, 5, 7]); // A, X, R1, R2
+      out.dashPressed ||= edge([1, 4, 6]); // B, L1, L2
+      out.breakPressed ||= edge([3, 10]); // Y, R3
+      out.pausePressed ||= edge([9]); // START
+      out.tapBpmPressed ||= edge([8]); // SELECT
+      out.confirmPressed ||= edge([0]); // A
+      out.backPressed ||= edge([1]); // B
+      out.tabPrevPressed ||= edge([4]); // L1
+      out.tabNextPressed ||= edge([5]); // R1
+      out.anyInput ||= stick.mag > 0 || aim.mag > 0 || dx !== 0 || dy !== 0 || norm.some(Boolean);
+      this.prev.set(pad.index, norm);
     }
 
-    for (const idx of [...this.prev.keys()]) if (!seen.has(idx)) this.prev.delete(idx);
+    for (const idx of [...this.prev.keys()]) {
+      if (!seen.has(idx)) {
+        this.prev.delete(idx);
+        this.triggerTouched.delete(idx);
+      }
+    }
     this.wasConnected = seen.size > 0;
     if (!this.wasConnected) {
       this.activeBrand = 'generic';
       this.activeName = '';
+      this.activeMapping = '';
     }
     return out;
   }

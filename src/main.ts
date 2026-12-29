@@ -110,6 +110,7 @@ const input = {
   aimSource: 'pointer' as 'pointer' | 'pad',
   /** True while gamepad focus ring & hints are active. */
   padMode: false,
+  wasPadConnected: false,
   /** Gamepad menu navigation: held direction & repeat timer. */
   navDirX: 0,
   navDirY: 0,
@@ -227,6 +228,7 @@ function openSettings(): void {
         if (ok) imported = true;
         return ok;
       },
+      controllerStatus: gamepad.getStatusSummary(),
     }),
   );
 }
@@ -1058,6 +1060,10 @@ function frame(now: number): void {
   const dt = clamp((now - lastFrame) / 1000, 0, 0.05);
   lastFrame = now;
   const pad = gamepad.poll();
+  if (gamepad.connected !== input.wasPadConnected) {
+    input.wasPadConnected = gamepad.connected;
+    titleScreen?.setControllerConnected(gamepad.connected, gamepad.brand);
+  }
   if (pad.anyInput) setPadMode(true);
 
   const r = run;

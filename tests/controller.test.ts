@@ -132,4 +132,60 @@ describe('Controller support (GamepadInput)', () => {
     expect(findNextSpatialFocus(b2, all, -1, 0)).toBe(b1);
     expect(findNextSpatialFocus(a3, all, 1, 0)).toBe(a1); // wraps horizontally
   });
+
+  it('supports Firefox/Zen Linux raw mapping (axes d-pad, resting -1 triggers, xpad buttons)', () => {
+    let pads: (Gamepad | null)[] = [];
+    Object.defineProperty(navigator, 'getGamepads', {
+      configurable: true,
+      value: () => pads,
+    });
+
+    const gp = new GamepadInput();
+    // Raw Linux pad: 11 buttons, 8 axes, resting triggers at -1.0 on axes[2] and axes[5]
+    pads = [
+      {
+        id: '045e-02fd-Xbox Wireless Controller',
+        index: 0,
+        connected: true,
+        mapping: '',
+        axes: [0, 0, -1, 0, 0, -1, 0, 0],
+        buttons: Array.from({ length: 11 }, () => ({ pressed: false, touched: false, value: 0 })),
+      } as unknown as Gamepad,
+    ];
+
+    const idle = gp.poll();
+    expect(gp.connected).toBe(true);
+    expect(gp.mapping).toBe('linux-raw');
+    expect(idle.aimAngle).toBeNull();
+    expect(idle.attackPressed).toBe(false);
+    expect(idle.dashPressed).toBe(false);
+    expect(idle.anyInput).toBe(false);
+
+    // Move D-pad on axes[6]/axes[7], aim on axes[3]/axes[4], squeeze R2 on axes[5], press xpad START=7 & SELECT=6
+    const buttons = Array.from({ length: 11 }, (_, i) => ({
+      pressed: i === 6 || i === 7,
+      touched: i === 6 || i === 7,
+      value: i === 6 || i === 7 ? 1 : 0,
+    }));
+    pads = [
+      {
+        id: '045e-02fd-Xbox Wireless Controller',
+        index: 0,
+        connected: true,
+        mapping: '',
+        axes: [0, 0, -1, 1, 0, 0.85, -1, 1],
+        buttons,
+      } as unknown as Gamepad,
+    ];
+
+    const active = gp.poll();
+    expect(active.moveX).toBe(-1);
+    expect(active.moveY).toBe(1);
+    expect(active.aimAngle).toBeCloseTo(0, 5);
+    expect(active.attackPressed).toBe(true);
+    expect(active.dashPressed).toBe(false);
+    expect(active.tapBpmPressed).toBe(true);
+    expect(active.pausePressed).toBe(true);
+    expect(active.anyInput).toBe(true);
+  });
 });

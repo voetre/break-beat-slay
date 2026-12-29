@@ -10,6 +10,8 @@ export interface PauseHandlers {
   onImportSave?: (raw: string) => boolean;
   /** Playlist mode: skip to the next song carrying the current build over. */
   onSkipTrack?: () => void;
+  /** Optional live controller status readout for Settings. */
+  controllerStatus?: string;
 }
 
 type BoolKey = 'crtScanlines' | 'screenShake' | 'strictBeatMode' | 'autoBeatAttack' | 'controllerRumble';
@@ -208,6 +210,14 @@ export class PauseModal {
         ),
         inRun && track ? h('p', { class: 'ps1-sub' }, `${track.title} — ${track.artist}`) : null,
         settingsForm(settings, (p) => handlers.onSettingsChange(p)),
+        handlers.controllerStatus
+          ? h(
+              'div',
+              { class: 'ps1-inset', style: 'margin-top:8px;padding:6px 10px;font-size:15px;color:var(--ink-dim)' },
+              h('span', { class: 'ps1-label', style: 'margin-right:8px' }, 'Controller:'),
+              handlers.controllerStatus,
+            )
+          : null,
         memcardBackupRow(handlers),
         h(
           'div',
