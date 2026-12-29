@@ -239,6 +239,7 @@ function pressed(pad: Gamepad, i: number): boolean {
 export class GamepadInput {
   private prev = new Map<number, boolean[]>();
   private triggerTouched = new Map<number, { l2: boolean; r2: boolean }>();
+  private eventPads = new Map<number, Gamepad>();
   private wasConnected = false;
   private activeBrand: ControllerBrand = 'generic';
   private activeName = '';
@@ -274,22 +275,65 @@ export class GamepadInput {
     return `Connected: ${label} (${mode})`;
   }
 
+  /** Caches a pad delivered by `gamepadconnected` in case `navigator.getGamepads()` lags on reload. */
+  onConnected(pad?: Gamepad | null): GamepadFrame {
+    if (pad && pad.connected && ((pad.buttons?.length ?? 0) > 0 || (pad.axes?.length ?? 0) > 0)) {
+      this.eventPads.set(pad.index, pad);
+    }
+    return this.poll();
+  }
+
+  /** Clears cached state for a disconnected pad index and re-polls. */
+  onDisconnected(index?: number): GamepadFrame {
+    if (typeof index === 'number') {
+      this.eventPads.delete(index);
+      this.prev.delete(index);
+      this.triggerTouched.delete(index);
+    }
+    return this.poll();
+  }
+
+  /** Clears stale pad state and polls `navigator.getGamepads()` fresh (useful on reload/focus/pageshow). */
+  rescan(): GamepadFrame {
+    this.prev.clear();
+    this.triggerTouched.clear();
+    return this.poll();
+  }
+
   /** Reads every connected pad and merges them into a single frame. Call once per rAF. */
   poll(): GamepadFrame {
     if (!GamepadInput.isSupported()) return { ...EMPTY_FRAME };
-    let pads: (Gamepad | null)[];
+    let livePads: (Gamepad | null)[];
     try {
-      pads = Array.from(navigator.getGamepads());
+      livePads = Array.from(navigator.getGamepads());
     } catch {
       return { ...EMPTY_FRAME }; // blocked by permissions policy
+    }
+
+    const merged = new Map<number, Gamepad>();
+    for (const pad of livePads) {
+      if (!pad) continue;
+      if (!pad.connected) {
+        this.eventPads.delete(pad.index);
+        continue;
+      }
+      if ((pad.buttons?.length ?? 0) === 0 && (pad.axes?.length ?? 0) === 0) continue;
+      this.eventPads.delete(pad.index);
+      merged.set(pad.index, pad);
+    }
+    for (const [idx, pad] of this.eventPads) {
+      if (!pad.connected) {
+        this.eventPads.delete(idx);
+        continue;
+      }
+      if (!merged.has(idx)) merged.set(idx, pad);
     }
 
     const out: GamepadFrame = { ...EMPTY_FRAME };
     const seen = new Set<number>();
     let bestAim = 0;
 
-    for (const pad of pads) {
-      if (!pad || !pad.connected) continue;
+    for (const pad of merged.values()) {
       seen.add(pad.index);
       const isStandard = pad.mapping === 'standard';
       if (seen.size === 1) {

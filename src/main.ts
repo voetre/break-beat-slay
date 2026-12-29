@@ -1255,23 +1255,38 @@ window.addEventListener('keyup', (e) => {
 window.addEventListener('blur', () => input.keys.clear());
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && run && modal === null) pauseRun();
+  if (document.hidden) {
+    if (run && modal === null) pauseRun();
+  } else {
+    rescanGamepad();
+  }
 });
+
+function rescanGamepad(): void {
+  gamepad.rescan();
+  input.wasPadConnected = gamepad.connected;
+  titleScreen?.setControllerConnected(gamepad.connected, gamepad.brand);
+}
+
+window.addEventListener('focus', rescanGamepad);
+window.addEventListener('pageshow', rescanGamepad);
+window.addEventListener('pointerdown', () => { if (!gamepad.connected) rescanGamepad(); }, { passive: true });
+window.addEventListener('keydown', () => { if (!gamepad.connected) rescanGamepad(); }, { passive: true });
 
 window.addEventListener('gamepadconnected', (e) => {
-  const pad = gamepad.poll();
+  gamepad.onConnected(e.gamepad);
+  input.wasPadConnected = gamepad.connected;
   const brand = gamepad.connected ? gamepad.brand : 'generic';
-  titleScreen?.setControllerConnected(true, brand);
+  titleScreen?.setControllerConnected(gamepad.connected, brand);
   toast(uiRoot, `🎮 CONTROLLER CONNECTED (${(e.gamepad?.id || 'GAMEPAD').slice(0, 24)})`, 2200);
-  void pad;
 });
 
-window.addEventListener('gamepaddisconnected', () => {
-  const pad = gamepad.poll();
+window.addEventListener('gamepaddisconnected', (e) => {
+  gamepad.onDisconnected(e.gamepad?.index);
+  input.wasPadConnected = gamepad.connected;
   titleScreen?.setControllerConnected(gamepad.connected, gamepad.brand);
   if (!gamepad.connected) setPadMode(false);
   toast(uiRoot, '🎮 CONTROLLER DISCONNECTED', 1800);
-  void pad;
 });
 
 canvas.addEventListener('pointermove', (e) => {
@@ -1305,6 +1320,8 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 /* -------------------------------------------------------------------------- */
 
 resizeCanvas();
+gamepad.rescan();
+input.wasPadConnected = gamepad.connected;
 showTitle();
 const initialChallenge = decodeChallengeSearch(window.location.search);
 if (initialChallenge) showChallengeBanner(initialChallenge);

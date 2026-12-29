@@ -205,4 +205,42 @@ describe('Controller support (GamepadInput)', () => {
     expect(active.pausePressed).toBe(true);
     expect(active.anyInput).toBe(true);
   });
+
+  it('ignores ghost HID devices, caches gamepadconnected pads, and rescans cleanly', () => {
+    let pads: (Gamepad | null)[] = [
+      {
+        id: 'Ghost HID Sensor',
+        index: 0,
+        connected: true,
+        mapping: '',
+        axes: [],
+        buttons: [],
+      } as unknown as Gamepad,
+    ];
+    Object.defineProperty(navigator, 'getGamepads', {
+      configurable: true,
+      value: () => pads,
+    });
+
+    const gp = new GamepadInput();
+    gp.poll();
+    expect(gp.connected).toBe(false);
+
+    // onConnected caches a pad even before navigator.getGamepads() exposes it
+    const eventPad = makePad({ index: 1, pressed: [BTN.A] });
+    const fConn = gp.onConnected(eventPad);
+    expect(gp.connected).toBe(true);
+    expect(gp.brand).toBe('xbox');
+    expect(fConn.attackPressed).toBe(true);
+
+    // onDisconnected clears it cleanly
+    gp.onDisconnected(1);
+    expect(gp.connected).toBe(false);
+
+    // rescan() detects an already-connected controller immediately on reload
+    pads = [makePad({ index: 0, pressed: [BTN.Y] })];
+    const fRescan = gp.rescan();
+    expect(gp.connected).toBe(true);
+    expect(fRescan.yPressed).toBe(true);
+  });
 });
