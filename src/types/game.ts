@@ -663,6 +663,7 @@ export interface GameSettings {
   autoAdvancePlaylist?: boolean;
   beatTrackerStyle?: BeatTrackerStyle;
   controllerRumble?: boolean;
+  hd2dMode?: boolean;
 }
 
 /** Build state carried over between consecutive tracks in a playlist run. */

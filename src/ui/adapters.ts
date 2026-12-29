@@ -21,6 +21,7 @@ import { SUBGENRES, SUBGENRE_LIST } from '../data/subgenres';
 import { ENEMIES, ENEMIES_BY_GENRE, BOSSES_BY_GENRE } from '../data/enemies';
 import { CURATED_TRACKS, parseYouTubeId, classifySongGenre, autoPickSubgenres } from '../data/jukebox';
 import { getEntitySprite } from '../graphics/PixelArtEngine';
+import { unprojectHd2d } from '../graphics/Hd2dProjection';
 import { Renderer, INTERNAL_HEIGHT, INTERNAL_WIDTH, type RenderWorld as DrawWorld } from '../graphics/Renderer';
 import { BeatClock } from '../audio/BeatClock';
 import { SynthEngine } from '../audio/SynthEngine';
@@ -358,6 +359,7 @@ export class GameView {
   private readonly genre: GenreDefinition;
   private readonly subgenres: SubgenreModifier[];
   private view = { ox: 0, oy: 0, scale: 1 };
+  private hd2dMode = true;
   private parryShake = 0;
 
   constructor(
@@ -421,6 +423,7 @@ export class GameView {
           }
         : undefined,
     };
+    this.hd2dMode = settings.hd2dMode ?? true;
     this.renderer.render(
       this.bctx,
       snap,
@@ -430,6 +433,7 @@ export class GameView {
       settings.crtScanlines,
       spectrum,
       settings.beatTrackerStyle ?? 'foot_rail',
+      this.hd2dMode,
     );
 
     const ctx = this.canvas.getContext('2d');
@@ -463,6 +467,11 @@ export class GameView {
     const cam = this.engine.getRenderWorld().camera;
     const cx = cam.x + cam.width / 2;
     const cy = cam.y + cam.height / 2;
-    this.engine.aimAt(cx - INTERNAL_WIDTH / 2 + ix, cy - INTERNAL_HEIGHT / 2 + iy);
+    if (this.hd2dMode) {
+      const { wx, wy } = unprojectHd2d(ix, iy, cx, cy);
+      this.engine.aimAt(wx, wy);
+    } else {
+      this.engine.aimAt(cx - INTERNAL_WIDTH / 2 + ix, cy - INTERNAL_HEIGHT / 2 + iy);
+    }
   }
 }

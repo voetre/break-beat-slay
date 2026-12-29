@@ -1,4 +1,5 @@
 import { CHARACTERS } from '../data/characters';
+import { HD2D_Y_SQUASH, isInHd2dView, projectHd2d, unprojectHd2d } from './Hd2dProjection';
 import {
   ArenaCrate,
   BeatShrine,
@@ -1276,7 +1277,8 @@ export class Renderer {
     subgenres: SubgenreModifier[],
     crtScanlines: boolean,
     spectrum?: Uint8Array | null,
-    beatTrackerStyle: BeatTrackerStyle = 'foot_rail'
+    beatTrackerStyle: BeatTrackerStyle = 'foot_rail',
+    hd2dMode = true
   ): void {
     ctx.save();
     ctx.imageSmoothingEnabled = false;
@@ -1306,150 +1308,156 @@ export class Renderer {
     // 0. PS1 Parallax void & distant concert skyline horizon (behind the floating stage)
     this.drawParallaxVoid(ctx, state, world, palette, beatPulse, camX, camY);
 
-    ctx.save();
-    ctx.translate(-camX, -camY);
-
-    // 1. Tiled arena floor
-    this.drawFloor(ctx, world, genre, beatPulse, camX, camY);
-
-    // 1a. Chunky beveled PS1 concert-stage rim walls
-    this.drawArenaRimWalls(ctx, world, genre, beatPulse, state.beatProgress, camX, camY);
-
-    // 1b. Fading arena floor decals from defeated enemies
-    this.drawDecals(ctx);
-
-    // 1b2. Genre-themed atmospheric weather particles (just above floor, behind entities/HUD)
-    ctx.save();
-    ctx.translate(camX, camY);
-    this.drawWeatherParticles(ctx, state, palette, beatPulse);
-    ctx.restore();
-
-    // 1c. Phase E arena objects (world-provided, else snapshot-provided)
-    const arena = state.arena;
-    const crates = world.crates ?? arena?.crates ?? [];
-    const shrines = world.shrines ?? arena?.shrines ?? [];
-    const chests = world.chests ?? arena?.chests ?? [];
-    const stageProps = world.stageProps ?? arena?.stageProps ?? [];
-    const inView = (x: number, y: number, m: number) =>
-      x > camX - m && x < camX + INTERNAL_WIDTH + m && y > camY - m && y < camY + INTERNAL_HEIGHT + m;
-    for (const s of shrines) {
-      if (inView(s.x, s.y, s.radius + 280)) this.drawShrineRing(ctx, s, state.elapsedSec, beatPulse, palette.highlight);
-    }
-
-    // 2. Subtle beat-synced pulse ring around player
-    this.drawBeatPulseRing(ctx, state, palette.accent, beatPulse);
-
-    // 2b. Soft additive glow pools (world-space)
-    this.drawWorldGlows(ctx, state, world, palette, subgenreMap, beatPulse);
-
-    // 3. Hazard zones
-    for (const hz of world.hazards) {
-      this.drawHazard(ctx, hz, state.elapsedSec);
-    }
-
-    // 4. Enemy beat-synced attack telegraphs (under sprites)
-    for (const e of world.enemies) {
-      if (e.telegraphTimer > 0) {
-        this.drawTelegraph(ctx, e, beatPulse);
-      }
-    }
-
-    // 5. Pickups
-    for (const p of world.pickups) {
-      this.drawPickup(ctx, p, state.elapsedSec);
-    }
-
-    // 5b. Dash & high-combo afterimage ghosts behind player
-    this.drawAfterimages(ctx, state);
-
-    // 6. Y-sorted entities (player + enemies/bosses)
-    const drawList: Array<{ y: number; draw: () => void }> = [];
-
-    const player = state.player;
-    drawList.push({
-      y: player.y,
-      draw: () => this.drawPlayer(ctx, state, beatPulse),
-    });
-
-    for (const enemy of world.enemies) {
-      drawList.push({
-        y: enemy.y,
-        draw: () => this.drawEnemy(ctx, enemy, state, palette, subgenreMap, beatPulse),
-      });
-    }
-
-    for (const prop of stageProps) {
-      if (!inView(prop.x, prop.y, 60)) continue;
-      drawList.push({ y: prop.y, draw: () => this.drawStageProp(ctx, prop, state.elapsedSec, beatPulse) });
-    }
-    for (const c of crates) {
-      if (c.hp <= 0 || !inView(c.x, c.y, 30)) continue;
-      drawList.push({ y: c.y, draw: () => this.drawCrate(ctx, c, genre.palette, beatPulse) });
-    }
-    for (const s of shrines) {
-      if (!inView(s.x, s.y, 50)) continue;
-      drawList.push({ y: s.y, draw: () => this.drawShrineObelisk(ctx, s, genre.palette, state.elapsedSec, beatPulse) });
-    }
-    for (const ch of chests) {
-      if (ch.collected || !inView(ch.x, ch.y, 40)) continue;
-      drawList.push({ y: ch.y, draw: () => this.drawChest(ctx, ch, state.elapsedSec) });
-    }
-
-    drawList.sort((a, b) => a.y - b.y);
-    for (const item of drawList) item.draw();
-
-    // 7. Slash arc VFX
-    if (world.slashArc && world.slashArc.timer > 0) {
-      this.drawSlashArc(ctx, world.slashArc);
-    }
-
-    // 7b. Aim reticle beat-pulse diamond pip
-    if (state.status === 'PLAYING') {
-      this.drawAimReticle(ctx, state, palette.highlight, beatPulse);
-    }
-
-    // 8. Orbital discs
-    for (let i = 0; i < world.orbitals.length; i++) {
-      this.drawOrbital(ctx, world.orbitals[i], state.elapsedSec, i, palette.highlight);
-    }
-
-    // 9. Projectiles
-    for (const proj of world.projectiles) {
-      this.drawProjectile(ctx, proj);
-    }
-
-    // 10. Particles
-    for (const pt of world.particles) {
-      this.drawParticle(ctx, pt);
-    }
-
-    // 10b. Boss Shatter Radiant Halo (triple expanding rings + 28 pixel confetti sparks)
-    if (this.bossShatterHalos.length > 0) {
-      this.drawBossShatterHalos(ctx);
-    }
-
-    // 10c. Parry Impact Flash (world-space crisp hit-stop burst + double golden ring + 10 radial sparks)
-    this.drawParryFlashes(ctx);
-
-    // 10d. On-character mini beat tracker (world-space, active gameplay only)
-    if (state.status === 'PLAYING') {
-      this.drawPlayerBeatTracker(ctx, state, palette, beatPulse, beatTrackerStyle);
-    }
-
-    // 11. Floating text
-    for (const ft of world.floatingTexts) {
-      const alpha = Math.max(0, Math.min(1, ft.life / Math.max(0.01, ft.maxLife)));
+    if (hd2dMode) {
+      this.renderHd2dWorld(ctx, state, world, genre, subgenreMap, palette, beatPulse, camX, camY, beatTrackerStyle);
+    } else {
       ctx.save();
-      ctx.globalAlpha = alpha;
-      drawOutlinedText(ctx, ft.text, ft.x, ft.y, ft.color, 'center', 'bold 7px monospace');
-      ctx.restore();
-    }
+      ctx.translate(-camX, -camY);
 
-    ctx.restore(); // end camera transform
+      // 1. Tiled arena floor
+      this.drawFloor(ctx, world, genre, beatPulse, camX, camY);
+
+      // 1a. Chunky beveled PS1 concert-stage rim walls
+      this.drawArenaRimWalls(ctx, world, genre, beatPulse, state.beatProgress, camX, camY);
+
+      // 1b. Fading arena floor decals from defeated enemies
+      this.drawDecals(ctx);
+
+      // 1b2. Genre-themed atmospheric weather particles (just above floor, behind entities/HUD)
+      ctx.save();
+      ctx.translate(camX, camY);
+      this.drawWeatherParticles(ctx, state, palette, beatPulse);
+      ctx.restore();
+
+      // 1c. Phase E arena objects (world-provided, else snapshot-provided)
+      const arena = state.arena;
+      const crates = world.crates ?? arena?.crates ?? [];
+      const shrines = world.shrines ?? arena?.shrines ?? [];
+      const chests = world.chests ?? arena?.chests ?? [];
+      const stageProps = world.stageProps ?? arena?.stageProps ?? [];
+      const inView = (x: number, y: number, m: number) =>
+        x > camX - m && x < camX + INTERNAL_WIDTH + m && y > camY - m && y < camY + INTERNAL_HEIGHT + m;
+      for (const s of shrines) {
+        if (inView(s.x, s.y, s.radius + 280)) this.drawShrineRing(ctx, s, state.elapsedSec, beatPulse, palette.highlight);
+      }
+
+      // 2. Subtle beat-synced pulse ring around player
+      this.drawBeatPulseRing(ctx, state, palette.accent, beatPulse);
+
+      // 2b. Soft additive glow pools (world-space)
+      this.drawWorldGlows(ctx, state, world, palette, subgenreMap, beatPulse);
+
+      // 3. Hazard zones
+      for (const hz of world.hazards) {
+        this.drawHazard(ctx, hz, state.elapsedSec);
+      }
+
+      // 4. Enemy beat-synced attack telegraphs (under sprites)
+      for (const e of world.enemies) {
+        if (e.telegraphTimer > 0) {
+          this.drawTelegraph(ctx, e, beatPulse);
+        }
+      }
+
+      // 5. Pickups
+      for (const p of world.pickups) {
+        this.drawPickup(ctx, p, state.elapsedSec);
+      }
+
+      // 5b. Dash & high-combo afterimage ghosts behind player
+      this.drawAfterimages(ctx, state);
+
+      // 6. Y-sorted entities (player + enemies/bosses)
+      const drawList: Array<{ y: number; draw: () => void }> = [];
+
+      const player = state.player;
+      drawList.push({
+        y: player.y,
+        draw: () => this.drawPlayer(ctx, state, beatPulse),
+      });
+
+      for (const enemy of world.enemies) {
+        drawList.push({
+          y: enemy.y,
+          draw: () => this.drawEnemy(ctx, enemy, state, palette, subgenreMap, beatPulse),
+        });
+      }
+
+      for (const prop of stageProps) {
+        if (!inView(prop.x, prop.y, 60)) continue;
+        drawList.push({ y: prop.y, draw: () => this.drawStageProp(ctx, prop, state.elapsedSec, beatPulse) });
+      }
+      for (const c of crates) {
+        if (c.hp <= 0 || !inView(c.x, c.y, 30)) continue;
+        drawList.push({ y: c.y, draw: () => this.drawCrate(ctx, c, genre.palette, beatPulse) });
+      }
+      for (const s of shrines) {
+        if (!inView(s.x, s.y, 50)) continue;
+        drawList.push({ y: s.y, draw: () => this.drawShrineObelisk(ctx, s, genre.palette, state.elapsedSec, beatPulse) });
+      }
+      for (const ch of chests) {
+        if (ch.collected || !inView(ch.x, ch.y, 40)) continue;
+        drawList.push({ y: ch.y, draw: () => this.drawChest(ctx, ch, state.elapsedSec) });
+      }
+
+      drawList.sort((a, b) => a.y - b.y);
+      for (const item of drawList) item.draw();
+
+      // 7. Slash arc VFX
+      if (world.slashArc && world.slashArc.timer > 0) {
+        this.drawSlashArc(ctx, world.slashArc);
+      }
+
+      // 7b. Aim reticle beat-pulse diamond pip
+      if (state.status === 'PLAYING') {
+        this.drawAimReticle(ctx, state, palette.highlight, beatPulse);
+      }
+
+      // 8. Orbital discs
+      for (let i = 0; i < world.orbitals.length; i++) {
+        this.drawOrbital(ctx, world.orbitals[i], state.elapsedSec, i, palette.highlight);
+      }
+
+      // 9. Projectiles
+      for (const proj of world.projectiles) {
+        this.drawProjectile(ctx, proj);
+      }
+
+      // 10. Particles
+      for (const pt of world.particles) {
+        this.drawParticle(ctx, pt);
+      }
+
+      // 10b. Boss Shatter Radiant Halo (triple expanding rings + 28 pixel confetti sparks)
+      if (this.bossShatterHalos.length > 0) {
+        this.drawBossShatterHalos(ctx);
+      }
+
+      // 10c. Parry Impact Flash (world-space crisp hit-stop burst + double golden ring + 10 radial sparks)
+      this.drawParryFlashes(ctx);
+
+      // 10d. On-character mini beat tracker (world-space, active gameplay only)
+      if (state.status === 'PLAYING') {
+        this.drawPlayerBeatTracker(ctx, state, palette, beatPulse, beatTrackerStyle);
+      }
+
+      // 11. Floating text
+      for (const ft of world.floatingTexts) {
+        const alpha = Math.max(0, Math.min(1, ft.life / Math.max(0.01, ft.maxLife)));
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        drawOutlinedText(ctx, ft.text, ft.x, ft.y, ft.color, 'center', 'bold 7px monospace');
+        ctx.restore();
+      }
+
+      ctx.restore(); // end camera transform
+    }
 
     // 11a. Sweeping additive stage spotlights + off-screen shrine/chest markers
+    const shrinesForMarkers = world.shrines ?? state.arena?.shrines ?? [];
+    const chestsForMarkers = world.chests ?? state.arena?.chests ?? [];
     this.drawStageSpotlights(ctx, state, palette, beatPulse);
-    this.drawOffscreenMarkers(ctx, shrines, chests, camX, camY, state.elapsedSec);
+    this.drawOffscreenMarkers(ctx, shrinesForMarkers, chestsForMarkers, camX, camY, state.elapsedSec);
 
     // 11b. Ambient drifting dust motes / music notes
     this.drawAmbientDust(ctx, palette, beatPulse);
@@ -1517,6 +1525,392 @@ export class Renderer {
     }
 
     ctx.restore();
+  }
+
+  private renderHd2dWorld(
+    ctx: CanvasRenderingContext2D,
+    state: GameStateSnapshot,
+    world: RenderWorld,
+    genre: GenreDefinition,
+    subgenreMap: Map<string, SubgenreModifier>,
+    palette: GenreDefinition['palette'],
+    beatPulse: number,
+    camX: number,
+    camY: number,
+    beatTrackerStyle: BeatTrackerStyle
+  ): void {
+    const camCX = camX + INTERNAL_WIDTH / 2;
+    const camCY = camY + INTERNAL_HEIGHT / 2;
+
+    // A. Perspective-tilted textured floor + 3D extruded arena walls
+    this.drawHd2dFloor(ctx, world, genre, beatPulse, camCX, camCY);
+    this.drawHd2dArenaWalls(ctx, world, genre, beatPulse, state.beatProgress, camCX, camCY);
+
+    // B. Ground-plane projected effects
+    for (const d of this.decals) {
+      this.withHd2dGround(ctx, d.x, d.y, camCX, camCY, () => {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(0.65, d.life / Math.max(0.01, d.maxLife)));
+        ctx.fillStyle = d.color;
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y, d.radius, d.radius * 0.65, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+    }
+
+    this.drawWeatherParticles(ctx, state, palette, beatPulse);
+
+    const arena = state.arena;
+    const crates = world.crates ?? arena?.crates ?? [];
+    const shrines = world.shrines ?? arena?.shrines ?? [];
+    const chests = world.chests ?? arena?.chests ?? [];
+    const stageProps = world.stageProps ?? arena?.stageProps ?? [];
+
+    for (const s of shrines) {
+      if (isInHd2dView(s.x, s.y, camCX, camCY, s.radius + 160)) {
+        this.withHd2dGround(ctx, s.x, s.y, camCX, camCY, () =>
+          this.drawShrineRing(ctx, s, state.elapsedSec, beatPulse, palette.highlight)
+        );
+      }
+    }
+
+    this.withHd2dGround(ctx, state.player.x, state.player.y, camCX, camCY, () =>
+      this.drawBeatPulseRing(ctx, state, palette.accent, beatPulse)
+    );
+
+    for (const hz of world.hazards) {
+      this.withHd2dGround(ctx, hz.x, hz.y, camCX, camCY, () => this.drawHazard(ctx, hz, state.elapsedSec));
+    }
+
+    for (const e of world.enemies) {
+      if (e.telegraphTimer > 0 && isInHd2dView(e.x, e.y, camCX, camCY, 80)) {
+        this.withHd2dGround(ctx, e.x, e.y, camCX, camCY, () => this.drawTelegraph(ctx, e, beatPulse));
+      }
+    }
+
+    for (const p of world.pickups) {
+      if (isInHd2dView(p.x, p.y, camCX, camCY, 40)) {
+        this.withHd2dBillboard(ctx, p.x, p.y, 2, camCX, camCY, () => this.drawPickup(ctx, p, state.elapsedSec));
+      }
+    }
+
+    for (const g of this.afterimages) {
+      this.withHd2dBillboard(ctx, g.x, g.y, 0, camCX, camCY, () => {
+        const cls = state.characterId ? CHARACTERS[state.characterId as keyof typeof CHARACTERS] : undefined;
+        const spr = getPlayerSprite(g.frame, g.facing, g.attacking, cls?.primaryColor, cls?.accentColor, cls?.visorColor, cls?.weaponStyle);
+        ctx.save();
+        ctx.globalAlpha = (g.life / Math.max(0.01, g.maxLife)) * 0.42;
+        ctx.drawImage(spr, Math.round(g.x - spr.width / 2), Math.round(g.y + 8 - spr.height));
+        ctx.restore();
+      });
+    }
+
+    // C. Y-sorted upright HD-2D billboard sprites with directional shadows & beat bounce
+    const drawList: Array<{ y: number; draw: () => void }> = [];
+    const p = state.player;
+    const pHop = Math.hypot(p.vx, p.vy) > 10 ? beatPulse * 2.4 : beatPulse * 0.9;
+    drawList.push({
+      y: p.y,
+      draw: () => {
+        this.drawHd2dDirectionalShadow(ctx, p.x, p.y, 9, camCX, camCY);
+        this.withHd2dBillboard(ctx, p.x, p.y, pHop, camCX, camCY, () => this.drawPlayer(ctx, state, beatPulse));
+      },
+    });
+
+    for (const enemy of world.enemies) {
+      if (!isInHd2dView(enemy.x, enemy.y, camCX, camCY, 80)) continue;
+      const eHop = beatPulse * (enemy.isBoss ? 1.5 : 2.2);
+      drawList.push({
+        y: enemy.y,
+        draw: () => {
+          this.drawHd2dDirectionalShadow(ctx, enemy.x, enemy.y, Math.max(7, enemy.radius * 0.95), camCX, camCY);
+          this.withHd2dBillboard(ctx, enemy.x, enemy.y, eHop, camCX, camCY, () =>
+            this.drawEnemy(ctx, enemy, state, palette, subgenreMap, beatPulse)
+          );
+        },
+      });
+    }
+
+    for (const prop of stageProps) {
+      if (!isInHd2dView(prop.x, prop.y, camCX, camCY, 70)) continue;
+      drawList.push({
+        y: prop.y,
+        draw: () => {
+          this.drawHd2dDirectionalShadow(ctx, prop.x, prop.y, 12, camCX, camCY);
+          this.withHd2dBillboard(ctx, prop.x, prop.y, 0, camCX, camCY, () =>
+            this.drawStageProp(ctx, prop, state.elapsedSec, beatPulse)
+          );
+        },
+      });
+    }
+
+    for (const c of crates) {
+      if (c.hp <= 0 || !isInHd2dView(c.x, c.y, camCX, camCY, 40)) continue;
+      drawList.push({
+        y: c.y,
+        draw: () => {
+          this.drawHd2dDirectionalShadow(ctx, c.x, c.y, 9, camCX, camCY);
+          this.withHd2dBillboard(ctx, c.x, c.y, 0, camCX, camCY, () => this.drawCrate(ctx, c, palette, beatPulse));
+        },
+      });
+    }
+
+    for (const s of shrines) {
+      if (!isInHd2dView(s.x, s.y, camCX, camCY, 60)) continue;
+      drawList.push({
+        y: s.y,
+        draw: () => {
+          this.drawHd2dDirectionalShadow(ctx, s.x, s.y, 11, camCX, camCY);
+          this.withHd2dBillboard(ctx, s.x, s.y, 0, camCX, camCY, () =>
+            this.drawShrineObelisk(ctx, s, palette, state.elapsedSec, beatPulse)
+          );
+        },
+      });
+    }
+
+    for (const ch of chests) {
+      if (ch.collected || !isInHd2dView(ch.x, ch.y, camCX, camCY, 50)) continue;
+      drawList.push({
+        y: ch.y,
+        draw: () => {
+          this.drawHd2dDirectionalShadow(ctx, ch.x, ch.y, 10, camCX, camCY);
+          this.withHd2dBillboard(ctx, ch.x, ch.y, 0, camCX, camCY, () => this.drawChest(ctx, ch, state.elapsedSec));
+        },
+      });
+    }
+
+    drawList.sort((a, b) => a.y - b.y);
+    for (const item of drawList) item.draw();
+
+    // D. Projected slash arc, reticle, orbitals, projectiles, particles, BPM tracker, & text
+    if (world.slashArc && world.slashArc.timer > 0) {
+      this.withHd2dGround(ctx, world.slashArc.x, world.slashArc.y, camCX, camCY, () =>
+        this.drawSlashArc(ctx, world.slashArc!)
+      );
+    }
+
+    if (state.status === 'PLAYING') {
+      const aimX = p.x + Math.cos(p.aimAngle) * 34;
+      const aimY = p.y + Math.sin(p.aimAngle) * 34;
+      this.withHd2dGround(ctx, aimX, aimY, camCX, camCY, () =>
+        this.drawAimReticle(ctx, state, palette.highlight, beatPulse)
+      );
+    }
+
+    for (let i = 0; i < world.orbitals.length; i++) {
+      const orb = world.orbitals[i];
+      this.withHd2dBillboard(ctx, orb.x, orb.y, 6, camCX, camCY, () =>
+        this.drawOrbital(ctx, orb, state.elapsedSec, i, palette.highlight)
+      );
+    }
+
+    for (const proj of world.projectiles) {
+      if (isInHd2dView(proj.x, proj.y, camCX, camCY, 30)) {
+        this.withHd2dBillboard(ctx, proj.x, proj.y, 5, camCX, camCY, () => this.drawProjectile(ctx, proj));
+      }
+    }
+
+    for (const pt of world.particles) {
+      if (isInHd2dView(pt.x, pt.y, camCX, camCY, 30)) {
+        this.withHd2dBillboard(ctx, pt.x, pt.y, 4, camCX, camCY, () => this.drawParticle(ctx, pt));
+      }
+    }
+
+    if (state.status === 'PLAYING') {
+      this.withHd2dBillboard(ctx, p.x, p.y, 0, camCX, camCY, () =>
+        this.drawPlayerBeatTracker(ctx, state, palette, beatPulse, beatTrackerStyle)
+      );
+    }
+
+    for (const ft of world.floatingTexts) {
+      if (!isInHd2dView(ft.x, ft.y, camCX, camCY, 40)) continue;
+      const alpha = Math.max(0, Math.min(1, ft.life / Math.max(0.01, ft.maxLife)));
+      const pt = projectHd2d(ft.x, ft.y, 14, camCX, camCY);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      drawOutlinedText(ctx, ft.text, pt.sx, pt.sy, ft.color, 'center', 'bold 7px monospace');
+      ctx.restore();
+    }
+
+    // E. Octopath Tilt-Shift depth-of-field darkening (top horizon & bottom foreground)
+    const gTop = ctx.createLinearGradient(0, 0, 0, 58);
+    gTop.addColorStop(0, 'rgba(8, 7, 16, 0.56)');
+    gTop.addColorStop(1, 'rgba(8, 7, 16, 0)');
+    ctx.fillStyle = gTop;
+    ctx.fillRect(0, 0, INTERNAL_WIDTH, 58);
+
+    const gBot = ctx.createLinearGradient(0, INTERNAL_HEIGHT - 44, 0, INTERNAL_HEIGHT);
+    gBot.addColorStop(0, 'rgba(8, 7, 16, 0)');
+    gBot.addColorStop(1, 'rgba(8, 7, 16, 0.52)');
+    ctx.fillStyle = gBot;
+    ctx.fillRect(0, INTERNAL_HEIGHT - 44, INTERNAL_WIDTH, 44);
+  }
+
+  private withHd2dGround(
+    ctx: CanvasRenderingContext2D,
+    wx: number,
+    wy: number,
+    camCX: number,
+    camCY: number,
+    fn: () => void
+  ): void {
+    const pt = projectHd2d(wx, wy, 0, camCX, camCY);
+    ctx.save();
+    ctx.translate(pt.sx, pt.sy);
+    ctx.scale(pt.scale, pt.scale * HD2D_Y_SQUASH);
+    ctx.translate(-wx, -wy);
+    fn();
+    ctx.restore();
+  }
+
+  private withHd2dBillboard(
+    ctx: CanvasRenderingContext2D,
+    wx: number,
+    wy: number,
+    wz: number,
+    camCX: number,
+    camCY: number,
+    fn: () => void
+  ): void {
+    const pt = projectHd2d(wx, wy, wz, camCX, camCY);
+    ctx.save();
+    ctx.translate(pt.sx, pt.sy);
+    ctx.scale(pt.scale, pt.scale);
+    ctx.translate(-wx, -wy);
+    fn();
+    ctx.restore();
+  }
+
+  private drawHd2dDirectionalShadow(
+    ctx: CanvasRenderingContext2D,
+    wx: number,
+    wy: number,
+    radius: number,
+    camCX: number,
+    camCY: number
+  ): void {
+    const pt = projectHd2d(wx + 3, wy + 2, 0, camCX, camCY);
+    ctx.save();
+    ctx.fillStyle = 'rgba(6, 5, 14, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(pt.sx, pt.sy + 4 * pt.scale, radius * pt.scale * 1.15, radius * pt.scale * 0.36, 0.14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawHd2dFloor(
+    ctx: CanvasRenderingContext2D,
+    world: RenderWorld,
+    genre: GenreDefinition,
+    beatPulse: number,
+    camCX: number,
+    camCY: number
+  ): void {
+    const tile = getFloorTile(genre.floorPattern, genre.palette, beatPulse);
+    const pattern = ctx.createPattern(tile, 'repeat');
+    if (!pattern) return;
+
+    const topP = projectHd2d(0, 0, 0, camCX, camCY);
+    const botP = projectHd2d(0, world.height, 0, camCX, camCY);
+    const startSy = Math.max(0, Math.floor(topP.sy));
+    const endSy = Math.min(INTERNAL_HEIGHT, Math.ceil(botP.sy));
+
+    for (let sy = startSy; sy < endSy; sy += 2) {
+      const { wy } = unprojectHd2d(INTERNAL_WIDTH * 0.5, sy, camCX, camCY);
+      if (wy < 0 || wy > world.height) continue;
+      const pL = projectHd2d(0, wy, 0, camCX, camCY);
+      const pR = projectHd2d(world.width, wy, 0, camCX, camCY);
+      const left = Math.max(0, Math.floor(pL.sx));
+      const right = Math.min(INTERNAL_WIDTH, Math.ceil(pR.sx));
+      if (right <= left) continue;
+
+      const sc = pL.scale;
+      const tileY = ((wy % 32) + 32) % 32;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(left, sy, right - left, 2);
+      ctx.clip();
+      ctx.translate(INTERNAL_WIDTH * 0.5 - camCX * sc, sy - tileY);
+      ctx.scale(sc, 1);
+      ctx.fillStyle = pattern;
+      ctx.fillRect(0, tileY, world.width, 2);
+      ctx.restore();
+    }
+
+    // Distance atmospheric darkening toward the back horizon
+    if (endSy > startSy) {
+      const grad = ctx.createLinearGradient(0, startSy, 0, Math.min(endSy, startSy + 95));
+      grad.addColorStop(0, 'rgba(10, 9, 20, 0.52)');
+      grad.addColorStop(1, 'rgba(10, 9, 20, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, startSy, INTERNAL_WIDTH, Math.min(95, endSy - startSy));
+    }
+  }
+
+  private drawHd2dArenaWalls(
+    ctx: CanvasRenderingContext2D,
+    world: RenderWorld,
+    genre: GenreDefinition,
+    beatPulse: number,
+    beatProgress: number,
+    camCX: number,
+    camCY: number
+  ): void {
+    const pal = genre.palette;
+    const wallH = 26;
+    const nw0 = projectHd2d(0, 0, 0, camCX, camCY);
+    const nw1 = projectHd2d(0, 0, wallH, camCX, camCY);
+    const ne0 = projectHd2d(world.width, 0, 0, camCX, camCY);
+    const ne1 = projectHd2d(world.width, 0, wallH, camCX, camCY);
+    const sw0 = projectHd2d(0, world.height, 0, camCX, camCY);
+    const sw1 = projectHd2d(0, world.height, wallH, camCX, camCY);
+    const se0 = projectHd2d(world.width, world.height, 0, camCX, camCY);
+    const se1 = projectHd2d(world.width, world.height, wallH, camCX, camCY);
+
+    // North back-stage wall facade
+    if (nw0.sy > -40 && nw0.sy < INTERNAL_HEIGHT + 40) {
+      ctx.fillStyle = '#25272e';
+      ctx.beginPath();
+      ctx.moveTo(nw1.sx, nw1.sy);
+      ctx.lineTo(ne1.sx, ne1.sy);
+      ctx.lineTo(ne0.sx, ne0.sy);
+      ctx.lineTo(nw0.sx, nw0.sy);
+      ctx.closePath();
+      ctx.fill();
+
+      // Top bevel cap & neon beat rail
+      ctx.fillStyle = '#3a3e4b';
+      ctx.fillRect(Math.max(0, nw1.sx), Math.round(nw1.sy - 4), Math.min(INTERNAL_WIDTH, ne1.sx) - Math.max(0, nw1.sx), 4);
+      ctx.fillStyle = beatProgress < 0.2 ? pal.highlight : pal.accent;
+      ctx.globalAlpha = 0.55 + beatPulse * 0.45;
+      ctx.fillRect(Math.max(0, nw1.sx), Math.round((nw1.sy + nw0.sy) * 0.5), Math.min(INTERNAL_WIDTH, ne1.sx) - Math.max(0, nw1.sx), 2);
+      ctx.globalAlpha = 1;
+
+      // Floor ambient-occlusion strip under north wall
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.fillRect(Math.max(0, nw0.sx), Math.round(nw0.sy), Math.min(INTERNAL_WIDTH, ne0.sx) - Math.max(0, nw0.sx), 6);
+    }
+
+    // Left & Right perspective side walls
+    ctx.fillStyle = '#1e2028';
+    ctx.beginPath();
+    ctx.moveTo(nw1.sx, nw1.sy); ctx.lineTo(sw1.sx, sw1.sy);
+    ctx.lineTo(sw0.sx, sw0.sy); ctx.lineTo(nw0.sx, nw0.sy);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(ne1.sx, ne1.sy); ctx.lineTo(se1.sx, se1.sy);
+    ctx.lineTo(se0.sx, se0.sy); ctx.lineTo(ne0.sx, ne0.sy);
+    ctx.closePath();
+    ctx.fill();
+
+    // South foreground lip
+    if (sw0.sy > 0 && sw0.sy < INTERNAL_HEIGHT + 20) {
+      ctx.fillStyle = '#14151a';
+      ctx.fillRect(Math.max(0, sw0.sx), Math.round(sw0.sy), Math.min(INTERNAL_WIDTH, se0.sx) - Math.max(0, sw0.sx), 8);
+    }
   }
 
   private drawFloor(

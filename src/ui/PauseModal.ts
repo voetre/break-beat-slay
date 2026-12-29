@@ -14,10 +14,11 @@ export interface PauseHandlers {
   controllerStatus?: string;
 }
 
-type BoolKey = 'crtScanlines' | 'screenShake' | 'strictBeatMode' | 'autoBeatAttack' | 'controllerRumble';
+type BoolKey = 'crtScanlines' | 'screenShake' | 'strictBeatMode' | 'autoBeatAttack' | 'controllerRumble' | 'hd2dMode';
 type VolKey = 'masterVolume' | 'musicVolume' | 'sfxVolume';
 
 const TOGGLES: { key: BoolKey; label: string; hint: string }[] = [
+  { key: 'hd2dMode', label: 'HD-2D Perspective', hint: 'Octopath-style tilted stage, depth scaling & tilt-shift' },
   { key: 'crtScanlines', label: 'CRT Scanlines', hint: 'Scanline overlay and screen curvature' },
   { key: 'screenShake', label: 'Screen Shake', hint: 'Camera kick on hits and bass drops' },
   { key: 'strictBeatMode', label: 'Strict Beat Mode', hint: 'Off-beat attacks deal no damage' },
@@ -41,7 +42,7 @@ const BEAT_TRACKER_OPTIONS: { value: BeatTrackerStyle; label: string }[] = [
 export function settingsForm(settings: GameSettings, onChange: (patch: Partial<GameSettings>) => void): HTMLElement {
   const list = h('div', { class: 'settings-list' });
   for (const t of TOGGLES) {
-    const initial = t.key === 'controllerRumble' ? (settings[t.key] ?? true) : !!settings[t.key];
+    const initial = t.key === 'controllerRumble' || t.key === 'hd2dMode' ? (settings[t.key] ?? true) : !!settings[t.key];
     const input = h('input', {
       attrs: { type: 'checkbox', checked: initial },
       on: { change: () => onChange({ [t.key]: input.checked }) },
