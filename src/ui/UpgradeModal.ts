@@ -26,9 +26,9 @@ export interface UpgradeModalExtras {
 /**
  * Level-up picker: A1 Compact Panel ("Pad-Mirror Triangle") with up to 3 relic cards.
  * Top = Unlock 1 (Y / △ / 1), Bottom-Left = Unlock 2 (X / □ / 2), Bottom-Right = Unlock 3 (B / ○ / 3).
- * L1/LB/R = Reroll, R1/RB/X = Banish. No D-pad selection; ignores input for 750ms and auto-picks after 10s.
+ * L1/LB/R = Reroll, R1/RB/X = Banish. No D-pad selection; ignores input for 500ms and auto-picks after 10s.
  */
-export const UNLOCK_DELAY_MS = 750;
+export const UNLOCK_DELAY_MS = 500;
 export const UPGRADE_TIMEOUT_MS = 10_000;
 
 interface FaceBtnSpec {

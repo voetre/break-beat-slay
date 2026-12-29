@@ -90,18 +90,18 @@ describe('Level-up continuous music & 10s timer', () => {
     expect(bAfter).toBeGreaterThan(bBefore);
   });
 
-  it('guards against spam clicks for 750ms and auto-picks at 10s', () => {
+  it('guards against spam clicks for 500ms and auto-picks at 10s', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] });
     installMinimalDom();
     const onPick = vi.fn();
     const choices = UPGRADES.slice(0, 3);
     const modal = new UpgradeModal(choices, {}, 2, onPick);
 
-    // Spam click / key within 750ms is ignored
+    // Spam click / key within 500ms is ignored
     modal.handleKey(new KeyboardEvent('keydown', { key: '1' }));
     expect(onPick).not.toHaveBeenCalled();
 
-    // Advance past 750ms grace period -> manual pick works
+    // Advance past 500ms grace period -> manual pick works
     vi.advanceTimersByTime(UNLOCK_DELAY_MS + 50);
     modal.handleKey(new KeyboardEvent('keydown', { key: '2' }));
     expect(onPick).toHaveBeenCalledTimes(1);
@@ -132,18 +132,18 @@ describe('Level-up continuous music & 10s timer', () => {
       onBanish,
     });
 
-    // Face-button pick & reroll blocked during 750ms guard
+    // Face-button pick & reroll blocked during 500ms guard
     modal.pickByIndex(2);
     modal.triggerReroll();
     expect(onPick).not.toHaveBeenCalled();
     expect(onReroll).not.toHaveBeenCalled();
 
-    // After 750ms, pickByIndex(2) picks card 3 directly
+    // After 500ms, pickByIndex(2) picks card 3 directly
     vi.advanceTimersByTime(UNLOCK_DELAY_MS + 50);
     modal.pickByIndex(2);
     expect(onPick).toHaveBeenCalledWith(choices[2], 2);
 
-    // Reroll after 750ms triggers onReroll
+    // Reroll after 500ms triggers onReroll
     const modalReroll = new UpgradeModal(choices, {}, 5, onPick, { rerollsLeft: 1, onReroll });
     vi.advanceTimersByTime(UNLOCK_DELAY_MS + 50);
     modalReroll.triggerReroll();
