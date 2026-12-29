@@ -1,5 +1,6 @@
 import { CHARACTERS } from '../data/characters';
 import { HD2D_Y_SQUASH, isInHd2dView, projectHd2d, unprojectHd2d } from './Hd2dProjection';
+import { Hd2dWebGlStage } from './Hd2dWebGlStage';
 import {
   ArenaCrate,
   BeatShrine,
@@ -248,6 +249,7 @@ const COMBO_MILESTONES: ReadonlyArray<{ threshold: number; text: string; color: 
 export class Renderer {
   private scanlineCanvas: HTMLCanvasElement | null = null;
   private vignetteCanvas: HTMLCanvasElement | null = null;
+  private glStage: Hd2dWebGlStage | null = null;
   private glowCache = new Map<string, HTMLCanvasElement>();
   private afterimages: AfterimageGhost[] = [];
   private decals: FloorDecal[] = [];
@@ -1542,9 +1544,30 @@ export class Renderer {
     const camCX = camX + INTERNAL_WIDTH / 2;
     const camCY = camY + INTERNAL_HEIGHT / 2;
 
-    // A. Perspective-tilted textured floor + 3D extruded arena walls
-    this.drawHd2dFloor(ctx, world, genre, beatPulse, camCX, camCY);
-    this.drawHd2dArenaWalls(ctx, world, genre, beatPulse, state.beatProgress, camCX, camCY);
+    // A. True 3D perspective-correct floor + extruded arena walls (WebGL with 2D fallback)
+    if (!this.glStage) {
+      this.glStage = new Hd2dWebGlStage(INTERNAL_WIDTH, INTERNAL_HEIGHT);
+    }
+    const glCanvas = this.glStage.render({
+      width: world.width,
+      height: world.height,
+      tileCanvas: getFloorTile(genre.floorPattern, genre.palette, beatPulse),
+      camCX,
+      camCY,
+      playerX: state.player.x,
+      playerY: state.player.y,
+      beatPulse,
+      beatProgress: state.beatProgress,
+      accentHex: palette.accent,
+      highlightHex: palette.highlight,
+      bgHex: palette.bg,
+    });
+    if (glCanvas) {
+      ctx.drawImage(glCanvas, 0, 0);
+    } else {
+      this.drawHd2dFloor(ctx, world, genre, beatPulse, camCX, camCY);
+      this.drawHd2dArenaWalls(ctx, world, genre, beatPulse, state.beatProgress, camCX, camCY);
+    }
 
     // B. Ground-plane projected effects
     for (const d of this.decals) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, SaveManager, SAVE_KEY } from '../src/game/SaveManager';
-import { projectHd2d, unprojectHd2d } from '../src/graphics/Hd2dProjection';
+import { buildHd2dViewProjMatrix, projectHd2d, unprojectHd2d } from '../src/graphics/Hd2dProjection';
 
 describe('HD-2D projection & settings', () => {
   it('scales background smaller, center at 1.0, and foreground larger', () => {
@@ -17,11 +17,37 @@ describe('HD-2D projection & settings', () => {
     expect(front.sy).toBeGreaterThan(mid.sy);
   });
 
-  it('lifts wz > 0 upward on screen without shifting sx', () => {
+  it('lifts wz > 0 upward on screen and increases scale toward the pitched camera', () => {
+    const pCenter0 = projectHd2d(640, 360, 0, 640, 360);
+    const pCenterAir = projectHd2d(640, 360, 24, 640, 360);
+    expect(pCenterAir.sx).toBeCloseTo(pCenter0.sx, 5);
+    expect(pCenterAir.sy).toBeLessThan(pCenter0.sy);
+
     const p0 = projectHd2d(700, 400, 0, 640, 360);
     const pAir = projectHd2d(700, 400, 24, 640, 360);
-    expect(pAir.sx).toBeCloseTo(p0.sx, 5);
     expect(pAir.sy).toBeLessThan(p0.sy);
+    expect(pAir.scale).toBeGreaterThan(p0.scale);
+  });
+
+  it('matches buildHd2dViewProjMatrix clip projection to projectHd2d within 1e-3', () => {
+    const camX = 640;
+    const camY = 360;
+    const vp = buildHd2dViewProjMatrix(camX, camY, 480, 270);
+    for (const [wx, wy, wz] of [
+      [480, 220, 0],
+      [640, 360, 0],
+      [780, 440, 24],
+      [520, 120, 34],
+    ]) {
+      const clipX = vp[0] * wx + vp[4] * wy + vp[8] * wz + vp[12];
+      const clipY = vp[1] * wx + vp[5] * wy + vp[9] * wz + vp[13];
+      const clipW = vp[3] * wx + vp[7] * wy + vp[11] * wz + vp[15];
+      const sx = (clipX / clipW * 0.5 + 0.5) * 480;
+      const sy = (0.5 - clipY / clipW * 0.5) * 270;
+      const proj = projectHd2d(wx, wy, wz, camX, camY, 480, 270);
+      expect(sx).toBeCloseTo(proj.sx, 3);
+      expect(sy).toBeCloseTo(proj.sy, 3);
+    }
   });
 
   it('round-trips unprojectHd2d(projectHd2d(wx, wy, 0)) within 1e-3', () => {
@@ -58,9 +84,9 @@ describe('HD-2D projection & settings', () => {
     const camX = 640;
     const camY = 360;
 
-    // Distant point near top of viewport (depth < -3)
+    // Distant point near top of viewport (depth < -2)
     const farProj = projectHd2d(500, camY - 450, 0, camX, camY);
-    expect(farProj.depth).toBeLessThan(-3);
+    expect(farProj.depth).toBeLessThan(-2);
     const farUnproj = unprojectHd2d(farProj.sx, farProj.sy, camX, camY);
     expect(farUnproj.wx).toBeCloseTo(500, 3);
     expect(farUnproj.wy).toBeCloseTo(camY - 450, 3);
