@@ -52,7 +52,7 @@ export function projectHd2d(
   return { sx, sy, scale, depth };
 }
 
-/** Analytical inverse of projectHd2d on the `wz = planeZ` plane via 3D ray-plane intersection. */
+/** Analytical inverse of projectHd2d on the wz = 0 ground plane via 3D ray-plane intersection. */
 export function unprojectHd2d(
   sx: number,
   sy: number,
@@ -60,15 +60,13 @@ export function unprojectHd2d(
   camCenterY: number,
   viewW = 480,
   viewH = 270,
-  planeZ = 0,
 ): { wx: number; wy: number } {
   const f = focalLength(viewH);
   const D = f;
   const dy = sy - viewH * 0.5;
   const denom = Math.max(1e-3, SIN_P * D + dy * COS_P);
-  const czAtPlane = D - planeZ * SIN_P;
-  const ry = (dy * czAtPlane + planeZ * COS_P * D) / denom;
-  const cz = Math.max(HD2D_NEAR_Z, D - ry * COS_P - planeZ * SIN_P);
+  const ry = (dy * D) / denom;
+  const cz = Math.max(HD2D_NEAR_Z, D - ry * COS_P);
   const scale = f / cz;
   const rx = (sx - viewW * 0.5) / scale;
   return { wx: camCenterX + rx, wy: camCenterY + ry };
@@ -112,8 +110,7 @@ export function isInHd2dView(
   margin = 72,
   viewW = 480,
   viewH = 270,
-  wz = 0,
 ): boolean {
-  const p = projectHd2d(wx, wy, wz, camCenterX, camCenterY, viewW, viewH);
+  const p = projectHd2d(wx, wy, 0, camCenterX, camCenterY, viewW, viewH);
   return p.sx > -margin && p.sx < viewW + margin && p.sy > -margin && p.sy < viewH + margin;
 }

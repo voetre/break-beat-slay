@@ -411,7 +411,6 @@ export class GameView {
       hitstop: w.screenFlash.alpha > 0.25 ? 1 : 0,
       shake: settings.screenShake ? Math.hypot(cam.shakeX, cam.shakeY) + parryShake : 0,
       orbitals: w.orbitals.map((o) => ({ x: o.x, y: o.y })),
-      terrain: w.terrain,
       slashArc: atk.active
         ? {
             x: p.x,
@@ -469,9 +468,7 @@ export class GameView {
     const cx = cam.x + cam.width / 2;
     const cy = cam.y + cam.height / 2;
     if (this.hd2dMode) {
-      const rw = this.engine.getRenderWorld();
-      const playerZ = rw.terrain ? rw.terrain.sampleHeight(rw.player.x, rw.player.y) : 0;
-      const { wx, wy } = unprojectHd2d(ix, iy, cx, cy, INTERNAL_WIDTH, INTERNAL_HEIGHT, playerZ);
+      const { wx, wy } = unprojectHd2d(ix, iy, cx, cy);
       this.engine.aimAt(wx, wy);
     } else {
       this.engine.aimAt(cx - INTERNAL_WIDTH / 2 + ix, cy - INTERNAL_HEIGHT / 2 + iy);

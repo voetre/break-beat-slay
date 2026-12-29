@@ -633,11 +633,7 @@ async function startRun(requested: SongTrack, localUrl?: string, mode: RunMode =
       if (token !== runToken) return;
     }
     if (bpmAnalysis.found && bpmAnalysis.bpm > 0) {
-      effectiveRequested = {
-        ...effectiveRequested,
-        bpm: bpmAnalysis.bpm,
-        ...(bpmAnalysis.terrainProfile ? { terrainProfile: bpmAnalysis.terrainProfile } : {}),
-      };
+      effectiveRequested = { ...effectiveRequested, bpm: bpmAnalysis.bpm };
     }
   }
 

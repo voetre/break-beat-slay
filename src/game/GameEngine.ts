@@ -1,7 +1,5 @@
 import { BeatClock, PERFECT_WINDOW_MS } from '../audio/BeatClock';
 import { GENRES } from '../data/genres';
-import { getWorldBiome } from '../data/worldBiomes';
-import { TerrainHeightmap } from './TerrainHeightmap';
 import { SUBGENRES } from '../data/subgenres';
 import { ENEMIES_BY_GENRE, BOSSES_BY_GENRE } from '../data/enemies';
 import { UPGRADES } from '../data/upgrades';
@@ -386,7 +384,6 @@ export interface RenderWorld {
   chests?: ReadonlyArray<BossChest>;
   stageProps?: ReadonlyArray<StageProp>;
   feverActive?: boolean;
-  terrain?: TerrainHeightmap;
 }
 
 export interface GameEngineOptions {
@@ -759,7 +756,6 @@ export class GameEngine {
   private shrines: BeatShrine[] = [];
   private chests: BossChest[] = [];
   private stageProps: StageProp[] = [];
-  private terrain!: TerrainHeightmap;
   private crateTimer = CRATE_TRICKLE_SEC;
   private shrineTimer = SHRINE_RESPAWN_SEC;
   private vampiricTimer = 0;
@@ -788,8 +784,6 @@ export class GameEngine {
     this.seed = options.seed ?? Math.floor(Math.random() * 0xffffffff);
     this.rng = mulberry32(this.seed);
     this.genre = GENRES[this.track.parentGenre] ?? fallbackGenre(this.track.parentGenre);
-    const biome = getWorldBiome(this.genre.id);
-    this.terrain = new TerrainHeightmap(WORLD_WIDTH, WORLD_HEIGHT, this.seed, this.track.terrainProfile, biome.sceneryKinds);
     this.loadContent();
     this.resetState();
     this.renderWorld = this.buildRenderWorld();
@@ -1045,8 +1039,6 @@ export class GameEngine {
   setTrack(track: SongTrack): void {
     this.track = { ...track };
     this.genre = GENRES[this.track.parentGenre] ?? fallbackGenre(this.track.parentGenre);
-    const biome = getWorldBiome(this.genre.id);
-    this.terrain = new TerrainHeightmap(WORLD_WIDTH, WORLD_HEIGHT, this.seed, this.track.terrainProfile, biome.sceneryKinds);
     this.loadContent();
     this.resetState();
     this.renderWorld = this.buildRenderWorld();
@@ -1944,25 +1936,8 @@ export class GameEngine {
       p.vx += (tx - p.vx) * k;
       p.vy += (ty - p.vy) * k;
     }
-    const nx = clamp(p.x + p.vx * dt, p.radius, WORLD_WIDTH - p.radius);
-    const ny = clamp(p.y + p.vy * dt, p.radius, WORLD_HEIGHT - p.radius);
-    if (this.dashTimer > 0) {
-      // Allow dashing smoothly over scenic chasms
-      p.x = nx;
-      p.y = ny;
-    } else if (this.terrain.isWalkable(nx, ny)) {
-      p.x = nx;
-      p.y = ny;
-    } else {
-      // Non-lethal chasm edge slide
-      if (this.terrain.isWalkable(nx, p.y)) p.x = nx;
-      if (this.terrain.isWalkable(p.x, ny)) p.y = ny;
-      if (!this.terrain.isWalkable(p.x, p.y)) {
-        const safe = this.terrain.findNearestSafe(p.x, p.y);
-        p.x = safe.x;
-        p.y = safe.y;
-      }
-    }
+    p.x = clamp(p.x + p.vx * dt, p.radius, WORLD_WIDTH - p.radius);
+    p.y = clamp(p.y + p.vy * dt, p.radius, WORLD_HEIGHT - p.radius);
     const moving = Math.hypot(p.vx, p.vy);
     if (moving > 10) p.walkPhase = (p.walkPhase + dt * moving * 0.05) % (Math.PI * 2);
     if (Math.abs(this.moveX) > 0.1 && p.attackAnimTimer <= 0) p.facing = this.moveX > 0 ? 1 : -1;
@@ -4377,7 +4352,6 @@ export class GameEngine {
       chests: this.chests,
       stageProps: this.stageProps,
       feverActive: this.feverTimer > 0,
-      terrain: this.terrain,
     };
   }
 
@@ -4414,6 +4388,5 @@ export class GameEngine {
     w.chests = this.chests;
     w.stageProps = this.stageProps;
     w.feverActive = this.feverTimer > 0;
-    w.terrain = this.terrain;
   }
 }

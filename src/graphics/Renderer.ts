@@ -1,9 +1,6 @@
 import { CHARACTERS } from '../data/characters';
-import { getWorldBiome } from '../data/worldBiomes';
-import { TerrainHeightmap } from '../game/TerrainHeightmap';
 import { HD2D_Y_SQUASH, isInHd2dView, projectHd2d, unprojectHd2d } from './Hd2dProjection';
 import { Hd2dWebGlStage } from './Hd2dWebGlStage';
-import { drawWorldLandmark } from './WorldScenery';
 import {
   ArenaCrate,
   BeatShrine,
@@ -66,7 +63,6 @@ export interface RenderWorld {
   shrines?: ReadonlyArray<BeatShrine>;
   chests?: ReadonlyArray<BossChest>;
   stageProps?: ReadonlyArray<StageProp>;
-  terrain?: TerrainHeightmap;
 }
 
 function drawOutlinedText(
@@ -254,8 +250,6 @@ export class Renderer {
   private scanlineCanvas: HTMLCanvasElement | null = null;
   private vignetteCanvas: HTMLCanvasElement | null = null;
   private glStage: Hd2dWebGlStage | null = null;
-  private cachedTerrainKey = '';
-  private cachedTerrain: TerrainHeightmap | null = null;
   private glowCache = new Map<string, HTMLCanvasElement>();
   private afterimages: AfterimageGhost[] = [];
   private decals: FloorDecal[] = [];
@@ -1549,22 +1543,8 @@ export class Renderer {
   ): void {
     const camCX = camX + INTERNAL_WIDTH / 2;
     const camCY = camY + INTERNAL_HEIGHT / 2;
-    const biome = getWorldBiome(genre.id);
 
-    let terrain = world.terrain ?? null;
-    if (!terrain) {
-      const tKey = `${genre.id}|${world.width}|${world.height}`;
-      if (tKey !== this.cachedTerrainKey || !this.cachedTerrain) {
-        let h = 2166136261;
-        for (let i = 0; i < tKey.length; i++) h = Math.imul(h ^ tKey.charCodeAt(i), 16777619);
-        this.cachedTerrainKey = tKey;
-        this.cachedTerrain = new TerrainHeightmap(world.width, world.height, h >>> 0, undefined, biome.sceneryKinds);
-      }
-      terrain = this.cachedTerrain;
-    }
-    const gz = (wx: number, wy: number) => terrain.sampleHeight(wx, wy);
-
-    // A. True 3D terraced heightmap + stratified cliffs + bridges + animated chasms
+    // A. True 3D perspective-correct floor + extruded arena walls (WebGL with 2D fallback)
     if (!this.glStage) {
       this.glStage = new Hd2dWebGlStage(INTERNAL_WIDTH, INTERNAL_HEIGHT);
     }
@@ -1581,9 +1561,6 @@ export class Renderer {
       accentHex: palette.accent,
       highlightHex: palette.highlight,
       bgHex: palette.bg,
-      terrain,
-      biome,
-      elapsedSec: state.elapsedSec,
     });
     if (glCanvas) {
       ctx.drawImage(glCanvas, 0, 0);
@@ -1592,9 +1569,9 @@ export class Renderer {
       this.drawHd2dArenaWalls(ctx, world, genre, beatPulse, state.beatProgress, camCX, camCY);
     }
 
-    // B. Ground-plane projected effects (elevated onto H(x, y))
+    // B. Ground-plane projected effects
     for (const d of this.decals) {
-      this.withHd2dGround(ctx, d.x, d.y, gz(d.x, d.y), camCX, camCY, () => {
+      this.withHd2dGround(ctx, d.x, d.y, camCX, camCY, () => {
         ctx.save();
         ctx.globalAlpha = Math.max(0, Math.min(0.65, d.life / Math.max(0.01, d.maxLife)));
         ctx.fillStyle = d.color;
@@ -1614,38 +1591,35 @@ export class Renderer {
     const stageProps = world.stageProps ?? arena?.stageProps ?? [];
 
     for (const s of shrines) {
-      const sz = gz(s.x, s.y);
-      if (isInHd2dView(s.x, s.y, camCX, camCY, s.radius + 160, INTERNAL_WIDTH, INTERNAL_HEIGHT, sz)) {
-        this.withHd2dGround(ctx, s.x, s.y, sz, camCX, camCY, () =>
+      if (isInHd2dView(s.x, s.y, camCX, camCY, s.radius + 160)) {
+        this.withHd2dGround(ctx, s.x, s.y, camCX, camCY, () =>
           this.drawShrineRing(ctx, s, state.elapsedSec, beatPulse, palette.highlight)
         );
       }
     }
 
-    this.withHd2dGround(ctx, state.player.x, state.player.y, gz(state.player.x, state.player.y), camCX, camCY, () =>
+    this.withHd2dGround(ctx, state.player.x, state.player.y, camCX, camCY, () =>
       this.drawBeatPulseRing(ctx, state, palette.accent, beatPulse)
     );
 
     for (const hz of world.hazards) {
-      this.withHd2dGround(ctx, hz.x, hz.y, gz(hz.x, hz.y), camCX, camCY, () => this.drawHazard(ctx, hz, state.elapsedSec));
+      this.withHd2dGround(ctx, hz.x, hz.y, camCX, camCY, () => this.drawHazard(ctx, hz, state.elapsedSec));
     }
 
     for (const e of world.enemies) {
-      const ez = gz(e.x, e.y);
-      if (e.telegraphTimer > 0 && isInHd2dView(e.x, e.y, camCX, camCY, 80, INTERNAL_WIDTH, INTERNAL_HEIGHT, ez)) {
-        this.withHd2dGround(ctx, e.x, e.y, ez, camCX, camCY, () => this.drawTelegraph(ctx, e, beatPulse));
+      if (e.telegraphTimer > 0 && isInHd2dView(e.x, e.y, camCX, camCY, 80)) {
+        this.withHd2dGround(ctx, e.x, e.y, camCX, camCY, () => this.drawTelegraph(ctx, e, beatPulse));
       }
     }
 
     for (const p of world.pickups) {
-      const pz = gz(p.x, p.y);
-      if (isInHd2dView(p.x, p.y, camCX, camCY, 40, INTERNAL_WIDTH, INTERNAL_HEIGHT, pz)) {
-        this.withHd2dBillboard(ctx, p.x, p.y, pz + 2, camCX, camCY, () => this.drawPickup(ctx, p, state.elapsedSec));
+      if (isInHd2dView(p.x, p.y, camCX, camCY, 40)) {
+        this.withHd2dBillboard(ctx, p.x, p.y, 2, camCX, camCY, () => this.drawPickup(ctx, p, state.elapsedSec));
       }
     }
 
     for (const g of this.afterimages) {
-      this.withHd2dBillboard(ctx, g.x, g.y, gz(g.x, g.y), camCX, camCY, () => {
+      this.withHd2dBillboard(ctx, g.x, g.y, 0, camCX, camCY, () => {
         const cls = state.characterId ? CHARACTERS[state.characterId as keyof typeof CHARACTERS] : undefined;
         const spr = getPlayerSprite(g.frame, g.facing, g.attacking, cls?.primaryColor, cls?.accentColor, cls?.visorColor, cls?.weaponStyle);
         ctx.save();
@@ -1655,41 +1629,26 @@ export class Renderer {
       });
     }
 
-    // C. Y-sorted upright HD-2D billboards & world scenery landmarks
+    // C. Y-sorted upright HD-2D billboard sprites with directional shadows & beat bounce
     const drawList: Array<{ y: number; draw: () => void }> = [];
     const p = state.player;
-    const pBaseZ = gz(p.x, p.y);
     const pHop = Math.hypot(p.vx, p.vy) > 10 ? beatPulse * 2.4 : beatPulse * 0.9;
     drawList.push({
       y: p.y,
       draw: () => {
-        this.drawHd2dDirectionalShadow(ctx, p.x, p.y, pBaseZ, 9, camCX, camCY);
-        this.withHd2dBillboard(ctx, p.x, p.y, pBaseZ + pHop, camCX, camCY, () => this.drawPlayer(ctx, state, beatPulse));
+        this.drawHd2dDirectionalShadow(ctx, p.x, p.y, 9, camCX, camCY);
+        this.withHd2dBillboard(ctx, p.x, p.y, pHop, camCX, camCY, () => this.drawPlayer(ctx, state, beatPulse));
       },
     });
 
-    for (const lm of terrain.landmarks) {
-      if (!isInHd2dView(lm.x, lm.y, camCX, camCY, 96, INTERNAL_WIDTH, INTERNAL_HEIGHT, lm.z)) continue;
-      drawList.push({
-        y: lm.y,
-        draw: () => {
-          this.drawHd2dDirectionalShadow(ctx, lm.x, lm.y, lm.z, 15 * lm.scale, camCX, camCY);
-          this.withHd2dBillboard(ctx, lm.x, lm.y, lm.z, camCX, camCY, () =>
-            drawWorldLandmark(ctx, lm, biome, beatPulse, state.elapsedSec)
-          );
-        },
-      });
-    }
-
     for (const enemy of world.enemies) {
-      const ez = gz(enemy.x, enemy.y);
-      if (!isInHd2dView(enemy.x, enemy.y, camCX, camCY, 80, INTERNAL_WIDTH, INTERNAL_HEIGHT, ez)) continue;
+      if (!isInHd2dView(enemy.x, enemy.y, camCX, camCY, 80)) continue;
       const eHop = beatPulse * (enemy.isBoss ? 1.5 : 2.2);
       drawList.push({
         y: enemy.y,
         draw: () => {
-          this.drawHd2dDirectionalShadow(ctx, enemy.x, enemy.y, ez, Math.max(7, enemy.radius * 0.95), camCX, camCY);
-          this.withHd2dBillboard(ctx, enemy.x, enemy.y, ez + eHop, camCX, camCY, () =>
+          this.drawHd2dDirectionalShadow(ctx, enemy.x, enemy.y, Math.max(7, enemy.radius * 0.95), camCX, camCY);
+          this.withHd2dBillboard(ctx, enemy.x, enemy.y, eHop, camCX, camCY, () =>
             this.drawEnemy(ctx, enemy, state, palette, subgenreMap, beatPulse)
           );
         },
@@ -1697,13 +1656,12 @@ export class Renderer {
     }
 
     for (const prop of stageProps) {
-      const prz = gz(prop.x, prop.y);
-      if (!isInHd2dView(prop.x, prop.y, camCX, camCY, 70, INTERNAL_WIDTH, INTERNAL_HEIGHT, prz)) continue;
+      if (!isInHd2dView(prop.x, prop.y, camCX, camCY, 70)) continue;
       drawList.push({
         y: prop.y,
         draw: () => {
-          this.drawHd2dDirectionalShadow(ctx, prop.x, prop.y, prz, 12, camCX, camCY);
-          this.withHd2dBillboard(ctx, prop.x, prop.y, prz, camCX, camCY, () =>
+          this.drawHd2dDirectionalShadow(ctx, prop.x, prop.y, 12, camCX, camCY);
+          this.withHd2dBillboard(ctx, prop.x, prop.y, 0, camCX, camCY, () =>
             this.drawStageProp(ctx, prop, state.elapsedSec, beatPulse)
           );
         },
@@ -1711,25 +1669,23 @@ export class Renderer {
     }
 
     for (const c of crates) {
-      const cz = gz(c.x, c.y);
-      if (c.hp <= 0 || !isInHd2dView(c.x, c.y, camCX, camCY, 40, INTERNAL_WIDTH, INTERNAL_HEIGHT, cz)) continue;
+      if (c.hp <= 0 || !isInHd2dView(c.x, c.y, camCX, camCY, 40)) continue;
       drawList.push({
         y: c.y,
         draw: () => {
-          this.drawHd2dDirectionalShadow(ctx, c.x, c.y, cz, 9, camCX, camCY);
-          this.withHd2dBillboard(ctx, c.x, c.y, cz, camCX, camCY, () => this.drawCrate(ctx, c, palette, beatPulse));
+          this.drawHd2dDirectionalShadow(ctx, c.x, c.y, 9, camCX, camCY);
+          this.withHd2dBillboard(ctx, c.x, c.y, 0, camCX, camCY, () => this.drawCrate(ctx, c, palette, beatPulse));
         },
       });
     }
 
     for (const s of shrines) {
-      const sz = gz(s.x, s.y);
-      if (!isInHd2dView(s.x, s.y, camCX, camCY, 60, INTERNAL_WIDTH, INTERNAL_HEIGHT, sz)) continue;
+      if (!isInHd2dView(s.x, s.y, camCX, camCY, 60)) continue;
       drawList.push({
         y: s.y,
         draw: () => {
-          this.drawHd2dDirectionalShadow(ctx, s.x, s.y, sz, 11, camCX, camCY);
-          this.withHd2dBillboard(ctx, s.x, s.y, sz, camCX, camCY, () =>
+          this.drawHd2dDirectionalShadow(ctx, s.x, s.y, 11, camCX, camCY);
+          this.withHd2dBillboard(ctx, s.x, s.y, 0, camCX, camCY, () =>
             this.drawShrineObelisk(ctx, s, palette, state.elapsedSec, beatPulse)
           );
         },
@@ -1737,13 +1693,12 @@ export class Renderer {
     }
 
     for (const ch of chests) {
-      const chz = gz(ch.x, ch.y);
-      if (ch.collected || !isInHd2dView(ch.x, ch.y, camCX, camCY, 50, INTERNAL_WIDTH, INTERNAL_HEIGHT, chz)) continue;
+      if (ch.collected || !isInHd2dView(ch.x, ch.y, camCX, camCY, 50)) continue;
       drawList.push({
         y: ch.y,
         draw: () => {
-          this.drawHd2dDirectionalShadow(ctx, ch.x, ch.y, chz, 10, camCX, camCY);
-          this.withHd2dBillboard(ctx, ch.x, ch.y, chz, camCX, camCY, () => this.drawChest(ctx, ch, state.elapsedSec));
+          this.drawHd2dDirectionalShadow(ctx, ch.x, ch.y, 10, camCX, camCY);
+          this.withHd2dBillboard(ctx, ch.x, ch.y, 0, camCX, camCY, () => this.drawChest(ctx, ch, state.elapsedSec));
         },
       });
     }
@@ -1753,7 +1708,7 @@ export class Renderer {
 
     // D. Projected slash arc, reticle, orbitals, projectiles, particles, BPM tracker, & text
     if (world.slashArc && world.slashArc.timer > 0) {
-      this.withHd2dGround(ctx, world.slashArc.x, world.slashArc.y, gz(world.slashArc.x, world.slashArc.y), camCX, camCY, () =>
+      this.withHd2dGround(ctx, world.slashArc.x, world.slashArc.y, camCX, camCY, () =>
         this.drawSlashArc(ctx, world.slashArc!)
       );
     }
@@ -1761,43 +1716,40 @@ export class Renderer {
     if (state.status === 'PLAYING') {
       const aimX = p.x + Math.cos(p.aimAngle) * 34;
       const aimY = p.y + Math.sin(p.aimAngle) * 34;
-      this.withHd2dGround(ctx, aimX, aimY, gz(aimX, aimY), camCX, camCY, () =>
+      this.withHd2dGround(ctx, aimX, aimY, camCX, camCY, () =>
         this.drawAimReticle(ctx, state, palette.highlight, beatPulse)
       );
     }
 
     for (let i = 0; i < world.orbitals.length; i++) {
       const orb = world.orbitals[i];
-      this.withHd2dBillboard(ctx, orb.x, orb.y, gz(orb.x, orb.y) + 6, camCX, camCY, () =>
+      this.withHd2dBillboard(ctx, orb.x, orb.y, 6, camCX, camCY, () =>
         this.drawOrbital(ctx, orb, state.elapsedSec, i, palette.highlight)
       );
     }
 
     for (const proj of world.projectiles) {
-      const prz = gz(proj.x, proj.y);
-      if (isInHd2dView(proj.x, proj.y, camCX, camCY, 30, INTERNAL_WIDTH, INTERNAL_HEIGHT, prz)) {
-        this.withHd2dBillboard(ctx, proj.x, proj.y, prz + 5, camCX, camCY, () => this.drawProjectile(ctx, proj));
+      if (isInHd2dView(proj.x, proj.y, camCX, camCY, 30)) {
+        this.withHd2dBillboard(ctx, proj.x, proj.y, 5, camCX, camCY, () => this.drawProjectile(ctx, proj));
       }
     }
 
     for (const pt of world.particles) {
-      const ptz = gz(pt.x, pt.y);
-      if (isInHd2dView(pt.x, pt.y, camCX, camCY, 30, INTERNAL_WIDTH, INTERNAL_HEIGHT, ptz)) {
-        this.withHd2dBillboard(ctx, pt.x, pt.y, ptz + 4, camCX, camCY, () => this.drawParticle(ctx, pt));
+      if (isInHd2dView(pt.x, pt.y, camCX, camCY, 30)) {
+        this.withHd2dBillboard(ctx, pt.x, pt.y, 4, camCX, camCY, () => this.drawParticle(ctx, pt));
       }
     }
 
     if (state.status === 'PLAYING') {
-      this.withHd2dBillboard(ctx, p.x, p.y, pBaseZ, camCX, camCY, () =>
+      this.withHd2dBillboard(ctx, p.x, p.y, 0, camCX, camCY, () =>
         this.drawPlayerBeatTracker(ctx, state, palette, beatPulse, beatTrackerStyle)
       );
     }
 
     for (const ft of world.floatingTexts) {
-      const ftz = gz(ft.x, ft.y);
-      if (!isInHd2dView(ft.x, ft.y, camCX, camCY, 40, INTERNAL_WIDTH, INTERNAL_HEIGHT, ftz)) continue;
+      if (!isInHd2dView(ft.x, ft.y, camCX, camCY, 40)) continue;
       const alpha = Math.max(0, Math.min(1, ft.life / Math.max(0.01, ft.maxLife)));
-      const pt = projectHd2d(ft.x, ft.y, ftz + 14, camCX, camCY);
+      const pt = projectHd2d(ft.x, ft.y, 14, camCX, camCY);
       ctx.save();
       ctx.globalAlpha = alpha;
       drawOutlinedText(ctx, ft.text, pt.sx, pt.sy, ft.color, 'center', 'bold 7px monospace');
@@ -1822,12 +1774,11 @@ export class Renderer {
     ctx: CanvasRenderingContext2D,
     wx: number,
     wy: number,
-    wz: number,
     camCX: number,
     camCY: number,
     fn: () => void
   ): void {
-    const pt = projectHd2d(wx, wy, wz, camCX, camCY);
+    const pt = projectHd2d(wx, wy, 0, camCX, camCY);
     ctx.save();
     ctx.translate(pt.sx, pt.sy);
     ctx.scale(pt.scale, pt.scale * HD2D_Y_SQUASH);
@@ -1858,12 +1809,11 @@ export class Renderer {
     ctx: CanvasRenderingContext2D,
     wx: number,
     wy: number,
-    wz: number,
     radius: number,
     camCX: number,
     camCY: number
   ): void {
-    const pt = projectHd2d(wx + 3, wy + 2, wz, camCX, camCY);
+    const pt = projectHd2d(wx + 3, wy + 2, 0, camCX, camCY);
     ctx.save();
     ctx.fillStyle = 'rgba(6, 5, 14, 0.42)';
     ctx.beginPath();

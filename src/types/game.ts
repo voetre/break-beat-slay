@@ -496,13 +496,6 @@ export interface UpgradeDefinition {
 
 export type TrackSource = 'youtube' | 'local' | 'synth';
 
-export interface SongTerrainProfile {
-  bass: number[];
-  mids: number[];
-  highs: number[];
-  dynamicRange: number;
-}
-
 export interface SongTrack {
   id: string;
   title: string;
@@ -515,7 +508,6 @@ export interface SongTrack {
   parentGenre: ParentGenreId;
   subgenres: SubgenreId[];
   artworkUrl?: string;
-  terrainProfile?: SongTerrainProfile;
 }
 
 export type BeatJudgment = 'PERFECT' | 'GOOD' | 'OFF';
