@@ -5808,3 +5808,18 @@ button.chip:hover {
   white-space: nowrap;
   padding: 6px 8px;
 }
+
+/* Controller focus highlight & connected badge */
+.gba-menu-frame .pad-badge {
+  background: #1d8f44;
+  color: #ffffff;
+}
+
+body.pad-active button:focus,
+body.pad-active button:focus-visible,
+body.pad-active input:focus,
+body.pad-active select:focus {
+  outline: 3px solid #f2ba38 !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px #0b0c10, 0 0 12px rgba(242, 186, 56, 0.55);
+}

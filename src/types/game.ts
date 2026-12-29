@@ -662,6 +662,7 @@ export interface GameSettings {
   youtubeApiKey?: string;
   autoAdvancePlaylist?: boolean;
   beatTrackerStyle?: BeatTrackerStyle;
+  controllerRumble?: boolean;
 }
 
 /** Build state carried over between consecutive tracks in a playlist run. */

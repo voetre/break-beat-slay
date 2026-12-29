@@ -21,7 +21,7 @@ import type { SynergyDefinition } from './data/synergies';
 import { ShopModal, type ShopTab } from './ui/ShopModal';
 import { GENRE_IDS, GameView, MusicDeck, curatedTracks, getGenre, recordRun, subgenreList } from './ui/adapters';
 import { clamp, fmtNum, isTypingTarget, toast } from './ui/dom';
-import { GamepadInput, TouchControls, type GamepadFrame } from './ui/GamepadInput';
+import { findNextSpatialFocus, GamepadInput, TouchControls, type GamepadFrame } from './ui/GamepadInput';
 import { CodexModal } from './ui/CodexModal';
 import { CalibrationModal } from './ui/CalibrationModal';
 import { GameHUD } from './ui/GameHUD';
@@ -108,9 +108,24 @@ const input = {
   pointerY: Number.NaN,
   /** Who aims: the mouse/tap position, or the gamepad / touch D-PAD direction. */
   aimSource: 'pointer' as 'pointer' | 'pad',
-  /** Gamepad menu navigation: direction currently held (for edge detection). */
-  navHeld: 0,
+  /** True while gamepad focus ring & hints are active. */
+  padMode: false,
+  /** Gamepad menu navigation: held direction & repeat timer. */
+  navDirX: 0,
+  navDirY: 0,
+  navRepeatTimer: 0,
+  /** Previous frame snapshot for haptic hit/perfect detection. */
+  prevHp: Number.POSITIVE_INFINITY,
+  prevCombo: 0,
 };
+
+function setPadMode(active: boolean): void {
+  if (input.padMode === active) return;
+  input.padMode = active;
+  if (typeof document !== 'undefined') {
+    document.body.classList.toggle('pad-active', active);
+  }
+}
 
 const gamepad = new GamepadInput();
 const touch: TouchControls | null = TouchControls.shouldShow()
@@ -295,6 +310,7 @@ function showTitle(): void {
   );
   setScreen('title', t.el);
   titleScreen = t;
+  t.setControllerConnected(gamepad.connected, gamepad.brand);
 }
 
 function showSelector(tab: SongSelectorTab): void {
@@ -917,46 +933,130 @@ function driveIntensity(snap: GameStateSnapshot): void {
   (deck.synth as unknown as IntensityDriver).setIntensity?.(snap.phase, fever);
 }
 
-function triggerBreak(): void {
+function triggerBreak(): boolean {
   const engine = run?.view.engine;
-  if (!engine || modal) return;
-  if (!engine.triggerBreakBurst() && engine.getStatus() === 'PLAYING') toast(uiRoot, 'GROOVE NOT FULL', 600);
+  if (!engine || modal) return false;
+  const ok = engine.triggerBreakBurst();
+  if (!ok && engine.getStatus() === 'PLAYING') toast(uiRoot, 'GROOVE NOT FULL', 600);
+  return ok;
 }
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const TAB_SELECTOR = '[role="tab"]:not([disabled]), .tab-btn:not([disabled]), .codex-sections .nav-item:not([disabled])';
 
-/** Gamepad in menus: stick/D-pad moves focus, A clicks, B backs out (as Escape), Start resumes / quick-jams. */
-function padMenu(pad: GamepadFrame): void {
+/** Gamepad in menus: 2D spatial stick/D-pad nav with repeat, A confirms, B backs out, L1/R1 cycles tabs. */
+function padMenu(pad: GamepadFrame, dt: number): void {
   if (pad.pausePressed && modal instanceof PauseModal) {
     resumeRun();
     return;
   }
   const root = modal?.el ?? (screen !== 'game' ? screenEl : null);
   if (!root) {
-    input.navHeld = 0;
+    input.navDirX = 0;
+    input.navDirY = 0;
+    input.navRepeatTimer = 0;
     return;
   }
+
+  // Beat calibration modal: A/Attack taps beat, B cancels, Left/Right nudges offset.
+  if (modal instanceof CalibrationModal) {
+    if (pad.confirmPressed || pad.attackPressed) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space' }));
+      return;
+    }
+    if (pad.backPressed) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      return;
+    }
+  }
+
   const scope = root.querySelector<HTMLElement>('.tour-picker') ?? root;
   const focusables = Array.from(scope.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.offsetParent !== null);
 
-  const strong = Math.hypot(pad.moveX, pad.moveY) > 0.5;
-  const step = !strong ? 0 : Math.abs(pad.moveY) >= Math.abs(pad.moveX) ? Math.sign(pad.moveY) : Math.sign(pad.moveX);
-  if (step !== 0 && step !== input.navHeld && focusables.length > 0) {
-    const i = focusables.indexOf(document.activeElement as HTMLElement);
-    const next = focusables[i < 0 ? 0 : (i + step + focusables.length) % focusables.length];
-    next.focus();
-    next.scrollIntoView({ block: 'nearest' });
+  // L1 / R1 tab switching across SongSelector / Shop / Codex
+  if (pad.tabPrevPressed || pad.tabNextPressed) {
+    const tabs = Array.from(scope.querySelectorAll<HTMLElement>(TAB_SELECTOR)).filter((el) => el.offsetParent !== null);
+    if (tabs.length > 1) {
+      const curIdx = tabs.findIndex(
+        (t) => t.classList.contains('is-active') || t.getAttribute('aria-selected') === 'true',
+      );
+      const step = pad.tabNextPressed ? 1 : -1;
+      const nextTab = tabs[(Math.max(0, curIdx) + step + tabs.length) % tabs.length];
+      nextTab.click();
+      nextTab.focus({ preventScroll: true });
+      return;
+    }
   }
-  input.navHeld = step;
 
-  if (pad.attackPressed) {
+  const ax = Math.abs(pad.moveX) > 0.5 ? Math.sign(pad.moveX) : 0;
+  const ay = Math.abs(pad.moveY) > 0.5 ? Math.sign(pad.moveY) : 0;
+  const dirX = Math.abs(pad.moveX) > Math.abs(pad.moveY) ? ax : 0;
+  const dirY = dirX === 0 ? ay : 0;
+
+  let shouldMove = false;
+  if (dirX === 0 && dirY === 0) {
+    input.navDirX = 0;
+    input.navDirY = 0;
+    input.navRepeatTimer = 0;
+  } else if (dirX !== input.navDirX || dirY !== input.navDirY) {
+    input.navDirX = dirX;
+    input.navDirY = dirY;
+    input.navRepeatTimer = 0.32; // initial hold delay
+    shouldMove = true;
+  } else {
+    input.navRepeatTimer -= dt;
+    if (input.navRepeatTimer <= 0) {
+      input.navRepeatTimer = 0.11; // smooth repeat scroll
+      shouldMove = true;
+    }
+  }
+
+  const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+  // Calibration nudge or focused range/select Left/Right adjustment
+  if (shouldMove && dirX !== 0) {
+    if (modal instanceof CalibrationModal) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: dirX < 0 ? 'ArrowLeft' : 'ArrowRight' }));
+      return;
+    }
+    if (activeEl instanceof HTMLInputElement && activeEl.type === 'range' && scope.contains(activeEl)) {
+      const step = Number(activeEl.step || 1) * 5;
+      const min = Number(activeEl.min || 0);
+      const max = Number(activeEl.max || 100);
+      activeEl.value = String(clamp(Number(activeEl.value) + dirX * step, min, max));
+      activeEl.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+    if (activeEl instanceof HTMLSelectElement && scope.contains(activeEl) && activeEl.options.length > 0) {
+      const len = activeEl.options.length;
+      activeEl.selectedIndex = (activeEl.selectedIndex + dirX + len) % len;
+      activeEl.dispatchEvent(new Event('change', { bubbles: true }));
+      return;
+    }
+  }
+
+  if (shouldMove && focusables.length > 0) {
+    const cur = activeEl && focusables.includes(activeEl) ? activeEl : null;
+    const next = findNextSpatialFocus(cur, focusables, dirX, dirY);
+    if (next) {
+      next.focus({ preventScroll: true });
+      next.scrollIntoView({ block: 'nearest' });
+    }
+  } else if (input.padMode && focusables.length > 0 && (!activeEl || !scope.contains(activeEl))) {
+    focusables[0].focus({ preventScroll: true });
+  }
+
+  if (pad.confirmPressed) {
     const active = document.activeElement;
-    if (active instanceof HTMLElement && scope.contains(active) && active !== scope) active.click();
-    else focusables[0]?.focus();
-  } else if (pad.dashPressed) {
+    if (active instanceof HTMLElement && scope.contains(active) && active !== scope && !(active as HTMLButtonElement).disabled) {
+      active.click();
+    } else {
+      focusables[0]?.focus({ preventScroll: true });
+    }
+  } else if (pad.backPressed) {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   } else if (pad.pausePressed && screen === 'title' && !modal) {
-    quickJam();
+    showSelector('jukebox');
   }
 }
 
@@ -964,9 +1064,11 @@ function frame(now: number): void {
   const dt = clamp((now - lastFrame) / 1000, 0, 0.05);
   lastFrame = now;
   const pad = gamepad.poll();
+  if (pad.anyInput) setPadMode(true);
+
   const r = run;
   const inPlay = !!r && !modal && screen === 'game';
-  if (!inPlay) padMenu(pad);
+  if (!inPlay) padMenu(pad, dt);
   if (r) {
     const engine = r.view.engine;
     const k = input.keys;
@@ -989,10 +1091,17 @@ function frame(now: number): void {
       r.view.aimAtClient(input.pointerX, input.pointerY);
     }
 
+    const canRumble = gamepad.connected && settings().controllerRumble !== false;
     if (inPlay) {
       if (pad.attackPressed) engine.triggerAttack();
-      if (pad.dashPressed) engine.triggerDash();
-      if (pad.breakPressed) triggerBreak();
+      if (pad.dashPressed) {
+        engine.triggerDash();
+        if (canRumble) gamepad.rumblePreset('dash');
+      }
+      if (pad.breakPressed && triggerBreak() && canRumble) {
+        gamepad.rumblePreset('break');
+      }
+      if (pad.tapBpmPressed) tapBpm();
       if (pad.pausePressed) pauseRun();
     }
 
@@ -1009,6 +1118,19 @@ function frame(now: number): void {
     const snap = r.view.render(settings(), deck.synth.getSpectrum?.() ?? null);
     r.hud.update(snap);
     driveIntensity(snap);
+
+    if (canRumble && inPlay) {
+      if (snap.player.hp < input.prevHp) {
+        gamepad.rumblePreset('hit');
+      } else if (pad.attackPressed && snap.combo > input.prevCombo) {
+        gamepad.rumblePreset('perfect');
+      }
+    }
+    input.prevHp = snap.player.hp;
+    input.prevCombo = snap.combo;
+  } else {
+    input.prevHp = Number.POSITIVE_INFINITY;
+    input.prevCombo = 0;
   }
   requestAnimationFrame(frame);
 }
@@ -1032,6 +1154,7 @@ window.addEventListener('resize', resizeCanvas);
 const MOVE_KEYS = new Set(['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
 
 window.addEventListener('keydown', (e) => {
+  setPadMode(false);
   const key = e.key.toLowerCase();
   if (isTypingTarget(e.target) && key !== 'escape') return;
 
@@ -1104,10 +1227,32 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden && run && modal === null) pauseRun();
 });
 
+window.addEventListener('gamepadconnected', (e) => {
+  const pad = gamepad.poll();
+  const brand = gamepad.connected ? gamepad.brand : 'generic';
+  titleScreen?.setControllerConnected(true, brand);
+  toast(uiRoot, `🎮 CONTROLLER CONNECTED (${(e.gamepad?.id || 'GAMEPAD').slice(0, 24)})`, 2200);
+  void pad;
+});
+
+window.addEventListener('gamepaddisconnected', () => {
+  const pad = gamepad.poll();
+  titleScreen?.setControllerConnected(gamepad.connected, gamepad.brand);
+  if (!gamepad.connected) setPadMode(false);
+  toast(uiRoot, '🎮 CONTROLLER DISCONNECTED', 1800);
+  void pad;
+});
+
 canvas.addEventListener('pointermove', (e) => {
+  const moved =
+    !Number.isFinite(input.pointerX) ||
+    Math.hypot(e.clientX - input.pointerX, e.clientY - input.pointerY) > 8;
   input.pointerX = e.clientX;
   input.pointerY = e.clientY;
-  if (e.pointerType === 'mouse') input.aimSource = 'pointer';
+  if (e.pointerType === 'mouse' && moved) {
+    input.aimSource = 'pointer';
+    setPadMode(false);
+  }
 });
 
 canvas.addEventListener('pointerdown', (e) => {

@@ -12,7 +12,7 @@ export interface PauseHandlers {
   onSkipTrack?: () => void;
 }
 
-type BoolKey = 'crtScanlines' | 'screenShake' | 'strictBeatMode' | 'autoBeatAttack';
+type BoolKey = 'crtScanlines' | 'screenShake' | 'strictBeatMode' | 'autoBeatAttack' | 'controllerRumble';
 type VolKey = 'masterVolume' | 'musicVolume' | 'sfxVolume';
 
 const TOGGLES: { key: BoolKey; label: string; hint: string }[] = [
@@ -20,6 +20,7 @@ const TOGGLES: { key: BoolKey; label: string; hint: string }[] = [
   { key: 'screenShake', label: 'Screen Shake', hint: 'Camera kick on hits and bass drops' },
   { key: 'strictBeatMode', label: 'Strict Beat Mode', hint: 'Off-beat attacks deal no damage' },
   { key: 'autoBeatAttack', label: 'Auto-Beat Attack', hint: 'Slash automatically on every beat' },
+  { key: 'controllerRumble', label: 'Controller Rumble', hint: 'Haptic pulse on beats, dashes, and hits' },
 ];
 
 const VOLUMES: { key: VolKey; label: string }[] = [
@@ -38,8 +39,9 @@ const BEAT_TRACKER_OPTIONS: { value: BeatTrackerStyle; label: string }[] = [
 export function settingsForm(settings: GameSettings, onChange: (patch: Partial<GameSettings>) => void): HTMLElement {
   const list = h('div', { class: 'settings-list' });
   for (const t of TOGGLES) {
+    const initial = t.key === 'controllerRumble' ? (settings[t.key] ?? true) : !!settings[t.key];
     const input = h('input', {
-      attrs: { type: 'checkbox', checked: settings[t.key] },
+      attrs: { type: 'checkbox', checked: initial },
       on: { change: () => onChange({ [t.key]: input.checked }) },
     });
     const sw = h('span', { class: 'switch', attrs: { 'aria-hidden': 'true' } });

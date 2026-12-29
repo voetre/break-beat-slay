@@ -1,12 +1,29 @@
 /**
- * Phase F input: Web Gamepad API poller + PS1-styled on-screen touch controls.
+ * Web Gamepad API poller + brand detection + dual-rumble haptics + 2D spatial menu nav
+ * + PS1-styled on-screen touch controls.
  *
  * Gamepad layout follows the W3C "standard" mapping:
- *   A / X / R1 → attack · B / L1 → dash · Y → break burst · Start → pause
+ *   A / X / R1 / R2 → attack · B / L1 / L2 → dash · Y / R3 → break burst
+ *   Start → pause · Select/View → tap BPM
  *   Left stick or D-pad → move · Right stick → aim
+ *   Menu: D-pad/Stick → 2D spatial nav · A → confirm · B → back · L1/R1 → prev/next tab
  */
 
 import { h } from './dom';
+
+export type ControllerBrand = 'xbox' | 'playstation' | 'nintendo' | 'generic';
+
+export interface PadGlyphs {
+  confirm: string;
+  back: string;
+  attack: string;
+  dash: string;
+  breakBtn: string;
+  pause: string;
+  tap: string;
+  lb: string;
+  rb: string;
+}
 
 export interface GamepadFrame {
   /** -1..1, deadzone-filtered and rescaled. */
@@ -19,29 +36,42 @@ export interface GamepadFrame {
   dashPressed: boolean;
   breakPressed: boolean;
   pausePressed: boolean;
+  tapBpmPressed: boolean;
+  confirmPressed: boolean;
+  backPressed: boolean;
+  tabPrevPressed: boolean;
+  tabNextPressed: boolean;
+  /** True when any button is pressed or either stick exceeds deadzone. */
+  anyInput: boolean;
 }
 
 export const GAMEPAD_DEADZONE = 0.2;
 
 /** Standard-mapping button indices. */
-const BTN = {
+export const BTN = {
   A: 0,
   B: 1,
   X: 2,
   Y: 3,
   L1: 4,
   R1: 5,
+  L2: 6,
+  R2: 7,
+  SELECT: 8,
   START: 9,
+  L3: 10,
+  R3: 11,
   UP: 12,
   DOWN: 13,
   LEFT: 14,
   RIGHT: 15,
 } as const;
 
-const ATTACK_BUTTONS = [BTN.A, BTN.X, BTN.R1];
-const DASH_BUTTONS = [BTN.B, BTN.L1];
-const BREAK_BUTTONS = [BTN.Y];
+const ATTACK_BUTTONS = [BTN.A, BTN.X, BTN.R1, BTN.R2];
+const DASH_BUTTONS = [BTN.B, BTN.L1, BTN.L2];
+const BREAK_BUTTONS = [BTN.Y, BTN.R3];
 const PAUSE_BUTTONS = [BTN.START];
+const TAP_BPM_BUTTONS = [BTN.SELECT];
 
 const EMPTY_FRAME: Readonly<GamepadFrame> = Object.freeze({
   moveX: 0,
@@ -51,7 +81,135 @@ const EMPTY_FRAME: Readonly<GamepadFrame> = Object.freeze({
   dashPressed: false,
   breakPressed: false,
   pausePressed: false,
+  tapBpmPressed: false,
+  confirmPressed: false,
+  backPressed: false,
+  tabPrevPressed: false,
+  tabNextPressed: false,
+  anyInput: false,
 });
+
+export function detectControllerBrand(id: string): ControllerBrand {
+  const s = id.toLowerCase();
+  if (/dualsense|dualshock|playstation|ps4|ps5|054c/.test(s)) return 'playstation';
+  if (/nintendo|pro controller|joy-con|switch|057e/.test(s)) return 'nintendo';
+  if (/xbox|xinput|045e/.test(s)) return 'xbox';
+  return 'generic';
+}
+
+export function getPadGlyphs(brand: ControllerBrand): PadGlyphs {
+  switch (brand) {
+    case 'playstation':
+      return {
+        confirm: '✕',
+        back: '○',
+        attack: '✕/R2',
+        dash: '○/L2',
+        breakBtn: '△',
+        pause: 'OPT',
+        tap: 'SHARE',
+        lb: 'L1',
+        rb: 'R1',
+      };
+    case 'nintendo':
+      return {
+        confirm: 'B',
+        back: 'A',
+        attack: 'B/ZR',
+        dash: 'A/ZL',
+        breakBtn: 'X',
+        pause: '+',
+        tap: '-',
+        lb: 'L',
+        rb: 'R',
+      };
+    case 'xbox':
+    case 'generic':
+    default:
+      return {
+        confirm: 'A',
+        back: 'B',
+        attack: 'A/RT',
+        dash: 'B/LT',
+        breakBtn: 'Y',
+        pause: 'START',
+        tap: 'VIEW',
+        lb: 'LB',
+        rb: 'RB',
+      };
+  }
+}
+
+export type RumblePreset = 'perfect' | 'dash' | 'hit' | 'break' | 'bossKill';
+
+export function getRumbleParams(kind: RumblePreset): { strong: number; weak: number; durationMs: number } {
+  switch (kind) {
+    case 'perfect':
+      return { strong: 0.08, weak: 0.22, durationMs: 45 };
+    case 'dash':
+      return { strong: 0.16, weak: 0.28, durationMs: 65 };
+    case 'hit':
+      return { strong: 0.65, weak: 0.45, durationMs: 140 };
+    case 'break':
+      return { strong: 0.7, weak: 0.85, durationMs: 220 };
+    case 'bossKill':
+      return { strong: 0.85, weak: 0.9, durationMs: 320 };
+  }
+}
+
+/** 2D spatial focus navigation across rendered UI elements, with edge wrapping. */
+export function findNextSpatialFocus(
+  current: HTMLElement | null,
+  candidates: readonly HTMLElement[],
+  dirX: number,
+  dirY: number,
+): HTMLElement | null {
+  if (candidates.length === 0) return null;
+  if (!current || !candidates.includes(current)) return candidates[0];
+
+  const curRect = current.getBoundingClientRect();
+  const cx = curRect.left + curRect.width / 2;
+  const cy = curRect.top + curRect.height / 2;
+
+  const horizontal = Math.abs(dirX) >= Math.abs(dirY);
+  const sign = horizontal ? Math.sign(dirX) : Math.sign(dirY);
+  if (sign === 0) return current;
+
+  let best: HTMLElement | null = null;
+  let bestScore = Number.POSITIVE_INFINITY;
+
+  let wrapCandidate: HTMLElement | null = null;
+  let wrapMetric = sign > 0 ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
+
+  for (const el of candidates) {
+    if (el === current) continue;
+    const r = el.getBoundingClientRect();
+    const ex = r.left + r.width / 2;
+    const ey = r.top + r.height / 2;
+    const dx = ex - cx;
+    const dy = ey - cy;
+
+    const primary = horizontal ? dx * sign : dy * sign;
+    const perp = horizontal ? Math.abs(dy) : Math.abs(dx);
+
+    if (primary > 4) {
+      const score = primary + perp * 2.5;
+      if (score < bestScore) {
+        bestScore = score;
+        best = el;
+      }
+    }
+
+    // Track extreme element along the primary axis (with slight perp tie-break) for clean wrapping
+    const pos = horizontal ? ex : ey;
+    if ((sign > 0 && pos < wrapMetric) || (sign < 0 && pos > wrapMetric)) {
+      wrapMetric = pos;
+      wrapCandidate = el;
+    }
+  }
+
+  return best ?? wrapCandidate ?? current;
+}
 
 /** Radial deadzone with rescale so motion starts smoothly at the deadzone edge. */
 export function applyDeadzone(x: number, y: number, deadzone = GAMEPAD_DEADZONE): { x: number; y: number; mag: number } {
@@ -71,6 +229,8 @@ function pressed(pad: Gamepad, i: number): boolean {
 export class GamepadInput {
   private prev = new Map<number, boolean[]>();
   private wasConnected = false;
+  private activeBrand: ControllerBrand = 'generic';
+  private activeName = '';
 
   constructor(private readonly deadzone = GAMEPAD_DEADZONE) {}
 
@@ -81,6 +241,14 @@ export class GamepadInput {
   /** True if any pad was seen on the most recent poll. */
   get connected(): boolean {
     return this.wasConnected;
+  }
+
+  get brand(): ControllerBrand {
+    return this.activeBrand;
+  }
+
+  get padName(): string {
+    return this.activeName;
   }
 
   /** Reads every connected pad and merges them into a single frame. Call once per rAF. */
@@ -100,6 +268,11 @@ export class GamepadInput {
     for (const pad of pads) {
       if (!pad || !pad.connected) continue;
       seen.add(pad.index);
+      if (seen.size === 1) {
+        this.activeBrand = detectControllerBrand(pad.id ?? '');
+        this.activeName = pad.id ?? '';
+      }
+
       const prev = this.prev.get(pad.index) ?? [];
       const now = pad.buttons.map((_, i) => pressed(pad, i));
       const edge = (ids: readonly number[]): boolean => ids.some((i) => now[i] && !prev[i]);
@@ -130,12 +303,59 @@ export class GamepadInput {
       out.dashPressed ||= edge(DASH_BUTTONS);
       out.breakPressed ||= edge(BREAK_BUTTONS);
       out.pausePressed ||= edge(PAUSE_BUTTONS);
+      out.tapBpmPressed ||= edge(TAP_BPM_BUTTONS);
+      out.confirmPressed ||= edge([BTN.A]);
+      out.backPressed ||= edge([BTN.B]);
+      out.tabPrevPressed ||= edge([BTN.L1]);
+      out.tabNextPressed ||= edge([BTN.R1]);
+      out.anyInput ||= stick.mag > 0 || aim.mag > 0 || now.some(Boolean);
       this.prev.set(pad.index, now);
     }
 
     for (const idx of [...this.prev.keys()]) if (!seen.has(idx)) this.prev.delete(idx);
     this.wasConnected = seen.size > 0;
+    if (!this.wasConnected) {
+      this.activeBrand = 'generic';
+      this.activeName = '';
+    }
     return out;
+  }
+
+  /** Fires a dual-rumble haptic pulse on connected gamepads (safe no-op if unsupported). */
+  rumble(strong: number, weak: number, durationMs: number): void {
+    if (!GamepadInput.isSupported()) return;
+    let pads: (Gamepad | null)[];
+    try {
+      pads = Array.from(navigator.getGamepads());
+    } catch {
+      return;
+    }
+    for (const pad of pads) {
+      if (!pad || !pad.connected) continue;
+      const actuator = (pad as Gamepad & {
+        vibrationActuator?: { playEffect?: (type: string, params: Record<string, number>) => Promise<unknown> | unknown };
+      }).vibrationActuator;
+      if (actuator && typeof actuator.playEffect === 'function') {
+        try {
+          void Promise.resolve(
+            actuator.playEffect('dual-rumble', {
+              startDelay: 0,
+              duration: Math.max(10, Math.round(durationMs)),
+              weakMagnitude: Math.max(0, Math.min(1, weak)),
+              strongMagnitude: Math.max(0, Math.min(1, strong)),
+            }),
+          ).catch(() => {});
+        } catch {
+          // ignore browser/driver errors
+        }
+      }
+    }
+  }
+
+  /** Fires a named haptic preset. */
+  rumblePreset(kind: RumblePreset): void {
+    const p = getRumbleParams(kind);
+    this.rumble(p.strong, p.weak, p.durationMs);
   }
 
   /** Forget held-button state (e.g. after a modal swallowed the press). */

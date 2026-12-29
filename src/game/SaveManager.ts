@@ -56,6 +56,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   globalBeatOffsetMs: 0,
   autoAdvancePlaylist: true,
   beatTrackerStyle: 'foot_rail',
+  controllerRumble: true,
 };
 
 export function createDefaultSave(): ResolvedSaveData {
@@ -149,6 +150,7 @@ function sanitizeSettings(v: unknown): GameSettings {
       s.beatTrackerStyle === 'overhead_arc'
         ? s.beatTrackerStyle
         : d.beatTrackerStyle,
+    controllerRumble: bool(s.controllerRumble, d.controllerRumble ?? true),
   };
 }
 

@@ -4,7 +4,8 @@ import type { AlbumTour, DailyChallenge } from '../data/tours';
 import { getEntitySprite, getFloorTile } from '../graphics/PixelArtEngine';
 import type { EnemyDefinition, GenreDefinition, ParentGenreId } from '../types/game';
 import { getGenre } from './adapters';
-import { button, fmtNum, h, kbd } from './dom';
+import { button, clear, fmtNum, h, kbd } from './dom';
+import { type ControllerBrand, getPadGlyphs } from './GamepadInput';
 import { createGbaIcon } from './GbaIcons';
 import type { SongSelectorTab } from './SongSelector';
 
@@ -73,6 +74,8 @@ export class TitleScreen {
   readonly el: HTMLElement;
   private readonly scoreEl: HTMLElement;
   private readonly creditsEl: HTMLElement;
+  private readonly padBadgeEl: HTMLElement;
+  private readonly footEl: HTMLElement;
   private readonly attractCanvas: HTMLCanvasElement;
   private readonly attractCtx: CanvasRenderingContext2D | null;
   private readonly attractGenres: readonly GenreDefinition[];
@@ -139,6 +142,8 @@ export class TitleScreen {
       h('span', { class: 'logo-line' }, 'SLAY'),
     );
 
+    this.padBadgeEl = h('span', { class: 'badge pad-badge', attrs: { hidden: true } }, '🎮 PAD');
+
     const statsBar = h(
       'div',
       { class: 'title-stats-bar ps1-inset' },
@@ -152,6 +157,7 @@ export class TitleScreen {
       h(
         'div',
         { class: 'title-stat-badges' },
+        this.padBadgeEl,
         runs > 0 ? h('span', { class: 'badge' }, `${runs} RUN${runs === 1 ? '' : 'S'}`) : null,
       ),
     );
@@ -225,16 +231,8 @@ export class TitleScreen {
       button([createGbaIcon('setup', 2), h('span', null, 'SETUP')], () => handlers.onSettings(), 'gba-util-btn'),
     );
 
-    const footStrip = h(
-      'div',
-      { class: 'title-foot ps1-inset' },
-      h('span', null, kbd('WASD'), ' MOVE'),
-      h('span', null, kbd('CLICK'), ' SLASH ON BEAT'),
-      h('span', null, kbd('SHIFT'), ' DASH'),
-      h('span', null, kbd('SPACE'), ' BREAK'),
-      h('span', null, kbd('T'), ' TAP BPM'),
-      h('span', null, kbd('ESC'), ' PAUSE'),
-    );
+    this.footEl = h('div', { class: 'title-foot ps1-inset' });
+    this.renderFootHints(false, 'generic');
 
     const menu = h(
       'nav',
@@ -242,7 +240,7 @@ export class TitleScreen {
       statsBar,
       h('div', { class: 'gba-hero-row' }, playCart, toursCart, bossCart),
       utilDock,
-      footStrip,
+      this.footEl,
     );
 
     this.el = h(
@@ -508,6 +506,39 @@ export class TitleScreen {
 
   setCredits(credits: number): void {
     this.creditsEl.textContent = `★ ${fmtNum(credits)}₵`;
+  }
+
+  /** Shows/hides the connected controller badge and updates control hints. */
+  setControllerConnected(connected: boolean, brand: ControllerBrand = 'generic'): void {
+    this.padBadgeEl.hidden = !connected;
+    this.padBadgeEl.textContent =
+      brand === 'playstation' ? '🎮 PS PAD' : brand === 'nintendo' ? '🎮 PRO PAD' : '🎮 PAD';
+    this.renderFootHints(connected, brand);
+  }
+
+  private renderFootHints(padConnected: boolean, brand: ControllerBrand): void {
+    clear(this.footEl);
+    if (padConnected) {
+      const g = getPadGlyphs(brand);
+      this.footEl.append(
+        h('span', null, kbd('LS'), ' MOVE'),
+        h('span', null, kbd('RS'), ' AIM'),
+        h('span', null, kbd(g.attack), ' SLASH'),
+        h('span', null, kbd(g.dash), ' DASH'),
+        h('span', null, kbd(g.breakBtn), ' BREAK'),
+        h('span', null, kbd(g.tap), ' TAP BPM'),
+        h('span', null, kbd(g.pause), ' PLAY'),
+      );
+      return;
+    }
+    this.footEl.append(
+      h('span', null, kbd('WASD'), ' MOVE'),
+      h('span', null, kbd('CLICK'), ' SLASH ON BEAT'),
+      h('span', null, kbd('SHIFT'), ' DASH'),
+      h('span', null, kbd('SPACE'), ' BREAK'),
+      h('span', null, kbd('T'), ' TAP BPM'),
+      h('span', null, kbd('ESC'), ' PAUSE'),
+    );
   }
 
   /** Title-only shortcuts. Returns true if handled. */

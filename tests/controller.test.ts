@@ -1,0 +1,135 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  applyDeadzone,
+  BTN,
+  detectControllerBrand,
+  findNextSpatialFocus,
+  GamepadInput,
+  getPadGlyphs,
+  getRumbleParams,
+} from '../src/ui/GamepadInput';
+
+function makePad(overrides: {
+  id?: string;
+  index?: number;
+  connected?: boolean;
+  axes?: number[];
+  pressed?: number[];
+  values?: Record<number, number>;
+  playEffect?: ReturnType<typeof vi.fn>;
+} = {}): Gamepad {
+  const buttons = Array.from({ length: 16 }, (_, i) => {
+    const val = overrides.values?.[i] ?? (overrides.pressed?.includes(i) ? 1 : 0);
+    return { pressed: val > 0.5, touched: val > 0, value: val } as GamepadButton;
+  });
+  return {
+    id: overrides.id ?? 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 02fd)',
+    index: overrides.index ?? 0,
+    connected: overrides.connected ?? true,
+    mapping: 'standard',
+    axes: overrides.axes ?? [0, 0, 0, 0],
+    buttons,
+    timestamp: 0,
+    hapticActuators: [],
+    vibrationActuator: overrides.playEffect ? { playEffect: overrides.playEffect } : undefined,
+  } as unknown as Gamepad;
+}
+
+describe('Controller support (GamepadInput)', () => {
+  const origGetGamepads = navigator.getGamepads;
+
+  afterEach(() => {
+    Object.defineProperty(navigator, 'getGamepads', {
+      configurable: true,
+      value: origGetGamepads,
+    });
+  });
+
+  it('detects controller brands and returns matching glyphs', () => {
+    expect(detectControllerBrand('DualSense Wireless Controller (054c)')).toBe('playstation');
+    expect(detectControllerBrand('Nintendo Switch Pro Controller (057e)')).toBe('nintendo');
+    expect(detectControllerBrand('Xbox Series X Controller (045e)')).toBe('xbox');
+    expect(detectControllerBrand('Generic USB Pad')).toBe('generic');
+
+    expect(getPadGlyphs('playstation').confirm).toBe('✕');
+    expect(getPadGlyphs('playstation').attack).toBe('✕/R2');
+    expect(getPadGlyphs('nintendo').confirm).toBe('B');
+    expect(getPadGlyphs('xbox').attack).toBe('A/RT');
+  });
+
+  it('applies radial deadzone and rescales smoothly', () => {
+    expect(applyDeadzone(0.1, 0.1)).toEqual({ x: 0, y: 0, mag: 0 });
+    const full = applyDeadzone(1, 0);
+    expect(full.x).toBeCloseTo(1, 5);
+    expect(full.mag).toBeCloseTo(1, 5);
+    const mid = applyDeadzone(0.6, 0, 0.2);
+    expect(mid.x).toBeCloseTo(0.5, 5);
+  });
+
+  it('polls L2/R2 triggers, SELECT tap BPM, L1/R1 tabs, and edge-triggers once per press', () => {
+    let pads: (Gamepad | null)[] = [];
+    Object.defineProperty(navigator, 'getGamepads', {
+      configurable: true,
+      value: () => pads,
+    });
+
+    const gp = new GamepadInput();
+    pads = [makePad({ values: { [BTN.R2]: 0.85, [BTN.L2]: 0.75 }, pressed: [BTN.SELECT, BTN.L1, BTN.R1, BTN.A, BTN.B] })];
+    const f1 = gp.poll();
+    expect(gp.connected).toBe(true);
+    expect(gp.brand).toBe('xbox');
+    expect(f1.attackPressed).toBe(true);
+    expect(f1.dashPressed).toBe(true);
+    expect(f1.tapBpmPressed).toBe(true);
+    expect(f1.tabPrevPressed).toBe(true);
+    expect(f1.tabNextPressed).toBe(true);
+    expect(f1.confirmPressed).toBe(true);
+    expect(f1.backPressed).toBe(true);
+    expect(f1.anyInput).toBe(true);
+
+    // Holding same buttons on next frame does not re-fire edge triggers
+    const f2 = gp.poll();
+    expect(f2.attackPressed).toBe(false);
+    expect(f2.dashPressed).toBe(false);
+    expect(f2.tapBpmPressed).toBe(false);
+    expect(f2.anyInput).toBe(true);
+  });
+
+  it('fires dual-rumble haptics safely when supported', () => {
+    const playEffect = vi.fn().mockResolvedValue('complete');
+    Object.defineProperty(navigator, 'getGamepads', {
+      configurable: true,
+      value: () => [makePad({ playEffect })],
+    });
+
+    const gp = new GamepadInput();
+    gp.rumblePreset('hit');
+    const expected = getRumbleParams('hit');
+    expect(playEffect).toHaveBeenCalledWith('dual-rumble', {
+      startDelay: 0,
+      duration: expected.durationMs,
+      weakMagnitude: expected.weak,
+      strongMagnitude: expected.strong,
+    });
+  });
+
+  it('navigates 2D UI grids spatially and wraps around edges', () => {
+    const mkBtn = (left: number, top: number): HTMLElement =>
+      ({
+        getBoundingClientRect: () => ({ left, top, width: 80, height: 40, right: left + 80, bottom: top + 40 }),
+      }) as unknown as HTMLElement;
+
+    const a1 = mkBtn(0, 0);
+    const a2 = mkBtn(100, 0);
+    const a3 = mkBtn(200, 0);
+    const b1 = mkBtn(0, 60);
+    const b2 = mkBtn(100, 60);
+    const b3 = mkBtn(200, 60);
+    const all = [a1, a2, a3, b1, b2, b3];
+
+    expect(findNextSpatialFocus(a1, all, 1, 0)).toBe(a2);
+    expect(findNextSpatialFocus(a2, all, 0, 1)).toBe(b2);
+    expect(findNextSpatialFocus(b2, all, -1, 0)).toBe(b1);
+    expect(findNextSpatialFocus(a3, all, 1, 0)).toBe(a1); // wraps horizontally
+  });
+});
