@@ -1,12 +1,11 @@
-import { CHARACTERS, type PlayableCharacterId } from '../data/characters';
 import { BOSSES_BY_GENRE, ENEMIES_BY_GENRE } from '../data/enemies';
 import { GENRE_LIST } from '../data/genres';
-import { MUTATOR_MAP, type MutatorId } from '../data/mutators';
 import type { AlbumTour, DailyChallenge } from '../data/tours';
 import { getEntitySprite, getFloorTile } from '../graphics/PixelArtEngine';
 import type { EnemyDefinition, GenreDefinition, ParentGenreId } from '../types/game';
 import { getGenre } from './adapters';
 import { button, fmtNum, h, kbd } from './dom';
+import { createGbaIcon } from './GbaIcons';
 import type { SongSelectorTab } from './SongSelector';
 
 const ATTRACT_W = 480;
@@ -96,8 +95,12 @@ export class TitleScreen {
     credits = 0,
     private readonly modes: TitleModes = {},
   ) {
-    this.scoreEl = h('div', { class: 'memcard-value' }, fmtNum(highScore));
-    this.creditsEl = h('span', { class: 'credit-pill', attrs: { title: 'Beat Credits', 'aria-live': 'polite' } }, `¢ ${fmtNum(credits)}`);
+    this.scoreEl = h('span', { class: 'memcard-value' }, fmtNum(highScore));
+    this.creditsEl = h(
+      'span',
+      { class: 'credit-pill', attrs: { title: 'Beat Credits', 'aria-live': 'polite' } },
+      `★ ${fmtNum(credits)}₵`,
+    );
 
     const canvas = document.createElement('canvas');
     canvas.className = 'title-attract-canvas';
@@ -136,53 +139,110 @@ export class TitleScreen {
       h('span', { class: 'logo-line' }, 'SLAY'),
     );
 
-    const menu = h(
-      'nav',
-      { class: 'title-menu ps1-win', attrs: { 'aria-label': 'Main menu' } },
-      this.dailyButton(),
-      this.tourButton(),
-      h('div', { class: 'menu-group-label' }, '▶ PLAY'),
-      button('🎵 Curated Jukebox', () => handlers.onPlay('jukebox'), 'ps1-btn--go ps1-btn--block'),
-      h(
-        'div',
-        { class: 'play-grid' },
-        button('YouTube Music', () => handlers.onPlay('youtube'), 'ps1-btn--primary'),
-        button('Local File', () => handlers.onPlay('local')),
-      ),
-      h('hr', { class: 'ps1-divider' }),
-      h(
-        'div',
-        { class: 'title-actions-grid' },
-        handlers.onSurpriseMe
-          ? button(['🎲 SURPRISE ME! ', kbd('S')], () => handlers.onSurpriseMe?.(), 'ps1-btn--surprise')
-          : null,
-        handlers.onBossRush
-          ? button(['💀 BOSS RUSH ', kbd('B')], () => handlers.onBossRush?.(), 'ps1-btn--bossrush')
-          : null,
-        handlers.onShop ? button(['💾 Beat Shop'], () => handlers.onShop?.(), 'ps1-btn--shop') : null,
-        handlers.onOpenCalibration
-          ? button(['🎯 Calibrate'], () => handlers.onOpenCalibration?.(), 'ps1-btn--calibrate')
-          : null,
-        button('Bestiary Codex', () => handlers.onCodex()),
-        button('Settings', () => handlers.onSettings()),
-      ),
-    );
-
     const statsBar = h(
       'div',
       { class: 'title-stats-bar ps1-inset' },
       h(
         'div',
         { class: 'title-stat' },
-        h('div', { class: 'disc disc--vinyl disc--mini', attrs: { 'aria-hidden': 'true' } }),
-        h('div', { class: 'title-stat-copy' }, h('span', { class: 'title-stat-label' }, 'HI-SCORE'), this.scoreEl),
+        this.creditsEl,
+        h('span', { class: 'title-stat-sep', attrs: { 'aria-hidden': 'true' } }, '|'),
+        h('span', { class: 'title-stat-copy' }, h('span', { class: 'title-stat-label' }, 'HI '), this.scoreEl),
       ),
       h(
         'div',
         { class: 'title-stat-badges' },
-        this.creditsEl,
-        runs > 0 ? h('div', { class: 'badge' }, `${runs} RUN${runs === 1 ? '' : 'S'}`) : null,
+        runs > 0 ? h('span', { class: 'badge' }, `${runs} RUN${runs === 1 ? '' : 'S'}`) : null,
       ),
+    );
+
+    const tours = this.modes.tours ?? [];
+    const playCart = button(
+      [
+        createGbaIcon('play', 2),
+        h(
+          'span',
+          { class: 'gba-cart-copy' },
+          h('span', { class: 'gba-cart-title' }, '▶ PLAY'),
+          h('span', { class: 'gba-cart-sub' }, 'CURATED · YT · MP3'),
+        ),
+      ],
+      () => handlers.onPlay('jukebox'),
+      'gba-cart gba-cart--play',
+    );
+
+    const toursCart =
+      tours.length > 0 && handlers.onTour
+        ? button(
+            [
+              createGbaIcon('tours', 2),
+              h(
+                'span',
+                { class: 'gba-cart-copy' },
+                h('span', { class: 'gba-cart-title' }, 'TOURS'),
+                h('span', { class: 'gba-cart-sub' }, `${tours.length} × 3-TRACK MEDLEYS`),
+              ),
+            ],
+            (ev) => {
+              this.tourOpener = ev.currentTarget instanceof HTMLElement ? ev.currentTarget : null;
+              this.openTourPicker();
+            },
+            'gba-cart gba-cart--tours',
+            { 'aria-haspopup': 'dialog' },
+          )
+        : null;
+
+    const bossCart = handlers.onBossRush
+      ? button(
+          [
+            createGbaIcon('boss', 2),
+            h(
+              'span',
+              { class: 'gba-cart-copy' },
+              h('span', { class: 'gba-cart-title' }, 'BOSS RUSH'),
+              h('span', { class: 'gba-cart-sub' }, 'GAUNTLET · [B]'),
+            ),
+          ],
+          () => handlers.onBossRush?.(),
+          'gba-cart gba-cart--boss',
+        )
+      : null;
+
+    const utilDock = h(
+      'div',
+      { class: 'gba-util-dock' },
+      handlers.onShop
+        ? button([createGbaIcon('shop', 2), h('span', null, 'SHOP')], () => handlers.onShop?.(), 'gba-util-btn')
+        : null,
+      button([createGbaIcon('codex', 2), h('span', null, 'CODEX')], () => handlers.onCodex(), 'gba-util-btn'),
+      handlers.onOpenCalibration
+        ? button(
+            [createGbaIcon('sync', 2), h('span', null, 'SYNC')],
+            () => handlers.onOpenCalibration?.(),
+            'gba-util-btn',
+          )
+        : null,
+      button([createGbaIcon('setup', 2), h('span', null, 'SETUP')], () => handlers.onSettings(), 'gba-util-btn'),
+    );
+
+    const footStrip = h(
+      'div',
+      { class: 'title-foot ps1-inset' },
+      h('span', null, kbd('WASD'), ' MOVE'),
+      h('span', null, kbd('CLICK'), ' SLASH ON BEAT'),
+      h('span', null, kbd('SHIFT'), ' DASH'),
+      h('span', null, kbd('SPACE'), ' BREAK'),
+      h('span', null, kbd('T'), ' TAP BPM'),
+      h('span', null, kbd('ESC'), ' PAUSE'),
+    );
+
+    const menu = h(
+      'nav',
+      { class: 'title-menu ps1-win gba-menu-frame', attrs: { 'aria-label': 'Main menu' } },
+      statsBar,
+      h('div', { class: 'gba-hero-row' }, playCart, toursCart, bossCart),
+      utilDock,
+      footStrip,
     );
 
     this.el = h(
@@ -193,15 +253,8 @@ export class TitleScreen {
         'div',
         { class: 'screen-inner' },
         logo,
-        statsBar,
         menu,
         h('div', { class: 'press-start' }, 'PRESS ENTER FOR CURATED JUKEBOX'),
-        h(
-          'div',
-          { class: 'title-foot' },
-          kbd('WASD'), ' MOVE  ', kbd('CLICK'), ' SLASH ON BEAT  ', kbd('SHIFT'), ' DASH  ',
-          kbd('SPACE'), ' BREAK  ', kbd('T'), ' TAP BPM  ', kbd('ESC'), ' PAUSE',
-        ),
       ),
     );
 
@@ -454,7 +507,7 @@ export class TitleScreen {
   }
 
   setCredits(credits: number): void {
-    this.creditsEl.textContent = `¢ ${fmtNum(credits)}`;
+    this.creditsEl.textContent = `★ ${fmtNum(credits)}₵`;
   }
 
   /** Title-only shortcuts. Returns true if handled. */
@@ -475,16 +528,8 @@ export class TitleScreen {
       return false;
     }
     const key = e.key.toLowerCase();
-    if (key === 's' && !e.metaKey && !e.ctrlKey && !e.altKey && this.handlers.onSurpriseMe) {
-      this.handlers.onSurpriseMe();
-      return true;
-    }
     if (key === 'b' && !e.metaKey && !e.ctrlKey && !e.altKey && this.handlers.onBossRush) {
       this.handlers.onBossRush();
-      return true;
-    }
-    if (key === 'd' && this.handlers.onDaily && this.modes.daily) {
-      this.handlers.onDaily();
       return true;
     }
     if (key === 'a' && this.handlers.onTour && this.modes.tours?.length) {
@@ -499,58 +544,6 @@ export class TitleScreen {
   }
 
   // ---------------------------------------------------------------- Phase F modes
-
-  private dailyButton(): HTMLElement | null {
-    const d = this.modes.daily;
-    if (!d || !this.handlers.onDaily) return null;
-    const g = getGenre(d.track.parentGenre);
-    const dj = CHARACTERS[d.characterId as PlayableCharacterId];
-    const muts = d.mutators.map((id) => MUTATOR_MAP[id as MutatorId]).filter((m) => m !== undefined);
-    const cleared = !!this.modes.dailyCleared;
-    const best = this.modes.dailyBest ?? 0;
-    const b = button(
-      [
-        h(
-          'span',
-          { class: 'daily-head' },
-          h('span', { class: 'daily-title' }, '📅 DAILY CHALLENGE'),
-          cleared
-            ? h('span', { class: 'daily-badge is-cleared' }, '✓ CLEARED')
-            : h('span', { class: 'daily-badge' }, `+${fmtNum(d.creditBonus || 100)}¢`),
-        ),
-        h('span', { class: 'daily-name' }, `${d.dateStr} · ${d.title}`),
-        h(
-          'span',
-          { class: 'chip-row daily-chips' },
-          h('span', { class: 'pill', style: { '--pill-color': g.palette.accent } }, g.name),
-          dj ? h('span', { class: 'pill', style: { '--pill-color': dj.accentColor } }, `${dj.icon} ${dj.name}`) : null,
-          muts.length
-            ? muts.map((m) => h('span', { class: 'pill', style: { '--pill-color': m.color }, attrs: { title: m.description } }, `${m.icon} ${m.name}`))
-            : h('span', { class: 'pill', style: { '--pill-color': '#9b9bb8' } }, 'NO MUTATOR'),
-        ),
-        best > 0 ? h('span', { class: 'daily-best' }, `TODAY'S BEST ${fmtNum(best)}`) : null,
-      ],
-      () => this.handlers.onDaily?.(),
-      `ps1-btn--daily ps1-btn--block${cleared ? ' is-cleared' : ''}`,
-      { 'aria-label': `Daily Challenge: ${d.title}${cleared ? ', cleared' : ''}` },
-    );
-    return b;
-  }
-
-  private tourButton(): HTMLElement | null {
-    const tours = this.modes.tours ?? [];
-    if (!tours.length || !this.handlers.onTour) return null;
-    const best = tours.reduce((m, t) => Math.max(m, t.creditBonus), 0);
-    return button(
-      [h('span', null, '💿 ALBUM TOUR'), h('span', { class: 'tour-btn-sub' }, `${tours.length} × 3-TRACK MEDLEYS · UP TO +${fmtNum(best)}¢`)],
-      (ev) => {
-        this.tourOpener = ev.currentTarget instanceof HTMLElement ? ev.currentTarget : null;
-        this.openTourPicker();
-      },
-      'ps1-btn--tour ps1-btn--block',
-      { 'aria-haspopup': 'dialog' },
-    );
-  }
 
   private openTourPicker(): void {
     if (this.tourPicker || !this.handlers.onTour) return;
