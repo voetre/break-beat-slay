@@ -111,8 +111,8 @@ export function getPadGlyphs(brand: ControllerBrand): PadGlyphs {
         tap: 'SHARE',
         lb: 'L1',
         rb: 'R1',
-        card1: '□',
-        card2: '△',
+        card1: '△',
+        card2: '□',
         card3: '○',
       };
     case 'nintendo':
@@ -126,8 +126,8 @@ export function getPadGlyphs(brand: ControllerBrand): PadGlyphs {
         tap: '-',
         lb: 'L',
         rb: 'R',
-        card1: 'Y',
-        card2: 'X',
+        card1: 'X',
+        card2: 'Y',
         card3: 'A',
       };
     case 'xbox':
@@ -143,8 +143,8 @@ export function getPadGlyphs(brand: ControllerBrand): PadGlyphs {
         tap: 'VIEW',
         lb: 'LB',
         rb: 'RB',
-        card1: 'X',
-        card2: 'Y',
+        card1: 'Y',
+        card2: 'X',
         card3: 'B',
       };
   }

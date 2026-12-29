@@ -54,14 +54,14 @@ describe('Controller support (GamepadInput)', () => {
     expect(getPadGlyphs('playstation').confirm).toBe('✕');
     expect(getPadGlyphs('playstation').attack).toBe('✕/□/R1');
     expect(getPadGlyphs('playstation').dash).toBe('○/L2/R2');
-    expect(getPadGlyphs('playstation').card1).toBe('□');
-    expect(getPadGlyphs('playstation').card2).toBe('△');
+    expect(getPadGlyphs('playstation').card1).toBe('△');
+    expect(getPadGlyphs('playstation').card2).toBe('□');
     expect(getPadGlyphs('playstation').card3).toBe('○');
     expect(getPadGlyphs('nintendo').confirm).toBe('B');
     expect(getPadGlyphs('xbox').attack).toBe('A/X/RB');
     expect(getPadGlyphs('xbox').dash).toBe('B/LT/RT');
-    expect(getPadGlyphs('xbox').card1).toBe('X');
-    expect(getPadGlyphs('xbox').card2).toBe('Y');
+    expect(getPadGlyphs('xbox').card1).toBe('Y');
+    expect(getPadGlyphs('xbox').card2).toBe('X');
     expect(getPadGlyphs('xbox').card3).toBe('B');
   });
 

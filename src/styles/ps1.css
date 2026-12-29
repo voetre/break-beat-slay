@@ -5824,17 +5824,48 @@ body.pad-active select:focus {
   box-shadow: 0 0 0 2px #0b0c10, 0 0 12px rgba(242, 186, 56, 0.55);
 }
 
-/* Level-up 10s countdown bar */
+/* Level-up 10s countdown bar & A1 Compact Pad-Mirror Triangle */
+.upgrade-win {
+  width: min(94vw, 600px);
+  padding: 14px 16px 16px;
+}
+
+.upgrade-header-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid #2b3245;
+}
+
+.upgrade-title {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+.upgrade-title.is-banish {
+  color: #ff6f87;
+}
+
+.upgrade-sub {
+  margin: 6px 0 0;
+  text-align: center;
+  font-size: 10px;
+}
+
 .upgrade-timer-wrap {
   display: flex;
   align-items: center;
-  gap: 10px;
-  max-width: 340px;
-  margin: 0 auto 8px;
+  gap: 8px;
+  min-width: 170px;
 }
 
 .upgrade-timer-track {
   flex: 1 1 auto;
+  width: 120px;
   height: 10px;
   background: #1a1c22;
   border: 2px solid #0b0c10;
@@ -5856,7 +5887,7 @@ body.pad-active select:focus {
   font-family: var(--font-pixel);
   font-size: 10px;
   color: #f2ba38;
-  min-width: 44px;
+  min-width: 40px;
   text-align: right;
 }
 
@@ -5864,10 +5895,241 @@ body.pad-active select:focus {
   color: #ff6f87;
 }
 
-/* Unmistakable inner selection highlight inside clip-path relic cards */
-.relic-card.is-pad-selected {
-  border-color: #f2ba38 #f2ba38 #f2ba38 #f2ba38;
-  background: linear-gradient(180deg, #fff4c2 0%, #e8d288 100%);
-  box-shadow: inset 0 0 0 3px #f2ba38, 5px 5px 0 #000;
-  transform: translateY(-4px);
+.upgrade-triangle {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  margin-top: 20px;
+}
+
+.upgrade-row-top {
+  display: grid;
+  grid-template-columns: 1fr 194px 1fr;
+  align-items: center;
+  gap: 12px;
+}
+
+.upgrade-shoulder-left {
+  justify-self: end;
+}
+
+.upgrade-shoulder-right {
+  justify-self: start;
+}
+
+.upgrade-row-bottom {
+  display: grid;
+  grid-template-columns: 194px 62px 194px;
+  justify-content: center;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.upgrade-card-slot {
+  display: flex;
+  justify-content: center;
+  height: 100%;
+}
+
+.upgrade-compass-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.upgrade-compass {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.upgrade-compass-ring {
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: #0d1018;
+  border: 2px solid #3c455c;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.8);
+}
+
+.compass-btn {
+  position: absolute;
+  line-height: 0;
+}
+
+.compass-btn.is-top { top: -2px; left: 50%; transform: translateX(-50%); }
+.compass-btn.is-left { left: -2px; top: 50%; transform: translateY(-50%); }
+.compass-btn.is-right { right: -2px; top: 50%; transform: translateY(-50%); }
+.compass-btn.is-bottom { bottom: -2px; left: 50%; transform: translateX(-50%); opacity: 0.45; }
+
+.upgrade-shoulder-btn {
+  min-width: 136px;
+  padding: 8px 12px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  box-shadow: 0 3px 0 #090b10;
+}
+
+.upgrade-shoulder-btn .shoulder-svg {
+  line-height: 0;
+}
+
+.upgrade-shoulder-btn .shoulder-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.upgrade-shoulder-btn .shoulder-action-icon {
+  line-height: 0;
+}
+
+.upgrade-shoulder-btn .shoulder-text {
+  font-family: var(--font-pixel);
+  font-size: 9px;
+  letter-spacing: 0.03em;
+}
+
+.upgrade-shoulder-btn.is-reroll {
+  background: linear-gradient(180deg, #fcd34d 0%, #d97706 100%);
+  border-color: #fef3c7 #78350f #78350f #fef3c7;
+  color: #111827;
+}
+
+.upgrade-shoulder-btn.is-banish {
+  background: linear-gradient(180deg, #2b3245 0%, #1c202d 100%);
+  border-color: #566280 #0d1018 #0d1018 #566280;
+  color: #f3f6ff;
+}
+
+.upgrade-shoulder-btn.is-banish.is-active {
+  background: linear-gradient(180deg, #ef4444 0%, #b91c1c 100%);
+  border-color: #fecaca #7f1d1d #7f1d1d #fecaca;
+  color: #fff1f2;
+}
+
+.upgrade-shoulder-btn:disabled {
+  opacity: 0.42;
+  filter: grayscale(0.4);
+}
+
+.upgrade-win .relic-card {
+  width: 194px;
+  min-height: 166px;
+  height: 100%;
+  padding: 22px 10px 10px;
+  gap: 6px;
+  clip-path: none;
+  overflow: visible;
+  box-shadow: 4px 4px 0 #090b10;
+}
+
+.upgrade-win .relic-card:hover,
+.upgrade-win .relic-card:focus-visible {
+  outline: none;
+  transform: translateY(-2px);
+}
+
+.upgrade-win .relic-card .rc-pad-badge {
+  position: absolute;
+  top: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  line-height: 0;
+  z-index: 2;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.9));
+}
+
+.upgrade-win .relic-card .rc-synergy {
+  font-size: 7px;
+  padding: 2px 5px;
+  text-align: center;
+}
+
+.upgrade-win .relic-card .rc-label {
+  gap: 8px;
+  padding: 6px;
+}
+
+.upgrade-win .relic-card .rc-icon {
+  width: 42px;
+  height: 42px;
+  font-size: 26px;
+  background: radial-gradient(circle, #43507a 0%, #1d243b 78%);
+  border: 2px solid #cbd5e1;
+  border-radius: 6px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 0 #090b10;
+}
+
+.upgrade-win .relic-card .rc-name {
+  font-size: 8.5px;
+  line-height: 1.35;
+}
+
+.upgrade-win .relic-card .rc-desc {
+  font-size: 16px;
+  line-height: 1.12;
+}
+
+.upgrade-win .relic-card .rc-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: auto;
+  gap: 6px;
+}
+
+.upgrade-win .relic-card .rc-rarity {
+  align-self: auto;
+  margin-right: 0;
+  font-size: 7px;
+  padding: 2px 5px;
+}
+
+.upgrade-win .relic-card .rc-stack {
+  font-size: 7px;
+}
+
+.upgrade-triangle.is-arming .relic-card,
+.upgrade-triangle.is-arming .upgrade-shoulder-btn {
+  opacity: 0.5;
+  filter: saturate(0.55);
+  pointer-events: none;
+}
+
+.upgrade-win.is-banish-mode .relic-card {
+  background: linear-gradient(180deg, #fca5a5 0%, #dc2626 100%);
+  border-color: #fee2e2 #450a0a #450a0a #fee2e2;
+  color: #240606;
+  box-shadow: 0 0 0 2px #f87171, 4px 4px 0 #090b10;
+}
+
+@media (max-width: 600px) {
+  .upgrade-row-top {
+    grid-template-columns: 1fr 1fr;
+  }
+  .upgrade-row-top .upgrade-card-slot {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+  .upgrade-shoulder-left,
+  .upgrade-shoulder-right {
+    justify-self: center;
+  }
+  .upgrade-row-bottom {
+    grid-template-columns: 1fr 1fr;
+  }
+  .upgrade-compass-slot {
+    display: none;
+  }
+  .upgrade-win .relic-card {
+    width: 100%;
+    max-width: 210px;
+  }
 }

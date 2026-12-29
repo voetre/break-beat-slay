@@ -767,6 +767,7 @@ function showUpgrade(r: Run, choices: UpgradeDefinition[], level: number): void 
         banishesLeft: engine.getBanishesLeft(),
         synergyHints,
         padGlyphs: gamepad.connected ? getPadGlyphs(gamepad.brand) : undefined,
+        padBrand: gamepad.connected ? gamepad.brand : 'keyboard',
         // Success emits a `reroll` event that reopens the modal with fresh relics.
         onReroll: () => {
           if (!engine.rerollUpgrades()) showUpgrade(r, choices, level);
@@ -990,13 +991,13 @@ function padMenu(pad: GamepadFrame, dt: number): void {
     }
   }
 
-  // Level-up UpgradeModal: face buttons pick cards 1/2/3, shoulders reroll (L1) & banish (R1)
+  // Level-up UpgradeModal: face buttons map to triangle positions (Y=top, X=left, B=right), shoulders reroll (L1) & banish (R1)
   if (modal instanceof UpgradeModal) {
-    if (pad.xPressed) {
+    if (pad.yPressed) {
       modal.pickByIndex(0);
       return;
     }
-    if (pad.yPressed) {
+    if (pad.xPressed) {
       modal.pickByIndex(1);
       return;
     }
@@ -1012,12 +1013,8 @@ function padMenu(pad: GamepadFrame, dt: number): void {
       modal.triggerBanishToggle();
       return;
     }
-    if (shouldMove && dirX !== 0) {
-      modal.moveSelection(dirX);
-      return;
-    }
-    if (pad.confirmPressed || pad.pausePressed) {
-      modal.confirmSelection();
+    if (pad.confirmPressed) {
+      modal.skipIfEmpty();
       return;
     }
     return;

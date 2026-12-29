@@ -118,55 +118,36 @@ describe('Level-up continuous music & 10s timer', () => {
     modal2.destroy();
   });
 
-  it('supports direct controller moveSelection and confirmSelection on UpgradeModal', () => {
+  it('supports direct triangle face-button pickByIndex, reroll, and banish toggle without D-pad selection', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] });
     installMinimalDom();
     const onPick = vi.fn();
-    const choices = UPGRADES.slice(0, 3);
-    const modal = new UpgradeModal(choices, {}, 4, onPick);
-
-    // Move selection 0 -> 1 -> 2 -> wraps to 0 -> 1
-    modal.moveSelection(1);
-    modal.moveSelection(1);
-    modal.moveSelection(1);
-    modal.moveSelection(1);
-
-    // Blocked during 750ms spam guard
-    modal.confirmSelection();
-    expect(onPick).not.toHaveBeenCalled();
-
-    // Confirmed after 750ms picks index 1
-    vi.advanceTimersByTime(UNLOCK_DELAY_MS + 50);
-    modal.confirmSelection();
-    expect(onPick).toHaveBeenCalledTimes(1);
-    expect(onPick).toHaveBeenCalledWith(choices[1], 1);
-
-    // Timeout auto-picks whichever card was selected by controller
-    const onTimeoutPick = vi.fn();
-    const modal2 = new UpgradeModal(choices, {}, 5, onTimeoutPick);
-    modal2.moveSelection(2);
-    vi.advanceTimersByTime(UPGRADE_TIMEOUT_MS + 10);
-    expect(onTimeoutPick).toHaveBeenCalledTimes(1);
-    expect(onTimeoutPick).toHaveBeenCalledWith(choices[2], 2);
-    modal2.destroy();
-  });
-
-  it('supports direct face-button pickByIndex and banish toggle on UpgradeModal', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] });
-    installMinimalDom();
-    const onPick = vi.fn();
+    const onReroll = vi.fn();
     const onBanish = vi.fn();
     const choices = UPGRADES.slice(0, 3);
-    const modal = new UpgradeModal(choices, {}, 6, onPick, { banishesLeft: 1, onBanish });
+    const modal = new UpgradeModal(choices, {}, 4, onPick, {
+      rerollsLeft: 1,
+      onReroll,
+      banishesLeft: 1,
+      onBanish,
+    });
 
-    // Face-button pick blocked during 750ms guard
+    // Face-button pick & reroll blocked during 750ms guard
     modal.pickByIndex(2);
+    modal.triggerReroll();
     expect(onPick).not.toHaveBeenCalled();
+    expect(onReroll).not.toHaveBeenCalled();
 
     // After 750ms, pickByIndex(2) picks card 3 directly
     vi.advanceTimersByTime(UNLOCK_DELAY_MS + 50);
     modal.pickByIndex(2);
     expect(onPick).toHaveBeenCalledWith(choices[2], 2);
+
+    // Reroll after 750ms triggers onReroll
+    const modalReroll = new UpgradeModal(choices, {}, 5, onPick, { rerollsLeft: 1, onReroll });
+    vi.advanceTimersByTime(UNLOCK_DELAY_MS + 50);
+    modalReroll.triggerReroll();
+    expect(onReroll).toHaveBeenCalledTimes(1);
 
     // Toggle banish mode via shoulder button helper, then pickByIndex(0) banishes card 1
     const modal2 = new UpgradeModal(choices, {}, 7, onPick, { banishesLeft: 1, onBanish });
