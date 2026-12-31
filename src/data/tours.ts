@@ -156,7 +156,7 @@ export const ALBUM_TOURS: AlbumTour[] = [
     name: 'Extreme Metal Abyss',
     icon: '🔥',
     description:
-      'Relentless descent from blast-beat crypts through frostbitten tremolo spires into tectonic sludge caverns.',
+      'Three-stage castle siege: storm the war-torn battlefield outside the gate, breach the grand castle hall, and descend into the obsidian dungeon.',
     accentColor: '#dc2626',
     creditBonus: 280,
     tracks: [

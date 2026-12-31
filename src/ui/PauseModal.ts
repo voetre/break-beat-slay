@@ -12,6 +12,8 @@ export interface PauseHandlers {
   onSkipTrack?: () => void;
   /** Optional live controller status readout for Settings. */
   controllerStatus?: string;
+  /** Optional handler to open the Debug / Map Tester menu. */
+  onOpenDebug?: () => void;
 }
 
 type BoolKey = 'crtScanlines' | 'screenShake' | 'strictBeatMode' | 'autoBeatAttack' | 'controllerRumble' | 'hd2dMode';
@@ -254,6 +256,7 @@ export class PauseModal {
           inRun ? button('Quit to Title', () => handlers.onQuit(), 'ps1-btn--danger') : null,
           inRun ? button('Restart', () => handlers.onRestart()) : null,
           inRun && handlers.onSkipTrack ? button('⏭️ Skip to Next Playlist Song', () => handlers.onSkipTrack?.()) : null,
+          handlers.onOpenDebug ? button('🛠 Debug', () => handlers.onOpenDebug?.()) : null,
           button(inRun ? ['Resume ', kbd('ESC')] : ['Done ', kbd('ESC')], () => handlers.onResume(), 'ps1-btn--go'),
         ),
       ),

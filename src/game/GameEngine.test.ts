@@ -210,4 +210,37 @@ describe('GameEngine (headless)', () => {
     engine.togglePause();
     expect(engine.getStatus()).toBe('PLAYING');
   });
+
+  it('supports debug enemy spawn disable, enemy clearing, and live map overrides on any song', () => {
+    const engine = new GameEngine({
+      track: track({ parentGenre: 'techno', subgenres: ['acid'] }),
+      seed: 11,
+      debugDisableEnemySpawns: true,
+      debugMapOverride: 'battlefield',
+    });
+    engine.start();
+    expect(engine.getRenderWorld().castleTerrain?.stage).toBe('battlefield');
+
+    for (let i = 0; i < 60 * 35; i++) {
+      engine.update(1 / 60);
+    }
+    expect(engine.getRenderWorld().enemies.length).toBe(0);
+
+    engine.setDebugMapOverride('castle_hall');
+    expect(engine.getRenderWorld().castleTerrain?.stage).toBe('castle_hall');
+
+    engine.setDebugMapOverride('dungeon_lava_cross');
+    expect(engine.getRenderWorld().castleTerrain?.stage).toBe('castle_dungeon');
+    expect(engine.getRenderWorld().castleTerrain?.archetype).toBe('lava_cross');
+
+    engine.setDebugDisableEnemySpawns(false);
+    for (let i = 0; i < 60 * 10; i++) {
+      (engine.getRenderWorld().player as { hp: number }).hp = 100;
+      engine.update(1 / 60);
+    }
+    expect(engine.getRenderWorld().enemies.length).toBeGreaterThan(0);
+
+    engine.clearAllEnemies();
+    expect(engine.getRenderWorld().enemies.length).toBe(0);
+  });
 });

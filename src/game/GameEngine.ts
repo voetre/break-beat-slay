@@ -1,6 +1,11 @@
 import { BeatClock, PERFECT_WINDOW_MS } from '../audio/BeatClock';
 import { GENRES } from '../data/genres';
-import { CastleTerrain, isMetalCastleGenre } from './CastleTerrain';
+import {
+  CASTLE_MAX_HEIGHT,
+  CASTLE_MAX_WIDTH,
+  CastleTerrain,
+} from './CastleTerrain';
+import type { WorldBiomeId } from './WorldBiomes';
 import { SUBGENRES } from '../data/subgenres';
 import { ENEMIES_BY_GENRE, BOSSES_BY_GENRE } from '../data/enemies';
 import { UPGRADES } from '../data/upgrades';
@@ -388,6 +393,17 @@ export interface RenderWorld {
   castleTerrain?: CastleTerrain;
 }
 
+export type DebugMapOverride =
+  | 'auto'
+  | 'battlefield'
+  | 'castle_hall'
+  | 'castle_dungeon'
+  | 'dungeon_citadel'
+  | 'dungeon_lava_cross'
+  | 'dungeon_twin_bastions'
+  | 'dungeon_amphitheater'
+  | 'flat_arena';
+
 export interface GameEngineOptions {
   track: SongTrack;
   settings?: Partial<GameSettings>;
@@ -403,7 +419,17 @@ export interface GameEngineOptions {
   metaLevels?: Record<string, number>;
   /** Optional carry-over state when chaining into the next song of a setlist/run. */
   carryOver?: RunCarryOver;
+  /** Optional stage index (0..2) for multi-track tours/playlists. */
+  stageIndex?: number;
+  /** Debug: disable enemy & boss spawns for map/layout testing. */
+  debugDisableEnemySpawns?: boolean;
+  /** Debug: force a specific stage/archetype or flat arena on any song. */
+  debugMapOverride?: DebugMapOverride;
+  /** Debug: force a specific HD-2D world biome on any song. */
+  debugBiomeOverride?: DebugBiomeOverride;
 }
+
+export type DebugBiomeOverride = 'auto' | WorldBiomeId;
 
 // =====================================================================================
 // Internal types
@@ -759,6 +785,10 @@ export class GameEngine {
   private chests: BossChest[] = [];
   private stageProps: StageProp[] = [];
   private castleTerrain: CastleTerrain | null = null;
+  private readonly stageIndex?: number;
+  private debugDisableEnemySpawns = false;
+  private debugMapOverride: DebugMapOverride = 'auto';
+  private debugBiomeOverride: DebugBiomeOverride = 'auto';
   private crateTimer = CRATE_TRICKLE_SEC;
   private shrineTimer = SHRINE_RESPAWN_SEC;
   private vampiricTimer = 0;
@@ -787,14 +817,11 @@ export class GameEngine {
     this.seed = options.seed ?? Math.floor(Math.random() * 0xffffffff);
     this.rng = mulberry32(this.seed);
     this.genre = GENRES[this.track.parentGenre] ?? fallbackGenre(this.track.parentGenre);
-    if (isMetalCastleGenre(this.genre.id)) {
-      this.castleTerrain = new CastleTerrain(WORLD_WIDTH, WORLD_HEIGHT, {
-        key: `${this.track.id}|${this.track.title}|${this.track.artist}`,
-        bpm: this.track.bpm,
-        durationSec: this.track.durationSec,
-        subgenres: this.track.subgenres,
-      });
-    }
+    this.stageIndex = options.stageIndex;
+    this.debugDisableEnemySpawns = options.debugDisableEnemySpawns ?? false;
+    this.debugMapOverride = options.debugMapOverride ?? 'auto';
+    this.debugBiomeOverride = options.debugBiomeOverride ?? 'auto';
+    this.castleTerrain = this.buildCastleTerrain();
     this.loadContent();
     this.resetState();
     this.renderWorld = this.buildRenderWorld();
@@ -886,8 +913,8 @@ export class GameEngine {
     this.nextUid = 1;
     const startHp = this.startingMaxHp();
     const spawnPos = this.castleTerrain
-      ? this.castleTerrain.findNearestSafe(WORLD_WIDTH / 2, WORLD_HEIGHT / 2, PLAYER_RADIUS)
-      : { x: WORLD_WIDTH / 2, y: WORLD_HEIGHT / 2 };
+      ? this.castleTerrain.findNearestSafe(this.worldW / 2, this.worldH / 2, PLAYER_RADIUS)
+      : { x: this.worldW / 2, y: this.worldH / 2 };
     this.player = {
       x: spawnPos.x,
       y: spawnPos.y,
@@ -1049,20 +1076,106 @@ export class GameEngine {
     this.start();
   }
 
+  private get worldW(): number {
+    return this.castleTerrain?.worldWidth ?? WORLD_WIDTH;
+  }
+
+  private get worldH(): number {
+    return this.castleTerrain?.worldHeight ?? WORLD_HEIGHT;
+  }
+
+  private buildCastleTerrain(): CastleTerrain | null {
+    const seed = {
+      key: `${this.track.id}|${this.track.title}|${this.track.artist}`,
+      bpm: this.track.bpm,
+      durationSec: this.track.durationSec,
+      subgenres: this.track.subgenres,
+      stageIndex: this.stageIndex,
+      genreId: this.genre.id,
+    };
+    const forcedBiome = this.debugBiomeOverride === 'auto' ? undefined : this.debugBiomeOverride;
+    switch (this.debugMapOverride) {
+      case 'flat_arena':
+        return null;
+      case 'battlefield':
+      case 'castle_hall':
+      case 'castle_dungeon':
+        return new CastleTerrain(CASTLE_MAX_WIDTH, CASTLE_MAX_HEIGHT, seed, undefined, this.debugMapOverride, forcedBiome);
+      case 'dungeon_citadel':
+        return new CastleTerrain(CASTLE_MAX_WIDTH, CASTLE_MAX_HEIGHT, seed, 'citadel', 'castle_dungeon', forcedBiome);
+      case 'dungeon_lava_cross':
+        return new CastleTerrain(CASTLE_MAX_WIDTH, CASTLE_MAX_HEIGHT, seed, 'lava_cross', 'castle_dungeon', forcedBiome);
+      case 'dungeon_twin_bastions':
+        return new CastleTerrain(CASTLE_MAX_WIDTH, CASTLE_MAX_HEIGHT, seed, 'twin_bastions', 'castle_dungeon', forcedBiome);
+      case 'dungeon_amphitheater':
+        return new CastleTerrain(CASTLE_MAX_WIDTH, CASTLE_MAX_HEIGHT, seed, 'amphitheater', 'castle_dungeon', forcedBiome);
+      case 'auto':
+      default:
+        return new CastleTerrain(CASTLE_MAX_WIDTH, CASTLE_MAX_HEIGHT, seed, undefined, undefined, forcedBiome);
+    }
+  }
+
+  /** Debug: toggle enemy & boss spawning live. */
+  setDebugDisableEnemySpawns(disabled: boolean): void {
+    this.debugDisableEnemySpawns = disabled;
+  }
+
+  /** Debug: clear all active enemies, bosses, enemy projectiles, and enemy hazards. */
+  clearAllEnemies(): void {
+    this.enemies.length = 0;
+    this.activeBoss = null;
+    this.projectiles = this.projectiles.filter((p) => p.fromPlayer);
+    this.hazards.length = 0;
+    this.renderWorld = this.buildRenderWorld();
+  }
+
+  /** Debug: switch the active map set / stage / archetype live on any song. */
+  setDebugMapOverride(override: DebugMapOverride): void {
+    this.debugMapOverride = override;
+    this.refreshDebugTerrain();
+  }
+
+  /** Debug: switch the active HD-2D world biome live on any song. */
+  setDebugBiomeOverride(override: DebugBiomeOverride): void {
+    this.debugBiomeOverride = override;
+    this.refreshDebugTerrain();
+  }
+
+  private refreshDebugTerrain(): void {
+    this.castleTerrain = this.buildCastleTerrain();
+    if (this.castleTerrain) {
+      const clampedX = clamp(this.player.x, 48, this.worldW - 48);
+      const clampedY = clamp(this.player.y, 48, this.worldH - 48);
+      const safe = this.castleTerrain.findNearestSafe(clampedX, clampedY, this.player.radius);
+      this.player.x = safe.x;
+      this.player.y = safe.y;
+    } else {
+      this.player.x = clamp(this.player.x, this.player.radius, this.worldW - this.player.radius);
+      this.player.y = clamp(this.player.y, this.player.radius, this.worldH - this.player.radius);
+    }
+    this.renderWorld = this.buildRenderWorld();
+  }
+
+  /** Debug: teleport player to the center spawn point (safe tile). */
+  teleportPlayerToCenter(): void {
+    const cx = this.worldW / 2;
+    const cy = this.worldH / 2;
+    if (this.castleTerrain) {
+      const safe = this.castleTerrain.findNearestSafe(cx, cy, this.player.radius);
+      this.player.x = safe.x;
+      this.player.y = safe.y;
+    } else {
+      this.player.x = cx;
+      this.player.y = cy;
+    }
+    this.renderWorld = this.buildRenderWorld();
+  }
+
   /** Replace the track (e.g. when metadata/BPM changes before starting). */
   setTrack(track: SongTrack): void {
     this.track = { ...track };
     this.genre = GENRES[this.track.parentGenre] ?? fallbackGenre(this.track.parentGenre);
-    if (isMetalCastleGenre(this.genre.id)) {
-      this.castleTerrain = new CastleTerrain(WORLD_WIDTH, WORLD_HEIGHT, {
-        key: `${this.track.id}|${this.track.title}|${this.track.artist}`,
-        bpm: this.track.bpm,
-        durationSec: this.track.durationSec,
-        subgenres: this.track.subgenres,
-      });
-    } else {
-      this.castleTerrain = null;
-    }
+    this.castleTerrain = this.buildCastleTerrain();
     this.loadContent();
     this.resetState();
     this.renderWorld = this.buildRenderWorld();
@@ -1169,8 +1282,8 @@ export class GameEngine {
     if (lightning > 0) {
       const startX = this.player.x;
       const startY = this.player.y;
-      const endX = clamp(startX + this.dashDirX * DASH_SPEED * DASH_TIME, 0, WORLD_WIDTH);
-      const endY = clamp(startY + this.dashDirY * DASH_SPEED * DASH_TIME, 0, WORLD_HEIGHT);
+      const endX = clamp(startX + this.dashDirX * DASH_SPEED * DASH_TIME, 0, this.worldW);
+      const endY = clamp(startY + this.dashDirY * DASH_SPEED * DASH_TIME, 0, this.worldH);
       const dmg = absAmount(lightning, 25) * this.damageMult();
       const steps = 5;
       for (let i = 0; i <= steps; i++) {
@@ -1527,7 +1640,9 @@ export class GameEngine {
     // Encore escalation.
     if (this.encore && beat > this.encoreStartBeat && (beat - this.encoreStartBeat) % 32 === 0) {
       this.encoreLevel++;
-      this.spawnBoss(this.nextEncoreBossDef(), false, 0.5 + this.encoreLevel * 0.25);
+      if (!this.debugDisableEnemySpawns) {
+        this.spawnBoss(this.nextEncoreBossDef(), false, 0.5 + this.encoreLevel * 0.25);
+      }
       this.emit({ type: 'encore', level: this.encoreLevel });
     }
 
@@ -1651,7 +1766,9 @@ export class GameEngine {
     if (!this.finalBossSpawned && t >= pt.finalBoss) {
       this.finalBossSpawned = true;
       this.setPhase('FINAL_BOSS');
-      this.spawnBoss(this.finalBossDef(), true, 1);
+      if (!this.debugDisableEnemySpawns) {
+        this.spawnBoss(this.finalBossDef(), true, 1);
+      }
       return;
     }
     if (this.finalBossSpawned) {
@@ -1674,7 +1791,9 @@ export class GameEngine {
         this.setPhase('MINIBOSS');
         const def = this.miniBossDef();
         const hpScale = this.bossPool.length > 1 ? 0.8 : 0.5;
-        this.spawnBoss(def, false, hpScale);
+        if (!this.debugDisableEnemySpawns) {
+          this.spawnBoss(def, false, hpScale);
+        }
         this.nextBridgeBossAt = this.durationSec > 240 ? pt.miniboss + 80 : Infinity;
         return;
       }
@@ -1682,7 +1801,9 @@ export class GameEngine {
       if (!miniAlive && t >= this.nextBridgeBossAt && t < pt.finalBoss - 30) {
         this.nextBridgeBossAt = t + 85;
         this.setPhase('MINIBOSS');
-        this.spawnBoss(this.miniBossDef(), false, 0.95);
+        if (!this.debugDisableEnemySpawns) {
+          this.spawnBoss(this.miniBossDef(), false, 0.95);
+        }
         return;
       }
       this.setPhase(miniAlive ? 'MINIBOSS' : 'BRIDGE');
@@ -1694,7 +1815,7 @@ export class GameEngine {
   }
 
   private spawnWave(beat: number): void {
-    if (this.victoryTimer >= 0) return;
+    if (this.victoryTimer >= 0 || this.debugDisableEnemySpawns) return;
     const cfg = PHASE_CONFIG[this.phase];
     if (beat % cfg.spawnEveryBeats !== 0) return;
     const alive = this.enemies.reduce((n, e) => n + (e.dead ? 0 : 1), 0);
@@ -1734,14 +1855,14 @@ export class GameEngine {
     for (let attempt = 0; attempt < 16; attempt++) {
       const a = this.rng() * Math.PI * 2;
       const d = minDist + this.rng() * 120;
-      const x = clamp(p.x + Math.cos(a) * d, 42, WORLD_WIDTH - 42);
-      const y = clamp(p.y + Math.sin(a) * d, 42, WORLD_HEIGHT - 42);
+      const x = clamp(p.x + Math.cos(a) * d, 42, this.worldW - 42);
+      const y = clamp(p.y + Math.sin(a) * d, 42, this.worldH - 42);
       if (this.castleTerrain && this.castleTerrain.isBlockedAt(x, y, 14)) continue;
       if (dist2(x, y, p.x, p.y) >= (minDist * 0.6) ** 2) return { x, y };
     }
     // Fallback: farthest corner (snapped to safe castle floor if active).
-    const fx = p.x < WORLD_WIDTH / 2 ? WORLD_WIDTH - 64 : 64;
-    const fy = p.y < WORLD_HEIGHT / 2 ? WORLD_HEIGHT - 64 : 64;
+    const fx = p.x < this.worldW / 2 ? this.worldW - 64 : 64;
+    const fy = p.y < this.worldH / 2 ? this.worldH - 64 : 64;
     return this.castleTerrain ? this.castleTerrain.findNearestSafe(fx, fy, 14) : { x: fx, y: fy };
   }
 
@@ -1960,11 +2081,15 @@ export class GameEngine {
       p.vx += (tx - p.vx) * k;
       p.vy += (ty - p.vy) * k;
     }
-    const nx = clamp(p.x + p.vx * dt, p.radius, WORLD_WIDTH - p.radius);
-    const ny = clamp(p.y + p.vy * dt, p.radius, WORLD_HEIGHT - p.radius);
+    const nx = clamp(p.x + p.vx * dt, p.radius, this.worldW - p.radius);
+    const ny = clamp(p.y + p.vy * dt, p.radius, this.worldH - p.radius);
     if (this.castleTerrain) {
       const prevZ = this.castleTerrain.sampleHeight(p.x, p.y);
       const moved = this.castleTerrain.resolveMove(p.x, p.y, nx, ny, this.dashTimer > 0, p.radius, true);
+      if (this.dashTimer <= 0) {
+        if (Math.abs(moved.x - p.x) < 0.05 && Math.abs(nx - p.x) > 0.2) p.vx = 0;
+        if (Math.abs(moved.y - p.y) < 0.05 && Math.abs(ny - p.y) > 0.2) p.vy = 0;
+      }
       p.x = moved.x;
       p.y = moved.y;
       const nextZ = this.castleTerrain.sampleHeight(p.x, p.y);
@@ -2208,8 +2333,8 @@ export class GameEngine {
       this.addHazard({
         kind: 'nova',
         fromPlayer: true,
-        x: clamp(p.x + ax * range * 0.6, 0, WORLD_WIDTH),
-        y: clamp(p.y + ay * range * 0.6, 0, WORLD_HEIGHT),
+        x: clamp(p.x + ax * range * 0.6, 0, this.worldW),
+        y: clamp(p.y + ay * range * 0.6, 0, this.worldH),
         radius: 12,
         maxRadius: range * (judgment === 'PERFECT' ? 0.9 : 0.65),
         damagePerTick: dmg * 0.45,
@@ -2244,8 +2369,8 @@ export class GameEngine {
       // Downbeat Bass-Bombs: explosive AoE at the aim point; downbeats hit harder and wider.
       const downbeat = ((this.clock.getBeatIndex() % 4) + 4) % 4 === 0;
       const big = judgment === 'PERFECT' || downbeat;
-      const bx = clamp(p.x + ax * range * 0.75, 0, WORLD_WIDTH);
-      const by = clamp(p.y + ay * range * 0.75, 0, WORLD_HEIGHT);
+      const bx = clamp(p.x + ax * range * 0.75, 0, this.worldW);
+      const by = clamp(p.y + ay * range * 0.75, 0, this.worldH);
       this.addHazard({
         kind: 'nova',
         fromPlayer: true,
@@ -2655,8 +2780,8 @@ export class GameEngine {
           const a = this.rng() * Math.PI * 2;
           const r = 100 + this.rng() * 50;
           this.spawnBurst(e.x, e.y, e.tint ?? '#b080ff', 10);
-          e.x = clamp(p.x + Math.cos(a) * r, e.radius, WORLD_WIDTH - e.radius);
-          e.y = clamp(p.y + Math.sin(a) * r, e.radius, WORLD_HEIGHT - e.radius);
+          e.x = clamp(p.x + Math.cos(a) * r, e.radius, this.worldW - e.radius);
+          e.y = clamp(p.y + Math.sin(a) * r, e.radius, this.worldH - e.radius);
           this.spawnBurst(e.x, e.y, e.tint ?? '#b080ff', 10);
           break;
         }
@@ -2891,7 +3016,7 @@ export class GameEngine {
     for (let i = 1; i <= count; i++) {
       const x = e.x + cx * (e.radius + i * spacing);
       const y = e.y + cy * (e.radius + i * spacing);
-      if (x < -20 || y < -20 || x > WORLD_WIDTH + 20 || y > WORLD_HEIGHT + 20) break;
+      if (x < -20 || y < -20 || x > this.worldW + 20 || y > this.worldH + 20) break;
       this.addHazard({
         kind: 'laser',
         fromPlayer: false,
@@ -2923,8 +3048,8 @@ export class GameEngine {
     for (let i = 0; i < count && room > 0; i++, room--) {
       const def = pool[Math.floor(this.rng() * pool.length)];
       const a = (i / count) * Math.PI * 2 + this.rng();
-      const x = clamp(e.x + Math.cos(a) * (e.radius + 26), 20, WORLD_WIDTH - 20);
-      const y = clamp(e.y + Math.sin(a) * (e.radius + 26), 20, WORLD_HEIGHT - 20);
+      const x = clamp(e.x + Math.cos(a) * (e.radius + 26), 20, this.worldW - 20);
+      const y = clamp(e.y + Math.sin(a) * (e.radius + 26), 20, this.worldH - 20);
       // No mods on adds so summons never chain-summon.
       const add = this.createEnemy({ ...def, isBoss: false }, x, y, [], 0.6);
       add.radius *= 0.75;
@@ -3038,8 +3163,8 @@ export class GameEngine {
     const a = p.aimAngle + sides[Math.floor(this.rng() * sides.length)];
     const r = 90 + this.rng() * 40;
     this.spawnBurst(e.x, e.y, '#00ffd0', 10);
-    e.x = clamp(p.x + Math.cos(a) * r, e.radius, WORLD_WIDTH - e.radius);
-    e.y = clamp(p.y + Math.sin(a) * r, e.radius, WORLD_HEIGHT - e.radius);
+    e.x = clamp(p.x + Math.cos(a) * r, e.radius, this.worldW - e.radius);
+    e.y = clamp(p.y + Math.sin(a) * r, e.radius, this.worldH - e.radius);
     e.vx = 0;
     e.vy = 0;
     e.stateTimer = 0;
@@ -3100,8 +3225,8 @@ export class GameEngine {
       if (this.enemies.length >= 45) break;
       const a = (i / count) * Math.PI * 2 + this.rng();
       const at = {
-        x: clamp(e.x + Math.cos(a) * (e.radius + 30), 20, WORLD_WIDTH - 20),
-        y: clamp(e.y + Math.sin(a) * (e.radius + 30), 20, WORLD_HEIGHT - 20),
+        x: clamp(e.x + Math.cos(a) * (e.radius + 30), 20, this.worldW - 20),
+        y: clamp(e.y + Math.sin(a) * (e.radius + 30), 20, this.worldH - 20),
       };
       const m = this.spawnEnemy(pool[Math.floor(this.rng() * pool.length)], 0.2, at);
       m.xpValue = Math.max(1, Math.floor(m.xpValue / 2));
@@ -3174,6 +3299,9 @@ export class GameEngine {
 
   private updateEnemies(dt: number): void {
     const p = this.player;
+    if (this.castleTerrain) {
+      this.castleTerrain.updateFlowField(p.x, p.y);
+    }
     for (const e of this.enemies) {
       if (e.dead) continue;
       e.hitFlashTimer = Math.max(0, e.hitFlashTimer - dt);
@@ -3231,8 +3359,8 @@ export class GameEngine {
             const ga = this.rng() * Math.PI * 2;
             const gr = 14 + this.rng() * 26;
             this.spawnParticle(e.x, e.y, 0, 0, '#ff2bd6', 3, 0.2);
-            e.x = clamp(e.x + Math.cos(ga) * gr, e.radius, WORLD_WIDTH - e.radius);
-            e.y = clamp(e.y + Math.sin(ga) * gr, e.radius, WORLD_HEIGHT - e.radius);
+            e.x = clamp(e.x + Math.cos(ga) * gr, e.radius, this.worldW - e.radius);
+            e.y = clamp(e.y + Math.sin(ga) * gr, e.radius, this.worldH - e.radius);
             this.spawnParticle(e.x, e.y, 0, 0, '#2bf6ff', 3, 0.2);
           } else if (e.stateTimer <= 0 && e.arcTimer <= 0) {
             const ta = Math.atan2(p.y - e.y, p.x - e.x) + (this.rng() - 0.5) * 2.4;
@@ -3286,53 +3414,73 @@ export class GameEngine {
       } else {
         let tx = 0;
         let ty = 0;
-        switch (e.archetype) {
-          case 'shooter': {
-            const want = 220;
-            const s = d > want + 30 ? 1 : d < want - 30 ? -1 : 0;
-            tx = (dx / d) * speed * s + (-dy / d) * speed * 0.3 * e.orbitDir;
-            ty = (dy / d) * speed * s + (dx / d) * speed * 0.3 * e.orbitDir;
-            break;
-          }
-          case 'sniper': {
-            const want = 330;
-            const s = d > want + 40 ? 1 : d < want - 40 ? -1 : 0;
-            tx = (dx / d) * speed * s;
-            ty = (dy / d) * speed * s;
-            break;
-          }
-          case 'orbiter': {
-            const want = 160;
-            const radial = clamp((d - want) / 60, -1, 1);
-            tx = ((dx / d) * radial + (-dy / d) * e.orbitDir) * speed;
-            ty = ((dy / d) * radial + (dx / d) * e.orbitDir) * speed;
-            break;
-          }
-          case 'summoner': {
-            const want = 260;
-            const s = d > want + 40 ? 1 : d < want - 40 ? -1 : 0.25 * e.orbitDir;
-            tx = (dx / d) * speed * s;
-            ty = (dy / d) * speed * s;
-            break;
-          }
-          case 'bouncer':
-            tx = Math.cos(e.bounceAngle) * speed * 1.3;
-            ty = Math.sin(e.bounceAngle) * speed * 1.3;
-            break;
-          default: {
-            // chaser, dasher, bomber, tank, teleporter
-            const want = e.isBoss ? 150 : 0;
-            const s = d > want ? 1 : -0.4;
-            tx = (dx / d) * speed * s;
-            ty = (dy / d) * speed * s;
+        const nav =
+          this.castleTerrain && e.archetype !== 'bouncer'
+            ? this.castleTerrain.getFlowDirection(e.x, e.y, p.x, p.y)
+            : { x: dx / d, y: dy / d, obstructed: false, pathDist: d };
+        if (nav.obstructed && e.archetype !== 'bouncer') {
+          tx = nav.x * speed;
+          ty = nav.y * speed;
+        } else {
+          switch (e.archetype) {
+            case 'shooter': {
+              const want = 220;
+              const s = d > want + 30 ? 1 : d < want - 30 ? -1 : 0;
+              const fx = s > 0 ? nav.x : dx / d;
+              const fy = s > 0 ? nav.y : dy / d;
+              tx = fx * speed * s + (-dy / d) * speed * 0.3 * e.orbitDir;
+              ty = fy * speed * s + (dx / d) * speed * 0.3 * e.orbitDir;
+              break;
+            }
+            case 'sniper': {
+              const want = 330;
+              const s = d > want + 40 ? 1 : d < want - 40 ? -1 : 0;
+              const fx = s > 0 ? nav.x : dx / d;
+              const fy = s > 0 ? nav.y : dy / d;
+              tx = fx * speed * s;
+              ty = fy * speed * s;
+              break;
+            }
+            case 'orbiter': {
+              const want = 160;
+              const radial = clamp((d - want) / 60, -1, 1);
+              const fx = radial > 0 ? nav.x : dx / d;
+              const fy = radial > 0 ? nav.y : dy / d;
+              tx = (fx * radial + (-dy / d) * e.orbitDir) * speed;
+              ty = (fy * radial + (dx / d) * e.orbitDir) * speed;
+              break;
+            }
+            case 'summoner': {
+              const want = 260;
+              const s = d > want + 40 ? 1 : d < want - 40 ? -1 : 0.25 * e.orbitDir;
+              const fx = s > 0 ? nav.x : dx / d;
+              const fy = s > 0 ? nav.y : dy / d;
+              tx = fx * speed * s;
+              ty = fy * speed * s;
+              break;
+            }
+            case 'bouncer':
+              tx = Math.cos(e.bounceAngle) * speed * 1.3;
+              ty = Math.sin(e.bounceAngle) * speed * 1.3;
+              break;
+            default: {
+              // chaser, dasher, bomber, tank, teleporter
+              const want = e.isBoss ? 150 : 0;
+              const s = d > want ? 1 : -0.4;
+              const fx = s > 0 ? nav.x : dx / d;
+              const fy = s > 0 ? nav.y : dy / d;
+              tx = fx * speed * s;
+              ty = fy * speed * s;
+            }
           }
         }
-        if (e.behaviors.has('drift_flame')) {
+        if (e.behaviors.has('drift_flame') && !nav.obstructed) {
           const side = Math.sin(this.time * 2 + e.uid) * speed * 0.9;
           tx += (-dy / d) * side;
           ty += (dx / d) * side;
         }
         // Separation.
+        const sepScale = nav.obstructed ? 0.4 : 1;
         for (const o of this.enemies) {
           if (o === e || o.dead) continue;
           const ox = e.x - o.x;
@@ -3341,27 +3489,43 @@ export class GameEngine {
           const dd = ox * ox + oy * oy;
           if (dd < rr * rr && dd > 0.01) {
             const dl = Math.sqrt(dd);
-            const push = ((rr - dl) / rr) * 120;
+            const push = ((rr - dl) / rr) * 120 * sepScale;
             tx += (ox / dl) * push;
             ty += (oy / dl) * push;
           }
         }
-        const k = 1 - Math.exp(-dt * 6);
+        const k = 1 - Math.exp(-dt * (nav.obstructed ? 11 : 6));
         e.vx += (tx - e.vx) * k;
         e.vy += (ty - e.vy) * k;
       }
 
-      const nx = clamp(e.x + e.vx * dt, e.radius, WORLD_WIDTH - e.radius);
-      const ny = clamp(e.y + e.vy * dt, e.radius, WORLD_HEIGHT - e.radius);
+      const nx = clamp(e.x + e.vx * dt, e.radius, this.worldW - e.radius);
+      const ny = clamp(e.y + e.vy * dt, e.radius, this.worldH - e.radius);
       if (this.castleTerrain) {
-        const moved = this.castleTerrain.resolveMove(e.x, e.y, nx, ny, false, Math.min(e.radius, 12));
+        const navSlide =
+          e.archetype !== 'bouncer' ? this.castleTerrain.getFlowDirection(e.x, e.y, p.x, p.y) : null;
+        const moved = this.castleTerrain.resolveMove(e.x, e.y, nx, ny, false, Math.min(e.radius, 12), true);
         if (Math.abs(moved.x - e.x) < 0.05 && Math.abs(nx - e.x) > 0.2) {
-          e.vx = -e.vx;
-          if (e.archetype === 'bouncer') e.bounceAngle = Math.PI - e.bounceAngle;
+          if (e.archetype === 'bouncer') {
+            e.vx = -e.vx;
+            e.bounceAngle = Math.PI - e.bounceAngle;
+          } else {
+            e.vx = 0;
+            if (navSlide && Math.abs(navSlide.y) > 0.15) {
+              e.vy = Math.sign(navSlide.y) * Math.max(Math.abs(e.vy), speed * 0.85);
+            }
+          }
         }
         if (Math.abs(moved.y - e.y) < 0.05 && Math.abs(ny - e.y) > 0.2) {
-          e.vy = -e.vy;
-          if (e.archetype === 'bouncer') e.bounceAngle = -e.bounceAngle;
+          if (e.archetype === 'bouncer') {
+            e.vy = -e.vy;
+            e.bounceAngle = -e.bounceAngle;
+          } else {
+            e.vy = 0;
+            if (navSlide && Math.abs(navSlide.x) > 0.15) {
+              e.vx = Math.sign(navSlide.x) * Math.max(Math.abs(e.vx), speed * 0.85);
+            }
+          }
         }
         e.x = moved.x;
         e.y = moved.y;
@@ -3369,13 +3533,13 @@ export class GameEngine {
         e.x = nx;
         e.y = ny;
         // Walls.
-        if (e.x < e.radius || e.x > WORLD_WIDTH - e.radius) {
-          e.x = clamp(e.x, e.radius, WORLD_WIDTH - e.radius);
+        if (e.x < e.radius || e.x > this.worldW - e.radius) {
+          e.x = clamp(e.x, e.radius, this.worldW - e.radius);
           e.vx = -e.vx;
           if (e.archetype === 'bouncer') e.bounceAngle = Math.PI - e.bounceAngle;
         }
-        if (e.y < e.radius || e.y > WORLD_HEIGHT - e.radius) {
-          e.y = clamp(e.y, e.radius, WORLD_HEIGHT - e.radius);
+        if (e.y < e.radius || e.y > this.worldH - e.radius) {
+          e.y = clamp(e.y, e.radius, this.worldH - e.radius);
           e.vy = -e.vy;
           if (e.archetype === 'bouncer') e.bounceAngle = -e.bounceAngle;
         }
@@ -3435,8 +3599,8 @@ export class GameEngine {
       if (e.behaviors.has('blur_dodge') && e.dodgeCooldown <= 0 && this.rng() < 0.25) {
         e.dodgeCooldown = 1;
         const a = Math.atan2(ky, kx) + (this.rng() < 0.5 ? 1 : -1) * Math.PI * 0.5;
-        e.x = clamp(e.x + Math.cos(a) * 60, e.radius, WORLD_WIDTH - e.radius);
-        e.y = clamp(e.y + Math.sin(a) * 60, e.radius, WORLD_HEIGHT - e.radius);
+        e.x = clamp(e.x + Math.cos(a) * 60, e.radius, this.worldW - e.radius);
+        e.y = clamp(e.y + Math.sin(a) * 60, e.radius, this.worldH - e.radius);
         this.spawnText(e.x, e.y - e.radius - 8, 'BLUR', '#b8c6ff', 0.5);
         return;
       }
@@ -3613,7 +3777,7 @@ export class GameEngine {
         pr.life -= dt;
       }
 
-      if (pr.life <= 0 || pr.x < -40 || pr.y < -40 || pr.x > WORLD_WIDTH + 40 || pr.y > WORLD_HEIGHT + 40) {
+      if (pr.life <= 0 || pr.x < -40 || pr.y < -40 || pr.x > this.worldW + 40 || pr.y > this.worldH + 40) {
         this.expireProjectile(pr);
         continue;
       }
@@ -3745,8 +3909,8 @@ export class GameEngine {
         continue;
       }
       if (h.driftX || h.driftY) {
-        h.x = clamp(h.x + (h.driftX ?? 0) * dt, 0, WORLD_WIDTH);
-        h.y = clamp(h.y + (h.driftY ?? 0) * dt, 0, WORLD_HEIGHT);
+        h.x = clamp(h.x + (h.driftX ?? 0) * dt, 0, this.worldW);
+        h.y = clamp(h.y + (h.driftY ?? 0) * dt, 0, this.worldH);
       }
       // Telegraphed hazards stay thin and harmless until armed.
       if (h.armTimer !== undefined && h.armTimer > 0) {
@@ -3819,8 +3983,8 @@ export class GameEngine {
     this.pickups.push({
       uid: this.nextUid++,
       kind,
-      x: clamp(x, 10, WORLD_WIDTH - 10),
-      y: clamp(y, 10, WORLD_HEIGHT - 10),
+      x: clamp(x, 10, this.worldW - 10),
+      y: clamp(y, 10, this.worldH - 10),
       value,
       life: 30,
       dead: false,
@@ -3890,8 +4054,8 @@ export class GameEngine {
     for (let attempt = 0; attempt < 16; attempt++) {
       const a = this.arenaRng() * Math.PI * 2;
       const d = 170 + this.arenaRng() * 380;
-      const x = clamp(p.x + Math.cos(a) * d, 90, WORLD_WIDTH - 90);
-      const y = clamp(p.y + Math.sin(a) * d, 90, WORLD_HEIGHT - 90);
+      const x = clamp(p.x + Math.cos(a) * d, 90, this.worldW - 90);
+      const y = clamp(p.y + Math.sin(a) * d, 90, this.worldH - 90);
       if (this.castleTerrain && this.castleTerrain.isBlockedAt(x, y, 14)) continue;
       if (dist2(x, y, p.x, p.y) < 150 * 150) continue;
       if (this.crates.some((c) => dist2(c.x, c.y, x, y) < 70 * 70)) continue;
@@ -3971,13 +4135,13 @@ export class GameEngine {
     const p = this.player;
     const mx = 220;
     const my = 180;
-    let x = clamp(p.x, mx, WORLD_WIDTH - mx);
-    let y = clamp(p.y, my, WORLD_HEIGHT - my);
+    let x = clamp(p.x, mx, this.worldW - mx);
+    let y = clamp(p.y, my, this.worldH - my);
     for (let attempt = 0; attempt < 12; attempt++) {
       const a = this.arenaRng() * Math.PI * 2;
       const d = 180 + this.arenaRng() * 160;
-      const cx = clamp(p.x + Math.cos(a) * d, mx, WORLD_WIDTH - mx);
-      const cy = clamp(p.y + Math.sin(a) * d, my, WORLD_HEIGHT - my);
+      const cx = clamp(p.x + Math.cos(a) * d, mx, this.worldW - mx);
+      const cy = clamp(p.y + Math.sin(a) * d, my, this.worldH - my);
       x = cx;
       y = cy;
       if (!this.crates.some((c) => c.hp > 0 && dist2(c.x, c.y, cx, cy) < (SHRINE_RADIUS + 20) ** 2)) break;
@@ -4060,8 +4224,8 @@ export class GameEngine {
   private dropBossChest(x: number, y: number): void {
     const chest: BossChest = {
       uid: this.arenaUid++,
-      x: clamp(x, 40, WORLD_WIDTH - 40),
-      y: clamp(y, 40, WORLD_HEIGHT - 40),
+      x: clamp(x, 40, this.worldW - 40),
+      y: clamp(y, 40, this.worldH - 40),
       radius: 14,
       age: 0,
       collected: false,
@@ -4221,9 +4385,9 @@ export class GameEngine {
   private updateCamera(_dt: number, _snap: boolean): void {
     const p = this.player;
     const minCamX = 220 - ARENA_WIDTH / 2;
-    const maxCamX = WORLD_WIDTH - 220 - ARENA_WIDTH / 2;
+    const maxCamX = this.worldW - 220 - ARENA_WIDTH / 2;
     const minCamY = 130 - ARENA_HEIGHT / 2;
-    const maxCamY = WORLD_HEIGHT - 130 - ARENA_HEIGHT / 2;
+    const maxCamY = this.worldH - 130 - ARENA_HEIGHT / 2;
     this.camera.x = clamp(p.x - ARENA_WIDTH / 2, minCamX, maxCamX);
     this.camera.y = clamp(p.y - ARENA_HEIGHT / 2, minCamY, maxCamY);
     if (this.settings.screenShake && this.trauma > 0) {
@@ -4398,8 +4562,8 @@ export class GameEngine {
     return {
       arenaWidth: ARENA_WIDTH,
       arenaHeight: ARENA_HEIGHT,
-      worldWidth: WORLD_WIDTH,
-      worldHeight: WORLD_HEIGHT,
+      worldWidth: this.worldW,
+      worldHeight: this.worldH,
       camera: this.camera,
       time: this.time,
       songTime: this.songTime,

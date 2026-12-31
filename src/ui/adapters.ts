@@ -367,8 +367,11 @@ export class GameView {
     track: SongTrack,
     settings: GameSettings,
     deck: MusicDeck,
-    /** DJ Class / Remix Mutators / Meta-Shop levels / playlist carry-over for this run. */
-    loadout: Pick<GameEngineOptions, 'characterId' | 'mutators' | 'metaLevels' | 'seed' | 'carryOver'> = {},
+    /** DJ Class / Remix Mutators / Meta-Shop levels / playlist carry-over / debug overrides for this run. */
+    loadout: Pick<
+      GameEngineOptions,
+      'characterId' | 'mutators' | 'metaLevels' | 'seed' | 'carryOver' | 'stageIndex' | 'debugDisableEnemySpawns' | 'debugMapOverride' | 'debugBiomeOverride'
+    > = {},
   ) {
     this.engine = new GameEngine({ track, settings, audio: deck.synth, clock: deck.clock, ...loadout });
     this.genre = GENRES[track.parentGenre];

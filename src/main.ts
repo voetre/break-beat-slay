@@ -10,7 +10,7 @@ import type {
   SubgenreId,
   UpgradeDefinition,
 } from './types/game';
-import type { GameEvent } from './game/GameEngine';
+import type { DebugBiomeOverride, DebugMapOverride, GameEvent } from './game/GameEngine';
 import { decodeChallengeSearch, encodeChallengeUrl, rollRandomRun, type ChallengeConfig } from './game/RunShare';
 import { SaveManager } from './game/SaveManager';
 import { awardTrophies } from './game/TrophyChecker';
@@ -31,6 +31,8 @@ import { button, clamp, fmtNum, h, isTypingTarget, toast } from './ui/dom';
 import { findNextSpatialFocus, GamepadInput, getPadGlyphs, TouchControls, type GamepadFrame } from './ui/GamepadInput';
 import { CodexModal } from './ui/CodexModal';
 import { CalibrationModal } from './ui/CalibrationModal';
+import { DEBUG_BIOME_OPTIONS, DEBUG_MAP_OPTIONS, DebugModal } from './ui/DebugModal';
+import { getWorldStageLabel } from './game/WorldBiomes';
 import { GameHUD } from './ui/GameHUD';
 import { HelpModal } from './ui/HelpModal';
 import { PauseModal } from './ui/PauseModal';
@@ -410,6 +412,7 @@ function openSettings(): void {
         return ok;
       },
       controllerStatus: gamepad.getStatusSummary(),
+      onOpenDebug: () => openDebugModal(),
     }),
   );
 }
@@ -553,7 +556,19 @@ interface Loadout {
   seed?: number;
   /** Carry-over build state between playlist tracks. */
   carryOver?: RunCarryOver;
+  /** Optional stage index (0..2) for multi-track tours/playlists. */
+  stageIndex?: number;
+  /** Debug: disable enemy & boss spawns. */
+  debugDisableEnemySpawns?: boolean;
+  /** Debug: force a specific stage/archetype or flat arena. */
+  debugMapOverride?: DebugMapOverride;
+  /** Debug: force a specific HD-2D world biome. */
+  debugBiomeOverride?: DebugBiomeOverride;
 }
+
+let debugDisableEnemySpawns = false;
+let debugMapOverride: DebugMapOverride = 'auto';
+let debugBiomeOverride: DebugBiomeOverride = 'auto';
 
 /** Pre-run loadout: the memory card's picks, or the fixed Daily / Seeded Challenge rules. */
 function loadout(mode: RunMode = FREE_MODE): Loadout {
@@ -817,7 +832,15 @@ async function startRun(requested: SongTrack, localUrl?: string, mode: RunMode =
   resizeCanvas();
   const resolvedLoadout = loadout(mode);
   const runSeed = resolvedLoadout.seed ?? ((Math.floor(Math.random() * 99999999) + 1) >>> 0);
-  const engineLoadout: Loadout = { ...resolvedLoadout, seed: runSeed };
+  const stageIndex = mode.kind === 'tour' || mode.kind === 'playlist' ? mode.index : undefined;
+  const engineLoadout: Loadout = {
+    ...resolvedLoadout,
+    seed: runSeed,
+    stageIndex,
+    debugDisableEnemySpawns,
+    debugMapOverride,
+    debugBiomeOverride,
+  };
   const view = new GameView(canvas, track, settings(), deck, engineLoadout);
   const hud = new GameHUD(track, settings().musicVolume, {
     onPause: () => pauseRun(),
@@ -850,10 +873,26 @@ async function startRun(requested: SongTrack, localUrl?: string, mode: RunMode =
   input.keys.clear();
   lastIntensityKey = '';
   view.engine.start();
-  if (mode.kind === 'daily') toast(uiRoot, `📅 DAILY CHALLENGE · ${mode.daily.title}`, 2200);
-  else if (mode.kind === 'tour') toast(uiRoot, `${mode.tour.icon} ${mode.tour.name} · TRACK ${mode.index + 1}/${mode.tour.tracks.length}`, 2200);
-  else if (mode.kind === 'playlist') toast(uiRoot, `🎶 ${mode.name} · SONG ${mode.index + 1}/${mode.tracks.length}`, 2200);
-  else if (mode.kind === 'seeded' && mode.label) toast(uiRoot, mode.label, 2200);
+  const ct = view.engine.getRenderWorld().castleTerrain;
+  const stageLabel = ct ? getWorldStageLabel(ct.biome, ct.stage) : '';
+  const stageSuffix = stageLabel ? ` · ${stageLabel}` : '';
+  if (mode.kind === 'daily') toast(uiRoot, `📅 DAILY CHALLENGE · ${mode.daily.title}${stageSuffix}`, 2200);
+  else if (mode.kind === 'tour') toast(uiRoot, `${mode.tour.icon} ${mode.tour.name} · TRACK ${mode.index + 1}/${mode.tour.tracks.length}${stageSuffix}`, 2200);
+  else if (mode.kind === 'playlist') toast(uiRoot, `🎶 ${mode.name} · SONG ${mode.index + 1}/${mode.tracks.length}${stageSuffix}`, 2200);
+  else if (mode.kind === 'seeded' && mode.label) toast(uiRoot, `${mode.label}${stageSuffix}`, 2200);
+  else if (stageLabel) toast(uiRoot, `⚔️ ${stageLabel}`, 2200);
+
+  if (debugDisableEnemySpawns || debugMapOverride !== 'auto' || debugBiomeOverride !== 'auto') {
+    const parts: string[] = [];
+    if (debugDisableEnemySpawns) parts.push('NO SPAWNS');
+    if (debugBiomeOverride !== 'auto') {
+      parts.push(DEBUG_BIOME_OPTIONS.find((o) => o.value === debugBiomeOverride)?.label ?? debugBiomeOverride);
+    }
+    if (debugMapOverride !== 'auto') {
+      parts.push(DEBUG_MAP_OPTIONS.find((o) => o.value === debugMapOverride)?.label ?? debugMapOverride);
+    }
+    toast(uiRoot, `🛠 DEBUG ACTIVE: ${parts.join(' · ')}`, 2600);
+  }
 
   if (bpmAnalysis) {
     if (bpmAnalysis.found && bpmAnalysis.source !== 'cache') {
@@ -944,7 +983,72 @@ function pauseRun(): void {
       onSettingsChange: updateSettings,
       onExportSave: () => save.exportSaveJson(),
       onImportSave: (raw) => importSave(raw),
+      onOpenDebug: () => openDebugModal(),
     }),
+  );
+}
+
+function openDebugModal(): void {
+  const r = run;
+  const inRun = !!r && !r.ended;
+  if (inRun && r.view.engine.getStatus() === 'PLAYING') {
+    r.view.engine.togglePause();
+    deck.pause();
+    r.hud.setPlaying(false);
+  }
+  const closeDebug = (): void => {
+    if (inRun) resumeRun();
+    else closeModal();
+  };
+  openModal(
+    new DebugModal(
+      {
+        disableEnemySpawns: debugDisableEnemySpawns,
+        mapOverride: debugMapOverride,
+        biomeOverride: debugBiomeOverride,
+        inRun,
+        activeSongTitle: inRun ? `${r.track.title} — ${r.track.artist}` : undefined,
+      },
+      {
+        onToggleSpawns: (disabled) => {
+          debugDisableEnemySpawns = disabled;
+          if (inRun) r.view.engine.setDebugDisableEnemySpawns(disabled);
+          toast(uiRoot, disabled ? '🛠 Enemy spawns DISABLED' : '🛠 Enemy spawns ENABLED', 1200);
+        },
+        onChangeMap: (override) => {
+          debugMapOverride = override;
+          if (inRun) {
+            r.view.engine.setDebugMapOverride(override);
+            const label = DEBUG_MAP_OPTIONS.find((o) => o.value === override)?.label ?? override;
+            toast(uiRoot, `🛠 Map → ${label}`, 1400);
+          }
+        },
+        onChangeBiome: (override) => {
+          debugBiomeOverride = override;
+          if (inRun) {
+            r.view.engine.setDebugBiomeOverride(override);
+            const label = DEBUG_BIOME_OPTIONS.find((o) => o.value === override)?.label ?? override;
+            toast(uiRoot, `🛠 Biome → ${label}`, 1400);
+          }
+        },
+        onClearEnemies: () => {
+          if (!inRun) return;
+          r.view.engine.clearAllEnemies();
+          toast(uiRoot, '🛠 Cleared all active enemies', 1200);
+        },
+        onTeleportSpawn: () => {
+          if (!inRun) return;
+          r.view.engine.teleportPlayerToCenter();
+          toast(uiRoot, '🛠 Teleported to center spawn', 1200);
+        },
+        onPickSong: () => {
+          closeModal();
+          endRun();
+          showSelector(lastSelectorTab);
+        },
+        onClose: closeDebug,
+      },
+    ),
   );
 }
 
@@ -1427,6 +1531,11 @@ window.addEventListener('keydown', (e) => {
 
   if (modal) {
     if (modal.handleKey(e)) e.preventDefault();
+    return;
+  }
+  if (!e.repeat && (e.key === 'F9' || e.code === 'Backquote')) {
+    e.preventDefault();
+    openDebugModal();
     return;
   }
   if (!e.repeat && (key === 'h' || e.key === '?')) {

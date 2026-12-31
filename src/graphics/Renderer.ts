@@ -1709,7 +1709,7 @@ export class Renderer {
       },
     });
 
-    if (castleTerrain) {
+    if (castleTerrain && castleTerrain.biome !== 'cyber_grid' && castleTerrain.biome !== 'neon_tokyo') {
       for (const b of castleTerrain.braziers) {
         if (!isInHd2dView(b.x, b.y, camCX, camCY, 60, INTERNAL_WIDTH, INTERNAL_HEIGHT, b.z + 18)) continue;
         drawList.push({
